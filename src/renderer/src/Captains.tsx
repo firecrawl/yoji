@@ -2,7 +2,7 @@
 // you, its recent conversation and a reply box. Kept apart from the agent chats, which have their own
 // states and actions; the Capy API is read by the server (convex/capy.ts).
 import { Fragment, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, type RefObject, type SetStateAction } from 'react';
-import { answeredLine, answersInYoji, CAPTAIN_STATUS, captainNeed, captainUrl, captainWord, faceInitial, FACE_COLORS, foldAgentRuns, FORM_COPY, landingSend, restingLine, restWords, runLabel, runSenders, senderFace, waiting, type AgentFace, type CapyForm, type Captain, type CaptainMessage, type PendingCaptainSend, type Rest } from '../../shared/captains';
+import { answeredLine, answersInYoji, CAPTAIN_STATUS, captainNeed, captainUrl, captainWord, faceInitial, FACE_COLORS, foldAgentRuns, FORM_COPY, formNote, landingSend, restingLine, restWords, runLabel, runSenders, senderFace, waiting, type AgentFace, type CapyForm, type Captain, type DecisionOption, type CaptainMessage, type PendingCaptainSend, type Rest } from '../../shared/captains';
 import { shipRef, shipReply, type ShipRow } from '../../shared/ship';
 import { askDecision, askOtherReply, askPictures, type AskOption, type AskRow } from '../../shared/ask';
 import { askCard, cardNote, decidedAt, decidedBy, decidedWord, live, settleCards, shipCard, shipDecidedAt, type CardPhase, type CardSend, type CardState } from '../../shared/cards';
@@ -374,6 +374,12 @@ function Answer({ qa }: { qa: NonNullable<CaptainMessage['qa']> }): ReactElement
  * as the one primary action (or Return) and Open in Capy as the quiet one. Environment, desktop and terminal requests,
  * which Capy's API can't answer, get Open in Capy as their primary. yoji never takes a key or secret.
  *
+ * A decision request draws its options as buttons, the lead (the recommended one, or the go side of a go-or-hold pair)
+ * in solid pink and the rest quiet, and a press sends that option's reply (its label, unless it has its own line) as
+ * your answer. Writing your own answer is the quiet Something else…, and Open in Capy stays a quiet link. A go-or-hold
+ * request Capy's API sent without options gets yoji's own Approve and Deny (approvalOptions); any other request without
+ * options takes a written answer, with Answer here… as the primary.
+ *
  * What you write is the card's draft (`draft`, cardDrafts), so it outlives the card going away and a relaunch, and
  * clears when you send it or Dismiss the card. A `held` card is one whose ask has gone while you were writing in it: it
  * stays where it was, says so, and offers Dismiss.
@@ -383,37 +389,55 @@ export function FormCard({ form, thread, url, answer, draft, held = false, onDis
   const text = useDraft(drafts, draft).text;
   const setText = (v: string) => drafts.set(draft, 'text', v);
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
+  const [picked, setPicked] = useState<string | null>(null);
+  const [opened, setOpened] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(box, text, 'article');
-  const copy = FORM_COPY[form.kind], replies = !!answer && answersInYoji(form), sending = state === 'sending';
-  const submit = async () => {
-    const body = text.trim();
+  const copy = FORM_COPY[form.kind], note = formNote(form), replies = !!answer && answersInYoji(form), sending = state === 'sending';
+  const decision = form.decision, options = decision?.options ?? [];
+  const writing = !decision || opened || !!text.trim();
+  const send = async (body: string, label: string | null) => {
     if (!body || !answer || state !== 'idle') return;
     setState('sending');
+    setPicked(label);
     setError(null);
     try {
       await answer(body);
-      drafts.clear(draft);
+      if (!label) drafts.clear(draft);
       setState('sent');
     } catch (e) {
       setError(integrationError(e));
       setState('idle');
     }
   };
-  const open = <button type="button" className={'btn cap-card-btn' + (replies ? ' ghost' : ' pri')} onClick={() => openExternal(url)}>{t('agents.captain.openInCapy')}{externalIcon}</button>;
+  const submit = () => send(text.trim(), null);
+  const open = (lead: boolean) => <button type="button" className={'btn cap-card-btn' + (lead ? ' pri' : ' ghost')} onClick={() => openExternal(url)}>{t('agents.captain.openInCapy')}{externalIcon}</button>;
+  const dismiss = held ? <button type="button" className="btn cap-card-btn ghost" onClick={() => (drafts.clear(draft), onDismiss?.())}>{t('agents.card.dismiss')}</button> : null;
+  const option = (o: DecisionOption, i: number) => {
+    const label = o.verb ? t(o.verb === 'approve' ? 'agents.card.approve' : 'agents.card.deny') : o.label;
+    const lead = i === 0, mine = sending && picked === label, rec = lead && decision!.recommended;
+    return (
+      <button key={o.label} type="button" className={'btn cap-card-btn' + (lead ? ' pri' : '')} title={[rec ? t('agents.form.recommended') : '', o.does ?? o.reply ?? ''].filter(Boolean).join('. ') || undefined} aria-label={rec ? `${label}, ${t('agents.form.recommended')}` : undefined} disabled={sending} aria-busy={mine || undefined} onClick={() => void send(o.reply ?? o.label, label)}>
+        {mine ? <span className="cap-card-spin" aria-hidden="true" /> : null}
+        <span>{label}</span>
+      </button>
+    );
+  };
   return (
     <div className="cap-card cap-form" role="group" aria-label={copy.title} aria-busy={sending}>
-      <div className="cap-card-kind">{askIcon}<span>{copy.title}</span>{thread ? <span className="cap-form-thread">{thread}</span> : null}{held ? <span className="cap-form-held">{t('agents.card.keptWhileWriting')}</span> : null}</div>
+      <div className="cap-card-kind">{decision ? choiceIcon : askIcon}<span>{copy.title}</span>{thread ? <span className="cap-form-thread">{thread}</span> : null}{held ? <span className="cap-form-held">{t('agents.card.keptWhileWriting')}</span> : null}</div>
       {form.text ? <Markdown className="cap-form-t" text={form.text} /> : null}
-      {copy.note ? <p className="cap-form-note">{copy.note}</p> : null}
+      {decision?.context ? <CardSummary text={decision.context} /> : null}
+      {decision ? <p className="cap-card-meta"><span title={t('agents.card.decisionId')}>{decision.key}</span>{decision.recommended && options[0] ? <span className="cap-form-rec">{t('agents.form.recommended')}: {options[0].label}</span> : null}</p> : null}
+      {note ? <p className="cap-form-note">{note}</p> : null}
       {replies && state === 'sent' ? (
-        <p className="cap-form-done" role="status">{checkIcon}{t('agents.card.answerSent')}</p>
-      ) : replies ? (
+        <p className="cap-form-done" role="status">{checkIcon}{picked ? t('agents.form.chose', { label: picked }) : t('agents.card.answerSent')}</p>
+      ) : replies && writing ? (
         <>
           <div className="cap-form-in">
-            <textarea ref={box} dir="auto" rows={1} value={text} placeholder={t(form.kind === 'questions' ? 'agents.card.answersPlaceholder' : 'agents.card.answerPlaceholder')} aria-label={t('agents.captain.yourAnswer')} data-card-draft={draft} disabled={sending} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
-              if (e.key === 'Escape') return e.currentTarget.blur();
+            <textarea ref={box} dir="auto" rows={1} value={text} autoFocus={opened} placeholder={t(form.kind === 'questions' ? 'agents.card.answersPlaceholder' : 'agents.card.answerPlaceholder')} aria-label={t('agents.captain.yourAnswer')} data-card-draft={draft} disabled={sending} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
+              if (e.key === 'Escape') return decision && !text.trim() ? setOpened(false) : e.currentTarget.blur();
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void submit();
@@ -426,12 +450,26 @@ export function FormCard({ form, thread, url, answer, draft, held = false, onDis
               <span>{t('chats.send')}</span>
               <kbd aria-hidden="true">↵</kbd>
             </button>
-            {open}
-            {held ? <button type="button" className="btn cap-card-btn ghost" onClick={() => (drafts.clear(draft), onDismiss?.())}>{t('agents.card.dismiss')}</button> : null}
+            {decision && !text.trim() ? <button type="button" className="btn cap-card-btn ghost" onClick={() => setOpened(false)}>{t('agents.captain.cancel')}</button> : null}
+            {open(false)}
+            {dismiss}
           </div>
         </>
+      ) : replies && options.length ? (
+        <div className="cap-card-acts">
+          {options.map(option)}
+          <button type="button" className="btn cap-card-btn ghost" disabled={sending} onClick={() => setOpened(true)}>{t('agents.form.somethingElse')}</button>
+          {open(false)}
+          {dismiss}
+        </div>
+      ) : replies ? (
+        <div className="cap-card-acts">
+          <button type="button" className="btn cap-card-btn pri" onClick={() => setOpened(true)}>{t('agents.form.answerHere')}</button>
+          {open(false)}
+          {dismiss}
+        </div>
       ) : (
-        <div className="cap-card-acts">{open}</div>
+        <div className="cap-card-acts">{open(true)}</div>
       )}
       {error ? <div className="cap-card-err" role="alert"><span>{error}</span></div> : null}
     </div>

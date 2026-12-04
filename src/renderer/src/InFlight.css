@@ -33,6 +33,21 @@
 .flight-tx .flight-t{flex:none;line-height:17px}
 .flight-w{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;line-height:15px;color:var(--text-3)}
 .flight-tip-w{margin-top:4px;font-size:12px;line-height:1.4;color:var(--text-3)}
+/* A row whose thread splits its work into subtasks: a pie of the share done for its icon, then "4/11" and a chevron at
+   its end that folds them; once every one is done its name goes quiet like a done row's, and the group folds on its own */
+.flight-prog{flex:none;display:flex;align-items:center;gap:6px;margin-right:-1px;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;cursor:pointer}
+.flight-row.complete .flight-t{color:var(--text-3)}
+/* Its subtasks: 24 px rows under it, each icon under the parent's name, queued ones softer and done ones quiet; past the cap a Show all row */
+.flight-sub{height:24px;margin-top:0;gap:7px;padding-left:34px;border-radius:6px}
+.flight-row+.flight-sub{margin-top:2px}
+.flight-sub+.flight-sub{margin-top:0}
+.flight-sub>svg{flex:none;width:13px;height:13px}
+.flight-sub .flight-t{font-size:12.5px}
+.flight-sub.queued .flight-t{color:var(--text-2)}
+.flight-sub.done .flight-t,.flight-more .flight-t{color:var(--text-3)}
+.flight-sub.done .flight-t{transition:color var(--dur-long) var(--ease-standard) var(--dur-highlight)}
+.flight-more{padding-left:54px;cursor:pointer}
+.flight-failed{color:var(--red)}
 /* A done row leaves: up and out on the sidebar's slide, out of the flow at once so the rows below glide up (useFlip) as it goes */
 .flight-row.out{opacity:0;transform:translateY(-10px);margin-bottom:-35px;pointer-events:none}
 .flight-row.two.out{margin-bottom:-47px}

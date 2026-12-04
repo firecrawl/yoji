@@ -24,7 +24,7 @@ Rules for both kinds:
 
 ## When a card is open
 
-A card stays open until you answer it, the agent asks it again, or the agent closes it with a marker. A ship card also closes once its pull request lands (see below). Put the markers in the message the agent sends when it stops to wait for you (Capy's "needs you"), so Capy shows that it's waiting too.
+A card stays open until you answer it, the agent asks it again, or the agent closes it with a marker. A ship card also closes once its pull request lands (see below). yoji reads markers in any message from the agent, a final one included. To have Capy show that it's waiting too, pair the marker with a Capy decision request (see [Capy decision requests](#capy-decision-requests)).
 
 - Once a card completes, its buttons are gone for good, on every device, and it folds to one line: what you chose, **Answered** with a short note of what you said (**Changes requested** on a ship card), **Replaced** when the agent asked it again (**Superseded** when a ship card came back at a new head), or **Closed by** the agent. A ship card whose pull request landed shows **Shipped**, and one closed on GitHub without landing shows **Closed**.
 - Only the card's own reply answers it: `ship it on …` or `no on …` for a ship request, one of the options' replies for a decision, or `<ref>: …` naming the decision (from "Other…" or typed). Batch forms also count, and approve every ship request still open above them: a message that starts with "Ship it all", "ship all" or "approve all" (or ends with "and ship all"), or one that approves, ships or merges "them", "these", "those", "both", "all" or "everything" and says it's about the cards or pull requests ("All of the cards you sent, I approve of them"). A question, or "not", "don't", "hold" or "wait" anywhere in it, approves nothing.
@@ -36,6 +36,17 @@ A card stays open until you answer it, the agent asks it again, or the agent clo
 - If the agent asks the same decision again in a later message (the same `id`, or the same pull request), the older card folds to **Replaced** and the newer one is the live one. A ship card asked again with a different `sha` folds to **Superseded**, with "New head <sha> below". An answer you gave before the re-ask stays on the older card, so feedback that led to the new head still shows **Changes requested** there.
 - A ship card follows its pull request on GitHub. Once GitHub says it merged, or its squash commit (a first line ending in `(#<number>)`) is on its base branch while GitHub still shows it open or closed, the card shows **Shipped**, whatever was said about it; a merge through the API can land the commit and fail before it marks the pull request merged, and this still catches it. A pull request closed without landing shows **Closed** if the card was still waiting on you or approved. yoji's backend checks only the ship cards a chat shows, when it reads the chat: at most 8 pull requests a read, each again after 2 minutes until it lands, and never once it has. Private repositories need `GITHUB_TOKEN` on the deployment ([self-hosting.md](self-hosting.md#deployment-environment)); public ones work without it. A pull request yoji can't read leaves its card as it is.
 - The reply box for Capy's own ask shows only when the agent's newest message carries no card. When it carries one, open or already answered, the cards are the answer, and you can still write in the composer.
+
+## Capy decision requests
+
+Capy's API gives yoji a decision request's key and title, but not its options. yoji draws it as a card under the agent's newest message:
+
+- When a ship card in the chat asks for the same pull request, yoji shows only the ship card. They match when the marker's `key` is the request's key, when the request's title names the pull request as `owner/name#244`, or when its title or key names it by repository name and number (`site#244`, `ship-site-244`).
+- When a `yoji:ask` card has the request's key as its `id`, yoji shows only that card.
+- Otherwise a request whose title names one pull request as `owner/name#244` gets Approve and Deny, which send `ship it on owner/name#244` and `no on owner/name#244`, like a ship card. A title that starts with a go word (Ship, Merge, Sync, Deploy, Release, Publish, Approve, Land, Roll out, Run, Start, Launch, Install, Enable) gets Approve and Deny that send `go on <key>` and `no on <key>`. Any other request takes a written answer.
+- Open in Capy is a secondary link on every decision card.
+
+Capy's API has no way to answer a decision request, so a tap in yoji sends the reply as your message. The agent then acts on it and withdraws its request in Capy.
 
 ## yoji:ship
 
@@ -50,6 +61,7 @@ Asks you to approve or deny shipping one pull request.
 | `title` | string | No | The card's title. Defaults to `owner/name#244`. |
 | `summary` | string | No | One sentence on what the pull request does. |
 | `sha` | string | No | The head commit you're asking about, 7 to 40 hex characters. The card shows the first 7. |
+| `key` (or `id`) | string | No | The key of the Capy decision request that asks the same thing, so yoji shows one card for both. |
 
 The marker is skipped when it isn't a JSON object, names no pull request, has a `repo` that isn't `owner/name`, or has fields that name different pull requests. A second marker for the same pull request in one message is ignored.
 

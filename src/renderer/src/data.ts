@@ -6,6 +6,8 @@ import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
 import { Model } from '../../shared/model';
 import type { Op } from '../../shared/ops';
+import { withTaskProject } from '../../shared/projects';
+import { overviewTab } from '../../shared/tasksModel';
 import { errorText, opCall, optimisticOp, optimisticOps, optimisticProject, optimisticTag, projectCall, remapEntries, restoreLocal, tagCall, watchSnapshot, type BatchOp, type OpReturn, type ProjectCall, type TagCall, type UndoEntry } from '../../shared/sync';
 import type { Snapshot } from '../../shared/types';
 import type { AgentConn } from '../../shared/agentClient';
@@ -113,8 +115,10 @@ export async function uploadImage(picked: File): Promise<string> {
 export function run(op: Op): Promise<OpReturn> {
   if (!client) return Promise.reject(new Error(t('shell.notConnected')));
   invalidateToastUndo();
-  const { ref, args } = opCall(op);
-  return client.mutation(ref, args, { optimisticUpdate: optimisticOp(op) });
+  const ui = getUI(), m = getModel();
+  const filed = withTaskProject(op, m.projects, ui.page === 'tasks' ? ui.project || overviewTab(m, ui) : null);
+  const { ref, args } = opCall(filed);
+  return client.mutation(ref, args, { optimisticUpdate: optimisticOp(filed) });
 }
 
 interface UndoItem {

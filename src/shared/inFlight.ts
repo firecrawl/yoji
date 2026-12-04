@@ -8,6 +8,7 @@
 // Your own tasks sit on top under your name: the Capy issues assigned to you that you're working on (In progress) or
 // that wait on you (Needs you, Waiting), with their whole description for hovering. In flight never changes a task's
 // status: every row, an issue's too, only clears (Clear, C), which hides it until it moves on.
+// A thread that splits its work into subagents shows them as subtasks under its row, with a pie of how many are done.
 // The Mac app, the phone app and Convex share this file.
 import { chatTail, lastSent, LIVE_LIMIT, type Chat } from './agents';
 import { canvasChatUrl, chatRefOf } from './canvasLink';
@@ -25,7 +26,75 @@ export type FlightStatus = 'working' | 'waiting';
  * A crew thread in flight as the backend stores it: its Captain, Capy title and status, and its brief in one line once
  * read. A `waiting` thread is `queued` to start, or rests on its own wake, with what it waits on (`reason`) once read.
  */
-export interface FlightThread { id: string; captainId: string; title: string; status: FlightStatus; at: number; summary?: string; reason?: string; queued?: boolean }
+export interface FlightThread { id: string; captainId: string; title: string; status: FlightStatus; at: number; summary?: string; reason?: string; queued?: boolean; subtasks?: FlightSubtask[] }
+
+/**
+ * Where a subtask stands: `queued` hasn't started, or rests unfinished; `running` works or waits on its own wake; `done`
+ * finished; `failed` failed. A failed subtask marks only its own row, so its parent never turns red.
+ */
+export type SubtaskStatus = 'queued' | 'running' | 'done' | 'failed';
+
+/**
+ * A crew thread's subtask, for In flight's row of it: one of the thread's own subagents, in the order the thread made
+ * them, with its brief in one line once read (`summary`). `at` is when the thread made it, for its elapsed time. A thread's
+ * `subtasks` stay absent until they're first read, so its row stays as it was until then.
+ */
+export interface FlightSubtask { id: string; title: string; status: SubtaskStatus; at: number; summary?: string }
+
+/** A subagent as Capy lists it under its thread (GET /threads/{id}/subagents), as much as subtasksOf reads. */
+export interface RawSubagent { id: string; subagentPath: string; title: string | null; status: string; archived?: boolean; createdAt: string }
+
+/** Capy's word for a subagent as a subtask: working or waiting on its own wake runs; at rest without finishing is queued. */
+export const subtaskStatus = (status: string): SubtaskStatus => (status === 'working' || status === 'waiting' ? 'running' : status === 'done' || status === 'failed' ? status : 'queued');
+
+/** A thread's subtasks: its own subagents (not theirs), unarchived, in the order the thread made them. */
+export function subtasksOf(items: readonly RawSubagent[]): FlightSubtask[] {
+  return items
+    .filter((s) => !s.archived && s.subagentPath && !s.subagentPath.includes('.'))
+    .sort((a, b) => Number(a.subagentPath) - Number(b.subagentPath))
+    .map((s) => ({ id: s.id, title: s.title?.trim() || `Subagent ${s.subagentPath}`, status: subtaskStatus(s.status), at: Date.parse(s.createdAt) || 0 }));
+}
+
+/** How far a row's subtasks are: how many are done of how many, and whether every one is. */
+export function subtaskProgress(subtasks: readonly Pick<FlightSubtask, 'status'>[]): { done: number; total: number; complete: boolean } {
+  const done = subtasks.filter((s) => s.status === 'done').length;
+  return { done, total: subtasks.length, complete: subtasks.length > 0 && done === subtasks.length };
+}
+
+/** Whether a subtask still moves: one that's queued or running can change; a done or failed one won't. */
+const moving = (s: Pick<FlightSubtask, 'status'>) => s.status === 'queued' || s.status === 'running';
+
+/**
+ * Whether a thread's subtasks are due a read: never read, the thread did something since they were (`at`, its last
+ * activity then), or one of them still moves. So a thread whose subtasks all finished is read again only once it acts.
+ */
+export const subtasksDue = (stored: { at: number; items: readonly Pick<FlightSubtask, 'status'>[] } | undefined, at: number): boolean => !stored || stored.at !== at || stored.items.some(moving);
+
+/**
+ * Whether a row's subtasks show under it: your own choice for the row (`open`, its chevron) when you made one, else open
+ * until every subtask is done, when the group folds on its own. Your choice holds against that, either way.
+ */
+export const subtasksOpen = (key: string, complete: boolean, open: Readonly<Record<string, boolean>>): boolean => open[key] ?? !complete;
+
+/** Your open and closed choices for the rows still listed (`keys`): one for a row that left In flight goes. */
+export function keptOpen(open: Readonly<Record<string, boolean>>, keys: ReadonlySet<string>): Record<string, boolean> {
+  return Object.fromEntries(Object.entries(open).filter(([k]) => keys.has(k)));
+}
+
+/** How many subtasks a row shows before the rest wait behind Show all. */
+export const SUBTASK_CAP = 12;
+
+/**
+ * The subtasks a row shows: every one up to SUBTASK_CAP, or all of them once you asked (`all`). Past the cap, done ones
+ * give way first, from the top, so what still runs stays in sight; then the list stops at the cap. `more` is how many
+ * aren't shown.
+ */
+export function shownSubtasks<T extends Pick<FlightSubtask, 'status'>>(subtasks: readonly T[], all = false): { shown: T[]; more: number } {
+  if (all || subtasks.length <= SUBTASK_CAP) return { shown: [...subtasks], more: 0 };
+  let drop = Math.min(subtasks.filter((s) => s.status === 'done').length, subtasks.length - SUBTASK_CAP);
+  const shown = subtasks.filter((s) => !(s.status === 'done' && drop-- > 0)).slice(0, SUBTASK_CAP);
+  return { shown, more: subtasks.length - shown.length };
+}
 
 /**
  * How long a crew thread resting on its own wake stays in In flight after it parked (its last activity). Capy's API
@@ -184,7 +253,7 @@ export const crewListed = (state: string): boolean => CREW_LISTED.has(state.trim
  * went in flight, for its elapsed time (flightElapsed). `exit` is `out` while a done row moves up and fades away, and
  * `enter` marks a row that just came in (a new one, or one an undo brought back), so it comes in the way rows leave.
  */
-export interface FlightRow { key: string; title: string; status: FlightStatus | 'open' | 'done'; summary: string; since?: number; wait?: string; issue?: { code: string; state: string; description?: string }; exit?: 'out'; enter?: true }
+export interface FlightRow { key: string; title: string; status: FlightStatus | 'open' | 'done'; summary: string; since?: number; wait?: string; issue?: { code: string; state: string; description?: string }; subtasks?: FlightSubtask[]; exit?: 'out'; enter?: true }
 
 /** The rows of one Captain, of the agent, or of your Capy issues (`issues`, under your name). `out` when every row in it is leaving. */
 export interface FlightGroup { key: string; name: string; captain?: Captain; agent?: CanvasId; issues?: true; rows: FlightRow[]; out?: true }
@@ -254,6 +323,7 @@ const live = (c: Pick<Chat, 'state' | 'archived' | 'sentAt' | 'latest' | 'queued
  * all archived, leaves with it; only a working or queued one keeps its row.
  * A row you cleared (`hides`) stays out until it moves on (hiddenRow): a thread resting on its wake until it has new
  * activity or another status; a cleared issue still covers its threads.
+ * A thread's row carries its subtasks once read and when it has any, and an issue's row those of the threads on it.
  * Groups with nothing in them are left out.
  */
 export function flightGroups(captains: readonly Captain[], threads: readonly FlightThread[], chats: readonly Chat[], now = Date.now(), issues: readonly FlightIssue[] = [], me?: string | null, crew: readonly CrewIssue[] = [], hides: ReadonlyMap<string, FlightHide> = new Map()): FlightGroup[] {
@@ -274,10 +344,10 @@ export function flightGroups(captains: readonly Captain[], threads: readonly Fli
     const its = active.filter((i) => !parents.has(i.id));
     const covered = new Set(its.flatMap((i) => i.threads));
     const rows: FlightRow[] = [
-      ...shownThreads.filter((t) => t.captainId === c.id && !covered.has(t.id) && (busyThreads.has(t.id) || !landedOn.has(t.id)) && !hiddenRow(hides, t.id, t.status === 'waiting' && !t.queued ? t.at : undefined, t.status)).map((t): FlightRow => ({ key: t.id, title: t.title, status: t.status, summary: t.summary ?? '', since: t.at, ...(t.status === 'waiting' ? { wait: waitOf(t) } : {}) })),
+      ...shownThreads.filter((t) => t.captainId === c.id && !covered.has(t.id) && (busyThreads.has(t.id) || !landedOn.has(t.id)) && !hiddenRow(hides, t.id, t.status === 'waiting' && !t.queued ? t.at : undefined, t.status)).map((t): FlightRow => ({ key: t.id, title: t.title, status: t.status, summary: t.summary ?? '', since: t.at, ...(t.status === 'waiting' ? { wait: waitOf(t) } : {}), ...(t.subtasks?.length ? { subtasks: t.subtasks } : {}) })),
       ...its.filter((i) => !hiddenRow(hides, i.id, i.at, i.state)).map((i): FlightRow => {
-        const on = i.threads.flatMap((id) => byId.get(id) ?? []), waits = on.find((t) => t.status === 'waiting');
-        return { key: i.id, title: i.title, status: on.some((t) => t.status === 'working') ? 'working' : waits ? 'waiting' : 'open', summary: '', since: i.at, ...(waits && !on.some((t) => t.status === 'working') ? { wait: waitOf(waits) } : {}), issue: { code: i.code, state: i.state } };
+        const on = i.threads.flatMap((id) => byId.get(id) ?? []), waits = on.find((t) => t.status === 'waiting'), subtasks = on.flatMap((t) => t.subtasks ?? []);
+        return { key: i.id, title: i.title, status: on.some((t) => t.status === 'working') ? 'working' : waits ? 'waiting' : 'open', summary: '', since: i.at, ...(waits && !on.some((t) => t.status === 'working') ? { wait: waitOf(waits) } : {}), issue: { code: i.code, state: i.state }, ...(subtasks.length ? { subtasks } : {}) };
       }),
     ].sort((a, b) => rank(a) - rank(b) || (b.since ?? 0) - (a.since ?? 0));
     if (rows.length) out.push({ key: c.id, name: c.name, captain: c, rows });

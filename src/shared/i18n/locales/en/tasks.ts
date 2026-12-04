@@ -518,12 +518,13 @@ export default {
 
   'tasks.project.newMenu': 'New project…',
   'tasks.project.first': 'Create your first project',
-  'tasks.project.firstHint': 'A project groups tasks that belong together, like a launch, a client or a trip. Tasks work without one too.',
+  'tasks.project.firstHint': 'A project groups tasks that belong together, like a launch, a client or a trip. Every task goes in one.',
   'tasks.project.edit': 'Edit project',
   'tasks.project.search': 'Search projects',
   'tasks.project.deleteTitle': 'Delete {name}?',
-  'tasks.project.deleteBody': 'Its tasks stay, without a project.',
-  'tasks.project.deleteBodyN': { one: 'Its {count} task stays, without a project.', other: 'Its {count} tasks stay, without a project.' },
+  'tasks.project.deleteBody': 'Its tasks move to another project.',
+  'tasks.project.defaultName': 'Tasks',
+  'tasks.project.deleteBodyN': { one: 'Its {count} task moves to another project.', other: 'Its {count} tasks move to another project.' },
   'tasks.project.color': 'Color',
   'tasks.project.noIcons': 'No icons match',
 

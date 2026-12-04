@@ -239,4 +239,14 @@ describe('overdueItems', () => {
     expect(out[2]).toEqual({ id: 't1', title: 'Yesterday’s', status: 'todo', when: 'Yesterday', meta: '45m' });
     expect(out[0]!.meta).toBe('45m · Orbit');
   });
+
+  it('lists only what the Tasks list shows: its project tab, filters and hidden statuses', () => {
+    const day = (n: number) => dkey(addDays(new Date(), n));
+    const task = (num: number, f: Partial<Task>): Task => ({ _id: `t${num}`, _creationTime: 0, num, title: `Task ${num}`, notes: '', status: 'todo', priority: 0, tags: [], length: 30, link: '', checklist: [], createdAt: 0, updatedAt: 0, day: day(-2), ...f });
+    const m = new Model({ tasks: [task(1, {}), task(2, { project: 'p1' }), task(3, { project: 'p1', tags: ['brand'] }), task(4, { project: 'p1', status: 'progress' })], sessions: [], tags: [], projects: [{ _id: 'p1', _creationTime: 0, name: 'Orbit', order: 0 } as never], nextNum: 5 });
+    const ids = (scope: Parameters<typeof overdueItems>[1]) => overdueItems(m, scope).map((x) => x.id);
+    expect(ids({ hidden: [] })).toEqual(['t1', 't2', 't3', 't4']);
+    expect(ids({ hidden: [], pjTab: 'p1' })).toEqual(['t2', 't3', 't4']);
+    expect(ids({ hidden: ['progress'], pjTab: 'p1', filters: { status: [], prio: [], tags: ['brand'], projects: [], date: [] } })).toEqual(['t3']);
+  });
 });

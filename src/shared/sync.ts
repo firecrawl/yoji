@@ -6,6 +6,7 @@ import { getFunctionName, type FunctionArgs, type FunctionReference, type Functi
 import { ConvexError } from 'convex/values';
 import { api } from '../../convex/_generated/api';
 import { applyOp, Draft, type Op } from './ops';
+import { newTaskProject, preferredProjectId } from './projects';
 import { TASK_PAGE } from './types';
 
 export type OpReturn = FunctionReturnType<typeof api.tasks.create>;
@@ -239,7 +240,7 @@ export function tagCall(call: TagCall): { ref: CallRef; args: Record<string, unk
   return { ref: { create: api.tags.create, update: api.tags.update, remove: api.tags.remove }[kind] as unknown as CallRef, args: args };
 }
 
-/** A project edit on the cached snapshot. Deleting a project clears it from its tasks. */
+/** A project edit on the cached snapshot. Deleting a project moves its tasks where the server does (convex/projects.ts remove). */
 export function optimisticProject(call: ProjectCall) {
   return (store: OptimisticLocalStore): void => {
     const snap = localSnapshot(store);
@@ -247,7 +248,8 @@ export function optimisticProject(call: ProjectCall) {
     let projects = snap.projects;
     if (call.kind === 'remove') projects = projects.filter((p) => p._id !== call.id);
     if (call.kind === 'update') projects = projects.map((p) => (p._id === call.id ? { ...p, ...call, _id: p._id } : p)).sort((a, b) => a.order - b.order);
-    const tasks = call.kind === 'remove' ? snap.tasks.map((t) => (t.project === call.id ? { ...t, project: undefined } : t)) : snap.tasks;
+    const to = call.kind === 'remove' ? newTaskProject(projects, null, preferredProjectId()) : undefined;
+    const tasks = call.kind === 'remove' ? snap.tasks.map((t) => (t.project === call.id ? { ...t, project: to } : t)) : snap.tasks;
     writeSnapshot(store, snap, { ...snap, projects, tasks });
   };
 }

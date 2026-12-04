@@ -64,7 +64,7 @@ describe('the sidebar with no project yet', () => {
   it('says what a project is and offers Create your first project', async () => {
     expect(getModel().projects).toEqual([]);
     await render(createElement(Sidebar));
-    expect(projects().querySelector('.pj-first')!.textContent).toBe('A project groups tasks that belong together, like a launch, a client or a trip. Tasks work without one too.');
+    expect(projects().querySelector('.pj-first')!.textContent).toBe('A project groups tasks that belong together, like a launch, a client or a trip. Every task goes in one.');
     expect(projects().querySelector('.ni.pj-first-add')!.textContent).toBe('Create your first project');
   });
 

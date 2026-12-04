@@ -2,8 +2,8 @@
 // needs from you, its recent conversation, and replying to it. The server holds the Capy API key
 // (convex/capy.ts); these are the shapes both apps read and the pure helpers behind them.
 import { capyWeb } from './config';
-import { shipAsks, stripShip, type ShipRow } from './ship';
-import { askMarkers, stripAsk, type AskRow, type CardClose } from './ask';
+import { shipAsks, shipReply, stripShip, type ShipAsk, type ShipRow } from './ship';
+import { ASK_OPTIONS_MAX, askMarkers, stripAsk, type AskRow, type CardClose } from './ask';
 import { t } from './i18n';
 
 export type CaptainStatus = 'working' | 'waiting' | 'idle' | 'failed' | 'archived';
@@ -76,8 +76,12 @@ export const askOff = (r: Pick<AskWord, 'state' | 'acked'> | null | undefined): 
 
 /** What a thread waits on you for, as Capy's API names it (`ask.kind`). */
 export type AskKind = 'conversation' | 'environment' | 'mcp' | 'credits' | 'desktop' | 'feedback' | 'terminal';
-/** Capy's `ask` on a thread, Captain or crew item: what it waits on you for, and its one-line wording. */
-export interface CapyAsk { key?: string; kind: AskKind | string; text?: string | null }
+/**
+ * Capy's `ask` on a thread, Captain or crew item: what it waits on you for, and its one-line wording. A decision request
+ * (request_decision) comes as a `conversation` ask keyed `ask:<its key>` with its title as `text`; its `title`,
+ * `context`, `options` and `recommended` are read when Capy's API carries them.
+ */
+export interface CapyAsk { key?: string; kind: AskKind | string; text?: string | null; title?: string | null; context?: string | null; options?: unknown; recommended?: unknown }
 
 /** A transcript row as far as telling asks apart goes. */
 export interface AskTranscriptRow { id: string; source: string; tool?: string; text?: string; createdAt?: string; sender?: { id?: string } | null }
@@ -153,8 +157,23 @@ export function askNow(t: { captainId?: string; ask?: CapyAsk | null }, items: r
  * questions or choices, so those are answered in your own words. Environment, desktop and terminal requests have no
  * API answer and open Capy.
  */
-export type FormKind = 'reply' | 'questions' | 'environment' | 'desktop' | 'terminal';
-export interface CapyForm { kind: FormKind; text: string }
+export type FormKind = 'reply' | 'decision' | 'questions' | 'environment' | 'desktop' | 'terminal';
+/**
+ * One choice on a Capy decision request: its button text, what picking it does, and the line a press sends when that
+ * isn't the label. `verb` marks the Approve and Deny yoji adds to a request Capy's API sent without options, so each
+ * app draws them in its own language.
+ */
+export interface DecisionOption { label: string; does?: string; reply?: string; verb?: 'approve' | 'deny' }
+/**
+ * A Capy decision request as yoji draws it: its key, one line of context, and its options with the lead first (the
+ * recommended one, else the go side of a go-or-hold pair, else the first). `recommended` says the lead is the one Capy
+ * recommended, and `approval` that the options are a go-or-hold pair, drawn as an approval. Capy's API doesn't carry a
+ * request's options today, so yoji makes the one-click Approve and Deny itself when the request is a go-or-hold one
+ * (see approvalOptions); `pull` is the pull request it asks to ship, when it names one. No options left means a request
+ * yoji can't answer with a click: the card takes a written answer, and Capy is one link away.
+ */
+export interface CapyDecision { key: string; context?: string; options: DecisionOption[]; recommended: boolean; approval: boolean; pull?: { repo: string; number: number } }
+export interface CapyForm { kind: FormKind; text: string; decision?: CapyDecision }
 
 /** The transcript tools that put a form in front of you, and the ask kind each raises. */
 export const FORM_TOOLS: Record<string, AskKind> = { clarify_questions: 'conversation', environment_request_variables: 'environment', request_desktop: 'desktop', request_terminal: 'terminal' };
@@ -169,19 +188,106 @@ const OPENS_CAPY: FormKind[] = ['environment', 'desktop', 'terminal'];
 export function capyForm(ask: CapyAsk | null | undefined, tool?: string): CapyForm | null {
   if (!ask) return null;
   const text = (ask.text ?? '').trim(), clarify = tool === 'clarify_questions';
+  const decision = ask.kind === 'conversation' && !clarify ? capyDecision(ask) : null;
+  if (decision) return { kind: 'decision', text: one(ask.title) || text || decision.key, decision };
   if (ask.kind === 'conversation') return text || clarify ? { kind: clarify || /^answer (\d+|a|one) questions?$/i.test(text) ? 'questions' : 'reply', text } : null;
   return text && OPENS_CAPY.includes(ask.kind as FormKind) ? { kind: ask.kind as FormKind, text } : null;
+}
+
+const one = (s: unknown): string => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '');
+/** The key a decision request asks under: `ask:<key>` in Capy's ask. */
+const DECISION_KEY = /^ask:(.+)$/;
+const GO = /^(?:approve[ds]?|yes|ok(?:ay)?|go(?: ahead| on)?|ship|merge|publish|deploy|release|send|accept|confirm|proceed|do it|lgtm|start|run)\b/i;
+const HOLD = /^(?:hold|deny|no|not (?:yet|now)|wait|stop|skip|reject|decline|cancel|later|pause|don['’]?t)\b/i;
+
+/** Which of two options says go and which says hold, when they are such a pair ("Ship all" and "Hold", Approve and Deny), else null. */
+export function goOrHold(options: readonly DecisionOption[]): { go: number; hold: number } | null {
+  if (options.length !== 2) return null;
+  const [a, b] = options.map((o) => o.label) as [string, string];
+  if (GO.test(a) && HOLD.test(b) && !HOLD.test(a)) return { go: 0, hold: 1 };
+  if (GO.test(b) && HOLD.test(a) && !HOLD.test(b)) return { go: 1, hold: 0 };
+  return null;
+}
+
+/**
+ * A decision request from Capy's ask, or null when the ask isn't one. Its options are kept in order, blank and repeated
+ * labels dropped and at most ASK_OPTIONS_MAX of them, with the lead moved first (CapyDecision).
+ */
+export function capyDecision(ask: CapyAsk): CapyDecision | null {
+  const key = one(DECISION_KEY.exec(ask.key ?? '')?.[1]);
+  if (!key) return null;
+  const listed = (Array.isArray(ask.options) ? (ask.options as unknown[]) : []).flatMap((o): DecisionOption[] => {
+    const row = o && typeof o === 'object' ? (o as Record<string, unknown>) : null;
+    const label = one(typeof o === 'string' ? o : row?.label), does = one(row?.does);
+    return label ? [{ label, ...(does ? { does } : {}) }] : [];
+  });
+  const options = listed.filter((o, i) => !listed.slice(0, i).some((p) => p.label.toLowerCase() === o.label.toLowerCase())).slice(0, ASK_OPTIONS_MAX);
+  const picked = typeof ask.recommended === 'number' ? listed[ask.recommended] : undefined;
+  const rec = picked ? options.findIndex((o) => o.label.toLowerCase() === picked.label.toLowerCase()) : -1;
+  const pair = goOrHold(options), lead = rec >= 0 ? rec : pair ? pair.go : 0;
+  const context = one(ask.context);
+  if (!options.length && ask.options == null) {
+    const made = approvalOptions(key, one(ask.title) || one(ask.text));
+    return { key, ...(context ? { context } : {}), options: made?.options ?? [], recommended: false, approval: !!made, ...(made?.pull ? { pull: made.pull } : {}) };
+  }
+  return {
+    key,
+    ...(context ? { context } : {}),
+    options: options.length ? [options[lead]!, ...options.filter((_, i) => i !== lead)] : [],
+    recommended: rec >= 0,
+    approval: !!pair,
+  };
+}
+
+const PULL_IN_TEXT = /(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/pulls?\/(\d+)|\b([\w.-]+\/[\w.-]+)#(\d+)\b/gi;
+/** A request that asks you to let something go ahead, by its title's first word: ship, merge, sync, deploy, approve. */
+const GO_TITLE = /^(?:ship|merge|sync|deploy|release|publish|approve|land|roll ?out|run|start|launch|install|enable)\b/i;
+
+/** The one pull request a decision's title names in full (`owner/name#123` or its GitHub link), or null when it names none or several. */
+export function titlePull(title: string): { repo: string; number: number } | null {
+  const found = [...title.matchAll(PULL_IN_TEXT)].map((m) => ({ repo: (m[1] ?? m[3])!, number: Number(m[2] ?? m[4]) }));
+  const keys = new Set(found.map((p) => `${p.repo.toLowerCase()}#${p.number}`));
+  return keys.size === 1 ? found[0]! : null;
+}
+
+/**
+ * Approve and Deny for a decision request Capy sent without options, when it is a go-or-hold one: a title that names
+ * one pull request in full answers like its ship card ("ship it on owner/name#123" or "no on owner/name#123"), any
+ * other title that starts with a go word ("Ship", "Sync", "Merge"…) answers like a yoji:ask card ("go on <key>" or "no
+ * on <key>"). Null for every other request, such as "Decide what happens to the 5 overdue tasks".
+ */
+export function approvalOptions(key: string, title: string): { options: DecisionOption[]; pull?: { repo: string; number: number } } | null {
+  const pull = titlePull(title);
+  if (!pull && !GO_TITLE.test(title.trim())) return null;
+  const reply = (go: boolean) => (pull ? shipReply(pull, go) : `${go ? 'go' : 'no'} on ${key}`);
+  return { options: [{ label: 'Approve', reply: reply(true), verb: 'approve' }, { label: 'Deny', reply: reply(false), verb: 'deny' }], ...(pull ? { pull } : {}) };
+}
+
+/**
+ * Whether a ship card is the same request as a Capy decision request, so yoji shows one card for both: the marker's
+ * `key` (ShipAsk.decision) is the request's key, the request names the card's pull request in full, or names it by repository name and
+ * number in its title (`studio#23421`) or key (`ship-site-847`).
+ */
+export function decisionShips(d: Pick<CapyDecision, 'key' | 'pull'>, title: string, ship: Pick<ShipAsk, 'repo' | 'number' | 'decision'>): boolean {
+  if (ship.decision && ship.decision.toLowerCase() === d.key.toLowerCase()) return true;
+  if (d.pull && d.pull.repo.toLowerCase() === ship.repo.toLowerCase() && d.pull.number === ship.number) return true;
+  const name = ship.repo.split('/').pop()!.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[^\\w.-])${name}#${ship.number}(?!\\d)`, 'i').test(title) || new RegExp(`(?:^|[-_:/])${name}[-_#]${ship.number}$`, 'i').test(d.key);
 }
 
 /** The form a thread puts in front of you now: its ask, only while Capy says it needs you. A plain final message has none. */
 export const liveForm = (t: { needsYou: boolean; ask?: CapyAsk | null }, tool?: string): CapyForm | null => (t.needsYou ? capyForm(t.ask, tool) : null);
 
 /** Whether yoji can answer the form itself (with a message); the rest open Capy. */
-export const answersInYoji = (f: Pick<CapyForm, 'kind'>): boolean => f.kind === 'reply' || f.kind === 'questions';
+export const answersInYoji = (f: Pick<CapyForm, 'kind'>): boolean => f.kind === 'reply' || f.kind === 'decision' || f.kind === 'questions';
+
+/** The note under a form: its kind's, except a decision whose options yoji has, which needs none. */
+export const formNote = (f: CapyForm): string | undefined => (f.decision?.options.length ? undefined : FORM_COPY[f.kind].note);
 
 /** A form's heading, and what to do when yoji can't answer it. */
 export const FORM_COPY: Record<FormKind, { title: string; note?: string }> = {
   reply: { get title() { return t('agents.status.restYou'); } },
+  decision: { get title() { return t('agents.card.decision'); }, get note() { return t('agents.form.decisionNote'); } },
   questions: { get title() { return t('agents.form.questions'); }, get note() { return t('agents.form.questionsNote'); } },
   environment: { get title() { return t('agents.form.environment'); }, get note() { return t('agents.form.environmentNote'); } },
   desktop: { get title() { return t('agents.form.desktop'); }, get note() { return t('agents.form.desktopNote'); } },

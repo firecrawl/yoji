@@ -520,12 +520,13 @@ export default {
 
   'tasks.project.newMenu': 'Nouveau projet…',
   'tasks.project.first': 'Créer votre premier projet',
-  'tasks.project.firstHint': 'Un projet regroupe les tâches qui vont ensemble, comme un lancement, un client ou un voyage. Les tâches fonctionnent aussi sans projet.',
+  'tasks.project.firstHint': 'Un projet regroupe les tâches qui vont ensemble, comme un lancement, un client ou un voyage. Chaque tâche appartient à un projet.',
   'tasks.project.edit': 'Modifier le projet',
   'tasks.project.search': 'Rechercher des projets',
   'tasks.project.deleteTitle': 'Supprimer {name} ?',
-  'tasks.project.deleteBody': 'Ses tâches sont conservées, sans projet.',
-  'tasks.project.deleteBodyN': { one: '{count} tâche est conservée, sans projet.', other: 'Ses {count} tâches sont conservées, sans projet.' },
+  'tasks.project.deleteBody': 'Ses tâches passent dans un autre projet.',
+  'tasks.project.defaultName': 'Tâches',
+  'tasks.project.deleteBodyN': { one: 'Sa {count} tâche passe dans un autre projet.', other: 'Ses {count} tâches passent dans un autre projet.' },
   'tasks.project.color': 'Couleur',
   'tasks.project.noIcons': 'Aucune icône ne correspond',
 

@@ -5,6 +5,7 @@ import { memo, useState, type ReactElement } from 'react';
 import { avatarSources } from '../../shared/avatarSize';
 import { isProjectIcon } from '../../shared/projectIcons';
 import type { Status } from '../../shared/types';
+import type { SubtaskStatus } from '../../shared/inFlight';
 import { PROJECT_GLYPHS } from './projectGlyphs';
 import logo from './assets/logo.png';
 
@@ -119,6 +120,28 @@ export const Pie = ({ f }: { f: number }): ReactElement => (
     {pieArc(f)}
   </svg>
 );
+
+/** An In flight row's subtasks: the in-progress ring filling clockwise with the share done, the done check once every one is. */
+export function ProgressPie({ done, total }: { done: number; total: number }): ReactElement {
+  if (total > 0 && done >= total) return <StatusIcon s="done" />;
+  return (
+    <svg {...W14} style={{ color: 'var(--yellow)' }}>
+      <circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      {pieArc(total ? done / total : 0)}
+    </svg>
+  );
+}
+
+/** An In flight subtask's status: queued, running and done as tasks draw them, and failed as a red cross. */
+export function SubtaskIcon({ s }: { s: SubtaskStatus }): ReactElement {
+  if (s !== 'failed') return <StatusIcon s={s === 'queued' ? 'backlog' : s === 'running' ? 'progress' : 'done'} />;
+  return (
+    <svg {...W14}>
+      <circle cx="7" cy="7" r="6.3" style={{ fill: 'var(--red)' }} />
+      <path d="M5 5l4 4M9 5l-4 4" fill="none" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 /** Subtask progress: a ring that fills clockwise, green once every subtask is done. */
 export function ProgressRing({ ratio }: { ratio: number }): ReactElement {

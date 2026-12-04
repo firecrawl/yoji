@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askAnchor, askNow, captainLine, captainNeed, captainWord, crewHolds, relayedBy, waiting, answerPairs, answersInYoji, capyForm, captainsBadge, cleanCaptainText, liveForm, clearedBack, clipTitle, crewInFlight, crewWaitsOnYou, FACE_COLORS, faceColor, faceInitial, foldAgentRuns, needsYouLines, newerView, restingLine, restWords, runLabel, runSenders, senderFace, sortCaptains, type Captain, type CaptainMessage, type CrewThread } from './captains';
+import { askAnchor, askNow, captainLine, captainNeed, captainWord, crewHolds, relayedBy, waiting, answerPairs, answersInYoji, approvalOptions, capyDecision, capyForm, decisionShips, titlePull, FORM_COPY, formNote, goOrHold, captainsBadge, cleanCaptainText, liveForm, clearedBack, clipTitle, crewInFlight, crewWaitsOnYou, FACE_COLORS, faceColor, faceInitial, foldAgentRuns, needsYouLines, newerView, restingLine, restWords, runLabel, runSenders, senderFace, sortCaptains, type Captain, type CaptainMessage, type CrewThread } from './captains';
 import { CANVAS_NAME } from './canvasAgent';
 
 const cap = (id: string, extra: Partial<Captain> = {}): Captain => ({ id, name: id, color: '#000', avatar: { emoji: '⭐' }, status: 'idle', needsYou: false, crewNeedsYou: 0, crewCount: 0, unread: false, lastActivityAt: 0, ...extra });
@@ -285,5 +285,97 @@ describe('captainWord', () => {
     expect(captainWord(cap('a', { status: 'idle', queued: true }))).toBe('Queued');
     expect(captainWord(cap('a', { status: 'working', queued: true }))).toBe('Working');
     expect(captainWord(cap('a', { status: 'waiting', needsYou: true, crewNeedsYou: 2, crewCount: 5 }))).toBe('Waiting');
+  });
+});
+
+describe('capyDecision', () => {
+  const real = { key: 'ask:moves-ship', kind: 'conversation', text: 'Ship round 12 moves: studio#23402 cap raise, then all 10' };
+  const pick = (labels: string[], recommended?: number) => capyDecision({ ...real, options: labels.map((label) => ({ label })), ...(recommended === undefined ? {} : { recommended }) });
+
+  it('reads a decision request from Capy as its API gives it today: the key under ask: and the title, no options', () => {
+    const pickOne = { key: 'ask:yoji-overdue-5-tasks', kind: 'conversation', text: 'Decide what happens to the 5 overdue yoji tasks with no project' };
+    expect(capyForm(pickOne)).toEqual({ kind: 'decision', text: pickOne.text, decision: { key: 'yoji-overdue-5-tasks', options: [], recommended: false, approval: false } });
+    expect(answersInYoji(capyForm(pickOne)!)).toBe(true);
+    expect(formNote(capyForm(pickOne)!)).toBe(FORM_COPY.decision.note);
+  });
+
+  it('gives a go-or-hold request without options one-click Approve and Deny that answer like a yoji:ask card', () => {
+    expect(capyForm(real)).toEqual({ kind: 'decision', text: real.text, decision: { key: 'moves-ship', options: [{ label: 'Approve', reply: 'go on moves-ship', verb: 'approve' }, { label: 'Deny', reply: 'no on moves-ship', verb: 'deny' }], recommended: false, approval: true } });
+    expect(formNote(capyForm(real)!)).toBeUndefined();
+    const sync = { key: 'ask:yoji-oss-sync-1204', kind: 'conversation', requestKind: 'conversation', text: 'Sync the 6 new yoji merges to open source (acme/yoji)', causeKey: null };
+    expect(capyDecision(sync)?.options.map((o) => o.reply)).toEqual(['go on yoji-oss-sync-1204', 'no on yoji-oss-sync-1204']);
+    const short = { key: 'ask:ship-studio-23421', kind: 'conversation', text: 'Ship studio#23421 (move 04 animated endpoint icons)' };
+    expect(capyDecision(short)).toMatchObject({ approval: true, options: [{ reply: 'go on ship-studio-23421' }, { reply: 'no on ship-studio-23421' }] });
+    expect(capyDecision(short)?.pull).toBeUndefined();
+  });
+
+  it('answers a request that names one pull request in full the way its ship card does', () => {
+    const ship = { key: 'ask:ship-site-847', kind: 'conversation', requestKind: 'conversation', text: 'Ship acme/site#847 (editor tabs)', causeKey: null };
+    expect(capyDecision(ship)).toEqual({ key: 'ship-site-847', options: [{ label: 'Approve', reply: 'ship it on acme/site#847', verb: 'approve' }, { label: 'Deny', reply: 'no on acme/site#847', verb: 'deny' }], recommended: false, approval: true, pull: { repo: 'acme/site', number: 847 } });
+    expect(capyDecision({ ...ship, text: 'Merge https://github.com/acme/site/pull/845/files' })?.pull).toEqual({ repo: 'acme/site', number: 845 });
+    expect(capyDecision({ ...ship, text: 'Ship acme/site#845 and acme/site#847' })?.pull).toBeUndefined();
+    expect(capyDecision({ ...ship, text: 'Ship acme/site#845 and acme/site#847' })?.options[0]?.reply).toBe('go on ship-site-847');
+  });
+
+  it('keeps options-less requests that are not go-or-hold as a written answer', () => {
+    for (const text of ['Pick the rate limit per key', 'Review the 10 round 12 moves and give ship words', 'Which end-card line?', 'Shipping notes for #845']) {
+      expect(approvalOptions('k', text)).toBeNull();
+    }
+    expect(titlePull('Ship studio#23402 cap raise')).toBeNull();
+  });
+
+  it('tells when a ship card and a decision request are the same ask', () => {
+    const d847 = capyDecision({ key: 'ask:ship-site-847', kind: 'conversation', text: 'Ship acme/site#847 (editor tabs)' })!;
+    const d23421 = capyDecision({ key: 'ask:ship-studio-23421', kind: 'conversation', text: 'Ship studio#23421 (move 04 animated endpoint icons)' })!;
+    const sync = capyDecision({ key: 'ask:yoji-oss-sync-1204', kind: 'conversation', text: 'Sync the 6 new yoji merges to open source (acme/yoji)' })!;
+    const ship = (repo: string, number: number, decision?: string) => ({ repo, number, ...(decision ? { decision } : {}) });
+    expect(decisionShips(d847, 'Ship acme/site#847 (editor tabs)', ship('acme/site', 847))).toBe(true);
+    expect(decisionShips(d847, 'Ship acme/site#847 (editor tabs)', ship('acme/site', 845))).toBe(false);
+    expect(decisionShips(d847, 'Ship acme/site#847 (editor tabs)', ship('acme/site', 8470))).toBe(false);
+    expect(decisionShips(d23421, 'Ship studio#23421 (move 04 animated endpoint icons)', ship('acme/studio', 23421))).toBe(true);
+    expect(decisionShips(d23421, 'Ship studio#23421 (move 04 animated endpoint icons)', ship('acme/studio', 23422))).toBe(false);
+    expect(decisionShips({ key: 'ship-site-845' }, 'Ship it', ship('acme/site', 845))).toBe(true);
+    expect(decisionShips(sync, 'Sync the 6 new yoji merges to open source (acme/yoji)', ship('acme/yoji', 16))).toBe(false);
+    expect(decisionShips(sync, 'Sync the 6 new yoji merges to open source (acme/yoji)', ship('acme/yoji', 16, 'yoji-oss-sync-1204'))).toBe(true);
+  });
+
+  it('reads the request_decision payload when the ask carries it: title, context, options with what each does, recommended', () => {
+    const form = capyForm({ ...real, title: 'Ship round 12 moves', context: ' 10 moves,\n all green. ', options: [{ label: 'Ship all', does: 'I merge #23402, then the 10 one at a time' }, { label: 'Hold', does: 'Nothing merges' }], recommended: 0 });
+    expect(form).toEqual({ kind: 'decision', text: 'Ship round 12 moves', decision: { key: 'moves-ship', context: '10 moves, all green.', options: [{ label: 'Ship all', does: 'I merge #23402, then the 10 one at a time' }, { label: 'Hold', does: 'Nothing merges' }], recommended: true, approval: true } });
+    expect(formNote(form!)).toBeUndefined();
+  });
+
+  it('draws go-or-hold pairs as an approval, the go side leading unless another is recommended', () => {
+    for (const [a, b] of [['Ship all', 'Hold'], ['Approve', 'Deny'], ['Ship', 'Hold'], ['Go', 'Hold'], ['Merge it', 'Not yet'], ['Yes', 'No']]) {
+      expect(pick([a!, b!])).toMatchObject({ approval: true, recommended: false, options: [{ label: a }, { label: b }] });
+      expect(pick([b!, a!])).toMatchObject({ approval: true, options: [{ label: a }, { label: b }] });
+    }
+    expect(pick(['Hold', 'Ship all'], 0)).toMatchObject({ approval: true, recommended: true, options: [{ label: 'Hold' }, { label: 'Ship all' }] });
+    expect(goOrHold([{ label: 'Port it' }, { label: 'Keep current' }])).toBeNull();
+    expect(goOrHold([{ label: 'Ship all' }, { label: 'Ship half' }])).toBeNull();
+    expect(goOrHold([{ label: 'Ship' }, { label: 'Hold' }, { label: 'Drop' }])).toBeNull();
+  });
+
+  it('keeps a pick between options as options, the recommended one leading and the rest in order', () => {
+    expect(pick(['New ease', 'Original'], 1)).toMatchObject({ approval: false, recommended: true, options: [{ label: 'Original' }, { label: 'New ease' }] });
+    expect(pick(['A', 'B', 'C'])).toMatchObject({ recommended: false, options: [{ label: 'A' }, { label: 'B' }, { label: 'C' }] });
+  });
+
+  it('drops blank and repeated options, keeps at most five, and ignores a recommended index that points nowhere', () => {
+    expect(capyDecision({ ...real, options: ['  Ship  all ', '', { label: 'ship all' }, { label: '  ' }, { nope: 1 }, null, 'Hold'] })?.options).toEqual([{ label: 'Ship all' }, { label: 'Hold' }]);
+    expect(pick(['1', '2', '3', '4', '5', '6', '7'])?.options).toHaveLength(5);
+    expect(pick(['A', 'B'], 7)).toMatchObject({ recommended: false, options: [{ label: 'A' }, { label: 'B' }] });
+    expect(pick(['A', 'B'], -1)?.recommended).toBe(false);
+    expect(capyDecision({ ...real, options: 'Ship all' })?.options).toEqual([]);
+  });
+
+  it('leaves older asks as they were: needs-you replies, clarify questions and every other kind', () => {
+    expect(capyForm({ key: 'conversation', kind: 'conversation', text: 'Merge site#250' })).toEqual({ kind: 'reply', text: 'Merge site#250' });
+    expect(capyForm({ kind: 'conversation', text: 'Merge site#250' })).toEqual({ kind: 'reply', text: 'Merge site#250' });
+    expect(capyForm({ key: 'conversation', kind: 'conversation', text: 'Answer 2 questions' })?.kind).toBe('questions');
+    expect(capyForm({ ...real, text: 'Answer 2 questions' }, 'clarify_questions')?.kind).toBe('questions');
+    expect(capyForm({ key: 'environment:toolu_1', kind: 'environment', text: 'Add OG_API_KEY' })).toEqual({ kind: 'environment', text: 'Add OG_API_KEY' });
+    expect(capyForm({ key: 'ask:', kind: 'conversation', text: 'x' })?.kind).toBe('reply');
+    expect(capyDecision({ key: 'conversation', kind: 'conversation', text: 'x' })).toBeNull();
   });
 });

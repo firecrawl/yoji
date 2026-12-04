@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { showAcknowledgements } from './acknowledgements';
 import { fileOpener, isMarkdownFile, OpenedFiles, readMarkdown, saveMarkdown, watchMarkdown } from './markdownFiles';
 import type { ConfigState, ConnectAnswer, FlightRoom, NavEvent, SignInResult, YojiConfig } from '../shared/bridge';
-import { trayState, type TrayIcon } from '../shared/menubar';
+import { tasksScopeFrom, trayState, type TrayIcon } from '../shared/menubar';
+import type { TasksScope } from '../shared/tasksModel';
 import { chatKey } from '../shared/agents';
 import { canvasChatRef } from '../shared/canvasLink';
 import type { Model } from '../shared/model';
@@ -127,9 +128,12 @@ function refreshTrayPc(title: string, icon: TrayIcon): void {
   if (linux) tray.setContextMenu(trayMenu);
 }
 
+/** What the main window's Tasks list shows, so the menu bar's "N overdue" counts the same tasks as its sidebar. */
+let tasksScope: TasksScope = { hidden: [] };
+
 function refreshTray(): void {
   if (!tray) return;
-  const { title, icon } = trayState(currentModel());
+  const { title, icon } = trayState(currentModel(), tasksScope);
   if (!mac) return refreshTrayPc(title, icon);
   if (title === t('shell.tray.nothing')) {
     if (lastIcon === 'quiet' || (!quiet && !trayWarm && !currentModel())) return;
@@ -502,6 +506,10 @@ ipcOn('win:hide', (e) => {
 });
 ipcOn('undo:share', (_e, entries: unknown[]) => {
   if (Array.isArray(entries) && entries.length) showMain({ type: 'pushUndo', entries }, { show: false });
+});
+ipcOn('tray:scope', (_e, scope: unknown) => {
+  tasksScope = tasksScopeFrom(scope);
+  refreshTray();
 });
 ipcOn('win:resize', (e, h: number) => {
   const w = BrowserWindow.fromWebContents(e.sender);

@@ -7,6 +7,9 @@ export const OUTBOX = `${CANVAS}Outbox` as const;
 export const LANDED = `${CANVAS}Landed` as const;
 export const PEAKS = `${CANVAS}Peaks` as const;
 
+/** One subtask of a crew thread in flight (crewSubtasks): a subagent of the thread, as In flight shows it. */
+export const subtaskFields = v.object({ id: v.string(), title: v.string(), status: v.union(v.literal('queued'), v.literal('running'), v.literal('done'), v.literal('failed')), at: v.number(), summary: v.optional(v.string()), briefAt: v.optional(v.number()) });
+
 export const provider = v.union(v.literal('google'), v.literal('asana'), v.literal('slack'), v.literal(CANVAS));
 
 /** An MCP agent connection's config, never secret: see McpAgentConfig in adapters/mcpClient.ts. */
@@ -489,6 +492,12 @@ export const integrationTables = {
    * asked for). A thread resting on its wake has what it waits on in `reason`, read once per park (`reasonAt`, the `at` it was asked for).
    */
   crewFlight: defineTable({ id: v.string(), captainId: v.string(), title: v.string(), status: v.union(v.literal('working'), v.literal('waiting')), at: v.number(), summary: v.optional(v.string()), briefAt: v.optional(v.number()), queued: v.optional(v.boolean()), reason: v.optional(v.string()), reasonAt: v.optional(v.number()) }).index('by_thread', ['id']),
+  /**
+   * The subtasks of a crew thread in flight: its own subagents as Capy last listed them (`items`, in the order the thread
+   * made them), read for the thread's last activity `at`. Each has its brief in one line once read (`briefAt` is when it
+   * was last asked for). A thread with no row hasn't been read yet; one with no items has no subtasks.
+   */
+  crewSubtasks: defineTable({ thread: v.string(), at: v.number(), items: v.array(subtaskFields) }).index('by_thread', ['thread']),
   /**
    * The Capy issues assigned to you that are still open, for In flight's Your tasks, as an open panel last read them. `at` is
    * Capy's updatedAt; `description` is read on its own (the list leaves it out) and `readAt` is the `at` it was read for, so

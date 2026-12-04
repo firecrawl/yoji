@@ -192,19 +192,20 @@ describe('mutations and undo', () => {
 });
 
 describe('projects', () => {
-  it('creates, assigns, renames, deletes keeping tasks, and undo brings it all back', async () => {
+  it('creates, assigns, renames, deletes moving its tasks to another project, and undo brings it all back', async () => {
     const t = await setup();
     const { id } = await t.mutation(api.projects.create, { name: '  Launch week ', color: 'red' });
+    const { id: home } = await t.mutation(api.projects.create, { name: 'Home', color: 'blue' });
     const { taskId } = await t.mutation(api.tasks.create, { ...task('Hero', { project: id }) });
     await t.mutation(api.projects.update, { id, name: 'Launch' });
     let snap = await t.query(api.data.snapshot, {});
-    expect(snap.projects).toMatchObject([{ name: 'Launch', color: 'red', order: 0 }]);
+    expect(snap.projects).toMatchObject([{ name: 'Launch', color: 'red', order: 0 }, { name: 'Home' }]);
     expect(snap.tasks[0].project).toBe(id);
 
     const { undo } = await t.mutation(api.projects.remove, { id });
     snap = await t.query(api.data.snapshot, {});
-    expect(snap.projects).toHaveLength(0);
-    expect(snap.tasks.map((x) => [x._id, x.project])).toEqual([[taskId, undefined]]);
+    expect(snap.projects.map((p) => p.name)).toEqual(['Home']);
+    expect(snap.tasks.map((x) => [x._id, x.project])).toEqual([[taskId, home]]);
 
     const { remap } = await t.mutation(api.undo.restore, { entries: undo });
     snap = await t.query(api.data.snapshot, {});

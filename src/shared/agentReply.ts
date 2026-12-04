@@ -9,7 +9,7 @@
 // named by its title, cut short, never a bare YJ-n: the id only says which task to the agent, not to you.
 
 import type { SourceLink } from './agent';
-import { toolCallsOnly, withoutToolCalls } from './toolCallText';
+import { agentStepsOnly, withoutAgentSteps } from './toolCallText';
 
 export const MAX_SUGGESTIONS = 3;
 
@@ -156,7 +156,7 @@ function lineItems(lines: readonly string[]): (string | null)[] {
 export function tidyReply(text: string, tasks: readonly TaskMention[]): string {
   const byNum = new Map(tasks.map((t) => [t.num, t]));
   const chipped = new Set<number>();
-  const lines = withoutFormatTalk(withoutToolCalls(text)).replace(/(\*\*|__)(YJ-\d+)\1/gi, '$2').split('\n');
+  const lines = withoutFormatTalk(withoutAgentSteps(text)).replace(/(\*\*|__)(YJ-\d+)\1/gi, '$2').split('\n');
   const items = lineItems(lines);
   return lines
     .map((line, i) =>
@@ -172,10 +172,11 @@ export function tidyReply(text: string, tasks: readonly TaskMention[]): string {
 }
 
 /**
- * Whether a finished yoji Agent reply was only or mostly tool calls the model wrote as text, so it has no answer: one
- * saved before the server caught them. The apps draw it as a reply that couldn't finish, with Try again, never as markup.
+ * Whether a finished yoji Agent reply was only or mostly tool calls or step objects the model wrote as text, so it has
+ * no answer: one saved before the server caught them. The apps draw it as a reply that couldn't finish, with Try again,
+ * never as markup or JSON.
  */
-export const replyLeaked = (m: { status: string; text: string }): boolean => m.status === 'done' && toolCallsOnly(m.text);
+export const replyLeaked = (m: { status: string; text: string }): boolean => m.status === 'done' && agentStepsOnly(m.text);
 
 /** How long a task's name gets on a button before it is cut at a word. */
 export const BUTTON_NAME = 28;

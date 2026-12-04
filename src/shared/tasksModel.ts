@@ -1,6 +1,7 @@
 // The Tasks view's grouping, ordering and filters, shared by the list and the board on desktop and mobile.
 import type { Model } from './model';
-import { addDays, fromKey, todayKey } from './time';
+import { isOverdue } from './ops';
+import { addDays, fromKey, nowMin, todayKey } from './time';
 import { t } from './i18n';
 import { PRIO_KEY, STATUS_KEY, type ChecklistItem, type Status, type Task } from './types';
 
@@ -109,6 +110,14 @@ function inView(m: Model, ui: Pick<TaskView, 'tag'> & Partial<Pick<TaskView, 'fi
 
 export function visibleTasks(m: Model, ui: Pick<TaskView, 'tag' | 'hidden'> & Partial<Pick<TaskView, 'filters' | 'project' | 'pjTab'>>): Task[] {
   return inView(m, ui).filter((t) => !ui.hidden.includes(t.status));
+}
+
+/** What the Tasks list opened from the sidebar (or the phone's All tasks) shows: its project tab, filters and hidden statuses, with no tag or project page. */
+export type TasksScope = Pick<TaskView, 'hidden'> & Partial<Pick<TaskView, 'filters' | 'pjTab'>>;
+
+/** The overdue tasks that list shows, so "N overdue" counts only tasks you can find there. */
+export function overdueInView(m: Model, scope: TasksScope, today = todayKey(), now = nowMin()): Task[] {
+  return visibleTasks(m, { tag: null, project: null, hidden: scope.hidden, filters: scope.filters, pjTab: scope.pjTab }).filter((t) => isOverdue(t, m.sessionOf(t), today, now));
 }
 
 /** The Hidden tray: each hidden status that holds tasks in this view, with how many. */

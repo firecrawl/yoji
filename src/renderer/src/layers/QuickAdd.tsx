@@ -18,6 +18,7 @@ import { getUI, toast, type MenuItem, type QuickDraft } from '../store';
 import { keptSubtasks, quickAddOperation, resolveQuickAdd, withDraftDate, type QuickAddChoices, type QuickAddValues, type SuggestedSubtask } from '../../../shared/quickAdd';
 import { DatePicker } from '../DatePicker';
 import { overviewTab } from '../../../shared/tasksModel';
+import { newTaskProject, preferredProjectId } from '../../../shared/projects';
 import './QuickAdd.css';
 
 type PickerKind = keyof QuickAddChoices;
@@ -276,7 +277,7 @@ export function QuickAdd({ status = 'todo', compact = false, draft, project: inP
   const [more, setMore] = useState(false);
   const [choices, setChoices] = useState<QuickAddChoices>(() => {
     const ui = getUI(), model = getModel(), here = inProject !== undefined ? inProject : ui.project || overviewTab(model, ui);
-    const project = !compact && !draft && ui.page === 'tasks' && model.project(here) ? here : null;
+    const project = newTaskProject(model.projects, !compact && !draft && ui.page === 'tasks' ? here : null, preferredProjectId());
     return withDraftDate(project ? { project } : {}, draft?.due);
   });
   const [drafting, setDrafting] = useState(!!draft?.pending);

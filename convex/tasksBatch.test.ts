@@ -9,18 +9,22 @@ import schema from './schema';
 const modules = import.meta.glob('./**/*.ts');
 
 type T = ReturnType<typeof convexTest>;
-const base = { notes: '', status: 'todo' as const, priority: 0, tags: [], length: 60, link: '', checklist: [], createdAt: 1, updatedAt: 1 };
+/** Every task is in a project (convex/taskProject.ts). */
+const row = { notes: '', status: 'todo' as const, priority: 0, tags: [], length: 60, link: '', checklist: [], createdAt: 1, updatedAt: 1 };
 
 async function setup() {
   const t = convexTest(schema, modules);
   const ids = await t.run(async (ctx) => {
+    const home = await ctx.db.insert('projects', { name: 'Home', color: 'red', order: 0, createdAt: 1 });
+    const p1 = await ctx.db.insert('projects', { name: 'Launch', color: 'blue', order: 1, createdAt: 1 });
+    const base = { ...row, project: home };
     const solo = await ctx.db.insert('sessions', { day: '2026-11-16', start: 600, end: 660, title: '' });
     const shared = await ctx.db.insert('sessions', { day: '2026-11-16', start: 720, end: 840, title: 'Design block' });
     const a = await ctx.db.insert('tasks', { ...base, num: 1, title: 'In a solo session', sessionId: solo });
     const b = await ctx.db.insert('tasks', { ...base, num: 2, title: 'In a named session', sessionId: shared });
     const c = await ctx.db.insert('tasks', { ...base, num: 3, title: 'On a day', day: '2026-11-17', due: '2026-11-20' });
     const d = await ctx.db.insert('tasks', { ...base, num: 4, title: 'With subtasks', checklist: [{ text: 'One', done: false }, { text: 'Two', done: false, date: '2026-11-18' }, { text: 'Three', done: false }] });
-    return { solo, shared, a, b, c, d };
+    return { solo, shared, a, b, c, d, p1 };
   });
   return { t, ...ids };
 }
@@ -60,6 +64,7 @@ describe('tasks:batch, the bulk actions on picked rows', () => {
     });
     const singleIds = await single.run(async (ctx) => {
       const [soloS, sharedS] = await ctx.db.query('sessions').collect();
+      const base = { ...row, project: await ctx.db.insert('projects', { name: 'Home', color: 'red', order: 0, createdAt: 1 }) };
       const one = await ctx.db.insert('tasks', { ...base, num: 1, title: 'x', sessionId: soloS._id });
       const two = await ctx.db.insert('tasks', { ...base, num: 2, title: 'y', sessionId: sharedS._id });
       return { one, two };
@@ -100,20 +105,20 @@ describe('tasks:batch, the bulk actions on picked rows', () => {
   });
 
   it('sets status, priority, project, owner and tags across tasks in one call, with one undo entry per document', async () => {
-    const { t, a, b, c, d } = await setup();
+    const { t, a, b, c, d, p1 } = await setup();
     const before = await state(t);
     const owner = { id: 'U1', name: 'Sam Rivera' };
     const r = await t.mutation(api.tasks.batch, {
       ops: [
         { kind: 'setStatus', ids: [a, b], status: 'progress' },
         { kind: 'setPriority', ids: [a, b, c], priority: 2 },
-        ...[a, b, c].map((id) => ({ kind: 'updateTask' as const, id, patch: { project: 'p1', owner, tags: ['brand'] } })),
+        ...[a, b, c].map((id) => ({ kind: 'updateTask' as const, id, patch: { project: p1, owner, tags: ['brand'] } })),
         { kind: 'updateTask', id: d, patch: { checklist: [{ text: 'One', done: false, status: 'progress' as const, owner }, { text: 'Two', done: false, date: '2026-11-18' }, { text: 'Three', done: false }] } },
       ],
     });
     const after = await state(t);
-    for (const n of [1, 2]) expect(byNum(after.tasks, n)).toMatchObject({ status: 'progress', priority: 2, project: 'p1', owner, tags: ['brand'] });
-    expect(byNum(after.tasks, 3)).toMatchObject({ status: 'todo', priority: 2, project: 'p1' });
+    for (const n of [1, 2]) expect(byNum(after.tasks, n)).toMatchObject({ status: 'progress', priority: 2, project: p1, owner, tags: ['brand'] });
+    expect(byNum(after.tasks, 3)).toMatchObject({ status: 'todo', priority: 2, project: p1 });
     expect(byNum(after.tasks, 4).checklist[0]).toEqual({ text: 'One', done: false, status: 'progress', owner });
     expect(new Set(r.undo.map((e) => ('id' in e ? e.id : e.table))).size).toBe(r.undo.length);
     await t.mutation(api.undo.restore, { entries: r.undo });

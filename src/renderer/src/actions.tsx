@@ -36,7 +36,8 @@ import { Rich } from './layers/SettingsLanguage';
 import type { Key } from '../../shared/i18n';
 import { closeTop, getUI, onLayerClose, openSettings, pushLayer, removeLayer, setUI, toast, toggleSidebar, type DateFilter, type Filters, type MenuItem, type MenuSpec, type Picker, type QuickDraft, type UI } from './store';
 import { orderBefore, moveToGroupOps, reorderOps, TAG_COLORS, tagNameError, tagSlug } from '../../shared/edits';
-import { flatRows, groups, listRows, subtaskStatus, withSubtaskStatus, type GroupTarget } from '../../shared/tasksModel';
+import { flatRows, groups, listRows, overdueInView, subtaskStatus, withSubtaskStatus, type GroupTarget } from '../../shared/tasksModel';
+import { tasksScope } from './tasksScope';
 import { monthGrid, openingDate, type KeptDate } from '../../shared/calendar';
 import { agentFor, AgentAvatar, getArchivedChats, getChats, GridIcon } from './agentsUi';
 
@@ -151,11 +152,10 @@ export function loadOwners(): Promise<Person[]> {
   return owners;
 }
 
-/** The project menu's rows: No project, every project, and Create project “…” for a new name. */
+/** The project menu's rows: every project, and Create project “…” for a new name. A task is always in one. */
 export function projectItems(q: string, isCurrent: (project: string | null) => boolean, set: (project: string | null, label: string) => void): MenuItem[] {
   const mm = getModel();
   const opts: MenuItem[] = [
-    { label: tr('tasks.noProject'), icon: <ProjectIcon />, current: isCurrent(null), run: () => set(null, tr('tasks.noProject')) },
     ...mm.projects.map((p) => ({ label: p.name, icon: <ProjectIcon c={p.color} icon={p.icon} />, current: isCurrent(p._id), run: () => set(p._id, p.name) })),
   ].filter((o) => match(o.label, q));
   const name = q.trim();
@@ -1176,9 +1176,10 @@ export function handleNav(e: NavEvent): void {
   if (e.type === 'openChat') return openChatTab(e.chat);
   if (e.type === 'openFile') return openTab({ kind: 'document', id: fileDocumentId(e.path) });
   if (e.type === 'revealOverdue') {
+    const first = overdueInView(m, tasksScope(getUI()))[0];
     openTab({ kind: 'tasks' });
     setUI({ page: 'tasks', tag: null });
-    revealTask(m.tasks.find((t) => m.overdue(t)));
+    revealTask(first);
   }
 }
 

@@ -3,7 +3,7 @@
 // runs the loop, executes writes through the same runOp the apps use, and keeps each reply's change cards with their undo.
 import { ConvexError, v, type Infer } from 'convex/values';
 import type { WithoutSystemFields } from 'convex/server';
-import { CallError, itemRef, needsApproval, parseStep, planCalls, planDraft, planHandoff, readsUntrusted, runRead, sourceLinks, sourceSpecs, systemPrompt, toolDraft, toolSpec, userTurn, type AgentCall, type ChangeLine, type DocRef, type Plan, type SourceSpec, type ToolSpec, type WCaptain, type World } from '../src/shared/agent';
+import { CallError, dateCheckNote, dateChecks, itemRef, needsApproval, parseStep, planCalls, planDraft, planHandoff, readsUntrusted, runRead, sourceLinks, sourceSpecs, systemPrompt, toolDraft, toolSpec, userTurn, type AgentCall, type ChangeLine, type DocRef, type Plan, type SourceSpec, type ToolSpec, type WCaptain, type World } from '../src/shared/agent';
 import { namedRefs, withoutFormatTalk } from '../src/shared/agentReply';
 import { runsWithoutAsking } from '../src/shared/toolTrust';
 import { TAG_COLORS } from '../src/shared/edits';
@@ -30,7 +30,7 @@ import { agentSources, openServer, type AgentSources } from './toolSources';
 import { capyAdapter, capyConn, capyConnected } from './adapters/capy';
 import { CANVAS } from '../src/shared/canvasAgent';
 import { makePick } from './models';
-import { toolCallsOnly, withoutToolCalls } from '../src/shared/toolCallText';
+import { agentStepsOnly, STEP_HINT, toolCallsOnly, withoutAgentSteps, withoutToolCalls } from '../src/shared/toolCallText';
 import { WEB_NAMES } from '../src/shared/webSearch';
 import { asRead, endStalled, stalled, startTurn, UNFINISHED } from './turns';
 import { nudgePush } from './push';
@@ -525,7 +525,8 @@ export const finish = internalMutation({
     const m = await ctx.db.get(messageId);
     if (!m || m.status !== 'working') return null;
     const plain = !!(await ctx.db.get(m.chatId))?.plain, tags = plain ? WEB_NAMES : [];
-    const text = toolCallsOnly(rest.text, tags) ? '' : withoutToolCalls(rest.text, tags), empty = !text && !!rest.text.trim();
+    const text = plain ? (toolCallsOnly(rest.text, tags) ? '' : withoutToolCalls(rest.text, tags)) : agentStepsOnly(rest.text) ? '' : withoutAgentSteps(rest.text);
+    const empty = !text && !!rest.text.trim();
     await ctx.db.patch(messageId, { ...rest, ...(empty ? { text: plain ? UNFINISHED.plain : UNFINISHED.agent, status: 'error' as const } : { text }), doneAt: Date.now() });
     await ctx.db.patch(m.chatId, { updatedAt: Date.now() });
     if (plain) await nudgePush(ctx);
@@ -546,7 +547,7 @@ function pastReply(m: Doc<'agentMessages'>): string {
     : c.draft
     ? `[${c.kind === 'reply' ? 'reply' : 'question'} drafted for ${c.draft.to}, not sent${c.state === 'discarded' ? ', discarded' : ''}]\n${c.draft.text.slice(0, 400)}`
     : `[${c.state === 'proposed' ? 'proposal waiting for Apply' : c.state === 'applied' ? (c.appliedAt ? 'proposal they applied with Apply' : 'applied') : c.state}]\n${c.lines.map(lineText).join('\n')}`);
-  return [withoutFormatTalk(m.text) || '(no reply)', ...cards].join('\n');
+  return [withoutFormatTalk(agentStepsOnly(m.text) ? '' : withoutAgentSteps(m.text)) || '(no reply)', ...cards].join('\n');
 }
 
 /** The note shown above the reply for a read. */
@@ -762,7 +763,11 @@ export const run = internalAction({
         if (!r) return void (await end('yoji Agent needs a model. Connect one in Settings › Chats, then ask again.', 'error'));
         const text = r.text ?? '', step = parseStep(text, (name) => !!specOf(name));
         if (!step) {
-          if (retried || !text.trim()) return void (await end(text.trim() || UNFINISHED.agent, text.trim() ? 'done' : 'error'));
+          if (retried || !text.trim()) {
+            console.warn(`yoji Agent step unreadable: ${text.length} chars, step keys ${STEP_HINT.test(text)}, retried ${retried}`);
+            const prose = !STEP_HINT.test(text) && text.trim();
+            return void (await end(prose || UNFINISHED.agent, prose ? 'done' : 'error'));
+          }
           retried = true;
           continue;
         }
@@ -832,8 +837,9 @@ export const run = internalAction({
             if (plan.deletes && batch.some((c) => c.tool !== 'deleteTasks')) result = 'Error: put deletes in their own step, apart from other changes.';
             else if (!plan.items.length) result = 'Nothing to change: those tasks already look like that.';
             else if (needsApproval(plan, !!step.propose || untrusted)) {
-              await ctx.runMutation(internal.agent.progress, { messageId, card: { id: `c${++cards}`, kind: plan.deletes ? 'delete' : 'edit', state: 'proposed', lines: plan.lines, calls: batch } });
-              result = `Shown to ${callName(world.me)} as a proposal of ${plan.lines.length} line(s), not applied. They tick what they want and press Apply themselves, so don't ask them to confirm in words.`;
+              const today = t.reply.today || world.today, lines = dateChecks(plan.lines, batch, today, ask.text);
+              await ctx.runMutation(internal.agent.progress, { messageId, card: { id: `c${++cards}`, kind: plan.deletes ? 'delete' : 'edit', state: 'proposed', lines, calls: batch } });
+              result = `Shown to ${callName(world.me)} as a proposal of ${plan.lines.length} line(s), not applied. They tick what they want and press Apply themselves, so don't ask them to confirm in words.${dateCheckNote(lines, today, ask.text)}`;
             } else {
               const done = await ctx.runMutation(internal.agent.commit, { messageId, calls: batch, cardId: `c${++cards}` });
               world = await ctx.runQuery(internal.agent.world, { today: world.today });

@@ -1,5 +1,5 @@
-// Ship requests: a Captain asks you to approve or deny shipping a pull request by putting one marker per PR in its
-// needs-you message, an HTML comment Capy's markdown doesn't draw:
+// Ship requests: a Captain asks you to approve or deny shipping a pull request by putting one marker per PR in any
+// message, final or needs-you, an HTML comment Capy's markdown doesn't draw:
 //
 //   <!-- yoji:ship {"repo":"lumen/site","number":244,"title":"Speaker and seek bar","sha":"abc1234","summary":"One sentence."} -->
 //
@@ -10,8 +10,11 @@
 // lumen/site#244" or "no on lumen/site#244") that the Captain acts on. The format is written up in
 // the PR that added it and in the Captain drive's handoffs/ship-card-format.md.
 
-/** One ship request: the pull request, its head commit when the Captain gave it, and a one-sentence summary. */
-export interface ShipAsk { repo: string; number: number; title: string; summary: string; sha?: string }
+/**
+ * One ship request: the pull request, its head commit when the Captain gave it, a one-sentence summary, and the key of
+ * the Capy decision request it pairs with (`decision`, from the marker's `key` or `id`), so yoji shows one card for both.
+ */
+export interface ShipAsk { repo: string; number: number; title: string; summary: string; sha?: string; decision?: string }
 /**
  * A ship request where it was asked: still waiting on you, what you answered (`said`: your message that named it, when
  * you answered in your own words), closed by the agent with a yoji:close marker (`by`, the Captain's name), or replaced by
@@ -66,8 +69,8 @@ function readShip(body: string): ShipAsk | string {
   const same = (r: string) => r.toLowerCase() === repo.toLowerCase();
   if (refs.some((r) => r && (r.number !== number || (r.repo && !same(r.repo)))) || (given && REPO.test(given) && !same(given))) return 'its fields name different pull requests';
   const str = (k: string) => (typeof o[k] === 'string' ? (o[k] as string).replace(/\s+/g, ' ').trim() : '');
-  const sha = str('sha');
-  return { repo, number, title: str('title') || `${repo}#${number}`, summary: str('summary'), ...(/^[0-9a-f]{7,40}$/i.test(sha) ? { sha: sha.slice(0, 7) } : {}) };
+  const sha = str('sha'), key = str('key') || str('id');
+  return { repo, number, title: str('title') || `${repo}#${number}`, summary: str('summary'), ...(/^[0-9a-f]{7,40}$/i.test(sha) ? { sha: sha.slice(0, 7) } : {}), ...(key ? { decision: key } : {}) };
 }
 
 /** Every ship marker in a message, read: the ship requests in order (a repeated pull request only once), and why each broken marker was skipped. */

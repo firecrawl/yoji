@@ -104,15 +104,26 @@ describe('yoji Agent', () => {
     expect(await t.mutation(api.agent.applyCard, { messageId, cardId: card.id, skip: ['1.1'] })).toEqual({ ok: true });
     let s = await snap();
     const made = s.tasks.find((x) => x.title === 'Orbit 2.0 launch')!;
-    expect(made).toMatchObject({ num: 3, day: '2026-11-12', project: s.projects[0]._id, checklist: [{ text: 'Brief', date: '2026-10-29', done: false }, { text: 'Recap', date: '2026-11-14', done: false }] });
+    expect(made).toMatchObject({ num: 3, day: '2026-11-12', project: s.projects.find((p) => p.name === 'Launches')!._id, checklist: [{ text: 'Brief', date: '2026-10-29', done: false }, { text: 'Recap', date: '2026-11-14', done: false }] });
     const applied = (await t.query(api.agent.messages, { chatId: reply.chatId })).find((m) => m._id === messageId)!.cards[0];
     expect(applied).toMatchObject({ state: 'applied', lines: expect.arrayContaining([expect.objectContaining({ key: '1', label: 'YJ-3', task: made._id })]) });
     await expect(t.mutation(api.agent.applyCard, { messageId, cardId: card.id, skip: [] })).rejects.toThrow('already handled');
     await t.mutation(api.agent.undoCard, { messageId, cardId: card.id });
     s = await snap();
     expect(s.tasks).toHaveLength(2);
-    expect(s.projects).toHaveLength(0);
+    expect(s.projects.map((p) => p.name)).toEqual(['Tasks']);
     expect(s.nextNum).toBe(3);
+    vi.useRealTimers();
+  });
+
+  it('files a task it makes without a project in your default project', async () => {
+    vi.useFakeTimers();
+    const { t, snap } = await setup();
+    const { id } = await t.mutation(api.projects.create, { name: 'Firecrawl', color: 'red' });
+    await t.mutation(api.prefs.set, { name: 'defaultProject', value: id });
+    replies.push('{"calls": [{"tool": "createTask", "args": {"title": "Design new share image"}}]}', '{"reply": "Added it."}');
+    await ask(t, 'add a task to design the new share image');
+    expect((await snap()).tasks.find((x) => x.title === 'Design new share image')).toMatchObject({ project: id });
     vi.useRealTimers();
   });
 

@@ -4,6 +4,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import { counter, scheduleMirror, userMutation, type Mirror, type UndoEntry } from './lib';
 import { undoEntry } from './validators';
+import { withProject } from './taskProject';
 
 /**
  * Puts documents back the way an action found them. Documents the action created are
@@ -33,12 +34,14 @@ export async function restoreEntries(ctx: MutationCtx, entries: UndoEntry[]): Pr
     } else if (cur) await ctx.db.replace(cur._id, e.before);
     else remap[e.id] = await ctx.db.insert('tags', e.before);
   }
+  const unmade: string[] = [];
   for (const e of entries) {
     if (e.table !== 'projects') continue;
     const id = ctx.db.normalizeId('projects', e.id);
     const cur = id ? await ctx.db.get(id) : null;
     if (!e.before) {
       if (cur) await ctx.db.delete(cur._id);
+      if (cur) unmade.push(cur._id);
     } else if (cur) await ctx.db.replace(cur._id, e.before);
     else remap[e.id] = await ctx.db.insert('projects', e.before);
   }
@@ -74,8 +77,12 @@ export async function restoreEntries(ctx: MutationCtx, entries: UndoEntry[]): Pr
       before.sessionId = sid && (await ctx.db.get(sid)) ? (sid as Id<'sessions'>) : undefined;
     }
     if (before.sessionId) touched.push(before.sessionId);
-    if (cur) await ctx.db.replace(cur._id, before);
-    else remap[e.id] = await ctx.db.insert('tasks', before);
+    const filed = await withProject(ctx, before);
+    if (cur) await ctx.db.replace(cur._id, filed);
+    else remap[e.id] = await ctx.db.insert('tasks', filed);
+  }
+  for (const t of unmade.length ? await ctx.db.query('tasks').collect() : []) {
+    if (t.project && unmade.includes(t.project)) await ctx.db.patch(t._id, await withProject(ctx, { project: t.project }));
   }
   await scheduleMirror(ctx, touched, gone);
   return { remap };

@@ -521,12 +521,13 @@ export default {
 
   'tasks.project.newMenu': '新規プロジェクト…',
   'tasks.project.first': '最初のプロジェクトを作成',
-  'tasks.project.firstHint': 'プロジェクトは、ローンチ、クライアント、旅行など、関連するタスクをまとめるものです。タスクはプロジェクトがなくても使えます。',
+  'tasks.project.firstHint': 'プロジェクトは、ローンチ、クライアント、旅行など、関連するタスクをまとめるものです。タスクは必ずどれかのプロジェクトに入ります。',
   'tasks.project.edit': 'プロジェクトを編集',
   'tasks.project.search': 'プロジェクトを検索',
   'tasks.project.deleteTitle': '{name}を削除しますか？',
-  'tasks.project.deleteBody': 'タスクはプロジェクトなしで残ります。',
-  'tasks.project.deleteBodyN': { other: '{count}件のタスクはプロジェクトなしで残ります。' },
+  'tasks.project.deleteBody': 'タスクは別のプロジェクトに移ります。',
+  'tasks.project.defaultName': 'タスク',
+  'tasks.project.deleteBodyN': { other: '{count}件のタスクは別のプロジェクトに移ります。' },
   'tasks.project.color': '色',
   'tasks.project.noIcons': '一致するアイコンはありません',
 

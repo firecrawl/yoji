@@ -52,6 +52,11 @@ describe('firecrawl/yoji pull request guards', () => {
       expect(update).toMatch(/groups:\n\s+[\w-]+:\n\s+patterns: \['\*'\]/);
     }
   });
+
+  it('turns Dependabot version updates off, because the sync replaces them, and keeps security updates', () => {
+    const updates = read('.github/dependabot.yml').split('\n  - ').slice(1);
+    for (const update of updates) expect(update).toMatch(/\n\s+open-pull-requests-limit: 0\n/);
+  });
 });
 
 describe('the private-only scripts in a public checkout', () => {

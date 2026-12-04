@@ -256,7 +256,7 @@ export function cardSummary(card: AgentCard, skip: readonly string[]): string {
 }
 
 /** A card's lines for one task: its heading (a new task, or a task named by its id) and the changes under it. */
-export interface LineGroup { id: string; label?: string; task?: string; title?: string; plus?: boolean; when?: string; rows: ChangeLine[]; keys: string[] }
+export interface LineGroup { id: string; label?: string; task?: string; title?: string; plus?: boolean; when?: string; check?: ChangeLine['check']; rows: ChangeLine[]; keys: string[] }
 
 /**
  * A card's lines grouped under each task, so a proposal reads task by task: a new task with its subtasks, an existing
@@ -275,11 +275,14 @@ export function groupLines(lines: readonly ChangeLine[]): LineGroup[] {
       if (l.from !== undefined) last.rows.push(l);
       add(last);
     } else if (l.plus || l.from === undefined) {
-      out.push({ id: l.key, label: l.label, task: l.task, title: l.text, plus: l.plus, when: l.when, rows: [], keys: [top] });
+      out.push({ id: l.key, label: l.label, task: l.task, title: l.text, plus: l.plus, when: l.when, ...(l.check ? { check: l.check } : {}), rows: [], keys: [top] });
     } else out.push({ id: l.key, label: l.label, task: l.task, rows: [l], keys: [top] });
   }
   return out;
 }
+
+/** Why a proposed date is marked on the card (shared/agent.ts dateChecks), in a few words. */
+export const checkText = (check: NonNullable<ChangeLine['check']>): string => t(({ past: 'agents.change.check.past', nextWeek: 'agents.change.check.nextWeek', thisWeek: 'agents.change.check.thisWeek', tomorrow: 'agents.change.check.tomorrow' } as const)[check]);
 
 /** Proposals and changes longer than this start folded to their one-line summary. */
 export const FOLD_LINES = 6;
@@ -289,7 +292,8 @@ export function cardBrief(card: AgentCard, skip: readonly string[] = []): string
   const kept = card.lines.filter((l) => !skip.includes(l.key) && !skip.includes(l.key.split('.')[0]!));
   const groups = groupLines(kept);
   const subs = groups.reduce((n, g) => n + g.rows.filter((r) => r.sub).length, 0), dates = kept.filter((l) => l.when || l.text === 'Date').length;
-  return [groups.length ? t('agents.change.tasks', { count: groups.length }) : '', subs ? t('agents.change.subtasks', { count: subs }) : '', dates ? t('agents.change.dates', { count: dates }) : ''].filter(Boolean).join(' · ') || t('agents.change.nothingSelected');
+  const checks = kept.filter((l) => l.check).length;
+  return [groups.length ? t('agents.change.tasks', { count: groups.length }) : '', subs ? t('agents.change.subtasks', { count: subs }) : '', dates ? t('agents.change.dates', { count: dates }) : '', checks ? t('agents.change.checks', { count: checks }) : ''].filter(Boolean).join(' · ') || t('agents.change.nothingSelected');
 }
 
 /** Unticking a line also unticks its subtasks; ticking a subtask ticks its parent. */

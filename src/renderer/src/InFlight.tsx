@@ -16,10 +16,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { FlightRoom } from '../../shared/bridge';
 import { faceInitial } from '../../shared/captains';
-import { flightCopyText, flightLink, flightSeek, flightCount, flightElapsed, flightGroups, rowIcon, type FlightGroup, type FlightRow } from '../../shared/inFlight';
+import { flightCopyText, flightLink, flightSeek, flightCount, flightElapsed, flightGroups, keptOpen, rowIcon, shownSubtasks, subtaskProgress, subtasksOpen, type FlightGroup, type FlightRow, type FlightSubtask, type SubtaskStatus } from '../../shared/inFlight';
 import { AgentAvatar, agentFor, useKnownChats, useNow } from './agentsUi';
 import { CaptainFace } from './Captains';
-import { I, StatusIcon } from './icons';
+import { I, ProgressPie, StatusIcon, SubtaskIcon } from './icons';
 import { Menu, type Action } from './Inbox';
 import { useOffline } from './Connection';
 import { pushUndoStep } from './data';
@@ -29,7 +29,7 @@ import { flightStaleLine, hideFlightUndoable, useCaptains, useFlight, useFlightH
 import { Markdown } from './Markdown';
 import { bridge } from './platform';
 import { useFlip } from './motion';
-import { getUI, invalidateToastUndo, layerOpen, toast, useUI } from './store';
+import { getUI, invalidateToastUndo, layerOpen, setUI, toast, useUI } from './store';
 import { inTextField } from './textField';
 import { splitMin } from './splitModel';
 import { LIST_DEFAULT, LIST_MIN } from './ListRail';
@@ -45,9 +45,21 @@ export const TIP_DELAY = 350;
 /** How long a row's card stays after the pointer leaves the row or the card: long enough to move onto it and its Clear. */
 export const CARD_GRACE = 220;
 
-type Tip = { group: FlightGroup; row: FlightRow; top: number; right: number };
+/** A hovered subtask: which of its parent's (`n` of `total`), for its card. */
+type SubTip = { item: FlightSubtask; n: number; total: number };
+
+type Tip = { group: FlightGroup; row: FlightRow; top: number; right: number; sub?: SubTip };
 
 const STATUS_KEY: Record<FlightRow['status'], Key> = { working: 'agents.inflight.status.working', waiting: 'agents.inflight.status.waiting', open: 'agents.inflight.status.open', done: 'agents.inflight.status.done' };
+
+const SUB_STATUS_KEY: Record<SubtaskStatus, Key> = { queued: 'agents.inflight.status.queued', running: 'agents.inflight.status.working', done: 'agents.inflight.status.done', failed: 'agents.inflight.status.failed' };
+
+/** The chevron after a row's subtask count: down while they show, right while they're folded. */
+const chevron = (open: boolean) => (
+  <svg width="11" height="11" viewBox="0 0 10 10" aria-hidden="true">
+    <path d={open ? 'M2 3.5 5 6.5l3-3' : 'M3.5 2 6.5 5l-3 3'} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
 
 /** The width the chat gets beside In flight when it opens: the window grows to give it this, as far as the screen allows. */
 export const FLIGHT_CHAT_MIN = 420;
@@ -180,6 +192,14 @@ export function InFlight(): ReactElement {
   const hovered = useRef<FlightRow | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const count = flightCount(groups);
+  const chosen = useUI().flightSubtasks;
+  const [all, setAll] = useState<ReadonlySet<string>>(() => new Set());
+
+  /** Opens or folds a row's subtasks by your hand; the choice holds against the fold at the end (subtasksOpen). */
+  const toggle = (row: FlightRow, isOpen: boolean) => {
+    setTip(null);
+    setUI({ flightSubtasks: keptOpen({ ...getUI().flightSubtasks, [row.key]: !isOpen }, new Set(groups.flatMap((g) => g.rows.map((r) => r.key)))) });
+  };
 
   const hide = (row: FlightRow) => {
     if (!source) return;
@@ -214,12 +234,12 @@ export function InFlight(): ReactElement {
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
-  const enter = (el: HTMLElement, group: FlightGroup, row: FlightRow) => {
+  const enter = (el: HTMLElement, group: FlightGroup, row: FlightRow, sub?: SubTip) => {
     clearTimeout(timer.current);
     hovered.current = row;
     if (group.captain) prefetchCaptain(source, group.captain.id);
     const box = el.getBoundingClientRect(), panel = el.closest('.flight')!.getBoundingClientRect();
-    const next = { group, row, top: Math.min(Math.max(box.top + box.height / 2, 72), window.innerHeight - 72), right: window.innerWidth - panel.left + 8 };
+    const next = { group, row, top: Math.min(Math.max(box.top + box.height / 2, 72), window.innerHeight - 72), right: window.innerWidth - panel.left + 8, ...(sub ? { sub } : {}) };
     if (tip) setTip(next);
     else timer.current = setTimeout(() => setTip(next), TIP_DELAY);
   };
@@ -246,35 +266,73 @@ export function InFlight(): ReactElement {
               <span className="flight-gname">{g.name}</span>
               <span className="flight-gn">{g.rows.filter((r) => r.status !== 'done').length || ''}</span>
             </div>
-            {g.rows.map((r) => (
-              <button
-                type="button"
-                key={r.key}
-                className={`flight-row ${r.status}${r.wait ? ' two' : ''}${r.exit ? ' out' : r.enter ? ' enter' : ''}${menu?.row.key === r.key ? ' menu' : ''}`}
-                data-flip={r.key}
-                aria-hidden={r.exit ? true : undefined}
-                tabIndex={r.exit ? -1 : undefined}
-                onMouseEnter={(e) => enter(e.currentTarget, g, r)}
-                onMouseLeave={leave}
-                onClick={() => open(g, r)}
-                onContextMenu={r.status !== 'done' ? (e) => {
-                  e.preventDefault();
-                  clearTimeout(timer.current);
-                  setTip(null);
-                  setMenu({ x: e.clientX, y: e.clientY, row: r });
-                } : undefined}
-              >
-                <StatusIcon s={rowIcon(r)} />
-                {r.wait ? (
-                  <span className="flight-tx">
+            {g.rows.map((r) => {
+              const prog = r.subtasks && r.status !== 'done' ? subtaskProgress(r.subtasks) : null;
+              const isOpen = !!prog && !r.exit && subtasksOpen(r.key, prog.complete, chosen);
+              const subs = isOpen ? shownSubtasks(r.subtasks!, all.has(r.key)) : null;
+              return [
+                <button
+                  type="button"
+                  key={r.key}
+                  className={`flight-row ${r.status}${r.wait && !prog ? ' two' : ''}${prog?.complete ? ' complete' : ''}${r.exit ? ' out' : r.enter ? ' enter' : ''}${menu?.row.key === r.key ? ' menu' : ''}`}
+                  data-flip={r.key}
+                  aria-hidden={r.exit ? true : undefined}
+                  aria-expanded={prog ? isOpen : undefined}
+                  tabIndex={r.exit ? -1 : undefined}
+                  onMouseEnter={(e) => enter(e.currentTarget, g, r)}
+                  onMouseLeave={leave}
+                  onClick={(e) => (prog && (e.target as Element).closest('.flight-prog') ? toggle(r, isOpen) : open(g, r))}
+                  onKeyDown={prog ? (e) => {
+                    if ((e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') || (e.key === 'ArrowRight') === isOpen) return;
+                    e.preventDefault();
+                    toggle(r, isOpen);
+                  } : undefined}
+                  onContextMenu={r.status !== 'done' ? (e) => {
+                    e.preventDefault();
+                    clearTimeout(timer.current);
+                    setTip(null);
+                    setMenu({ x: e.clientX, y: e.clientY, row: r });
+                  } : undefined}
+                >
+                  {prog ? <ProgressPie done={prog.done} total={prog.total} /> : <StatusIcon s={rowIcon(r)} />}
+                  {r.wait && !prog ? (
+                    <span className="flight-tx">
+                      <span className="flight-t">{r.title}</span>
+                      <span className="flight-w">{r.wait}</span>
+                    </span>
+                  ) : (
                     <span className="flight-t">{r.title}</span>
-                    <span className="flight-w">{r.wait}</span>
-                  </span>
-                ) : (
-                  <span className="flight-t">{r.title}</span>
-                )}
-              </button>
-            ))}
+                  )}
+                  {prog ? (
+                    <span className="flight-prog" title={t(isOpen ? 'agents.inflight.hideSubtasks' : 'agents.inflight.showSubtasks')} aria-label={t('agents.inflight.subtasksDone', { done: prog.done, count: prog.total })}>
+                      <span className="flight-pn">{prog.done}/{prog.total}</span>
+                      {chevron(isOpen)}
+                    </span>
+                  ) : null}
+                </button>,
+                ...(subs ? [
+                  ...subs.shown.map((s) => (
+                    <button
+                      type="button"
+                      key={`${r.key}/${s.id}`}
+                      className={`flight-row flight-sub ${s.status}`}
+                      data-flip={`${r.key}/${s.id}`}
+                      onMouseEnter={(e) => enter(e.currentTarget, g, r, { item: s, n: r.subtasks!.indexOf(s) + 1, total: r.subtasks!.length })}
+                      onMouseLeave={leave}
+                      onClick={() => open(g, r)}
+                    >
+                      <SubtaskIcon s={s.status} />
+                      <span className="flight-t">{s.title}</span>
+                    </button>
+                  )),
+                  ...(subs.more ? [
+                    <button type="button" key={`${r.key}/all`} className="flight-row flight-sub flight-more" data-flip={`${r.key}/all`} onClick={() => setAll((a) => new Set(a).add(r.key))}>
+                      <span className="flight-t">{t('agents.inflight.showAllSubtasks', { count: r.subtasks!.length })}</span>
+                    </button>,
+                  ] : []),
+                ] : []),
+              ];
+            })}
           </section>
         ))}
         {threads !== null && !groups.length ? (
@@ -297,7 +355,7 @@ export function InFlight(): ReactElement {
           </div>
         )}
       </div>
-      {tip && !menu ? tip.row.issue ? <IssueCard tip={tip} onEnter={() => clearTimeout(timer.current)} onLeave={leave} onClear={() => hide(tip.row)} /> : <FlightTip tip={tip} onEnter={() => clearTimeout(timer.current)} onLeave={leave} onClear={() => hide(tip.row)} /> : null}
+      {tip && !menu ? tip.row.issue && !tip.sub ? <IssueCard tip={tip} onEnter={() => clearTimeout(timer.current)} onLeave={leave} onClear={() => hide(tip.row)} /> : <FlightTip tip={tip} onEnter={() => clearTimeout(timer.current)} onLeave={leave} onClear={() => hide(tip.row)} /> : null}
       {menu ? <Menu x={menu.x} y={menu.y} sections={rowMenu(menu.row)} onClose={() => setMenu(null)} /> : null}
     </aside>
   );
@@ -320,31 +378,37 @@ function GroupFace({ group, size }: { group: FlightGroup; size: number }): React
 }
 
 /** How long a row has been in flight, at the end of its card's footer after a dot, counting up while the card shows. */
-function FlightElapsed({ row }: { row: FlightRow }): ReactElement | null {
+function FlightElapsed({ since, done }: { since?: number; done: boolean }): ReactElement | null {
   const now = useNow(1000);
-  if (!row.since || row.status === 'done') return null;
+  if (!since || done) return null;
   return (
     <>
       <i aria-hidden="true">·</i>
-      <span className="flight-el">{flightElapsed(row.since, now)}</span>
+      <span className="flight-el">{flightElapsed(since, now)}</span>
     </>
   );
 }
 
-/** A crew thread's or agent chat's card: what it's working on and for how long, with Clear; it stays while the pointer is on it. */
-export function FlightTip({ tip: { group, row, top, right }, onEnter, onLeave, onClear }: { tip: Tip; onEnter?: () => void; onLeave?: () => void; onClear?: () => void }): ReactElement {
+/**
+ * A crew thread's or agent chat's card: what it's working on and for how long, with Clear; it stays while the pointer is
+ * on it. A subtask's (`sub`) is the same card about the subtask, with which of its parent's it is; its Clear clears the
+ * parent, the row it shows under.
+ */
+export function FlightTip({ tip: { group, row, top, right, sub }, onEnter, onLeave, onClear }: { tip: Tip; onEnter?: () => void; onLeave?: () => void; onClear?: () => void }): ReactElement {
   const t = useT();
+  const status = sub ? sub.item.status : row.status, done = status === 'done';
   return (
     <div className="flight-tip live" role="tooltip" style={{ top, right }} onMouseEnter={onEnter} onMouseLeave={onLeave}>
-      <div className="flight-tip-t">{row.title}</div>
-      {row.summary ? <p className="flight-tip-s">{row.summary}</p> : null}
-      {row.wait && row.status === 'waiting' ? <p className="flight-tip-w">{row.wait}</p> : null}
+      <div className="flight-tip-t">{sub ? sub.item.title : row.title}</div>
+      {sub ? sub.item.summary ? <p className="flight-tip-s">{sub.item.summary}</p> : null : row.summary ? <p className="flight-tip-s">{row.summary}</p> : null}
+      {!sub && row.wait && row.status === 'waiting' ? <p className="flight-tip-w">{row.wait}</p> : null}
+      {sub ? <p className="flight-tip-w">{t('agents.inflight.subtaskOf', { n: sub.n, total: sub.total, parent: row.title })}</p> : null}
       <div className="flight-tip-f">
         <GroupFace group={group} size={14} />
         <span className="flight-who" title={group.name}>{group.name}</span>
         <i aria-hidden="true">·</i>
-        <span className={row.status === 'working' ? 'ag-shimmer' : row.status === 'done' ? 'flight-done' : ''}>{t(STATUS_KEY[row.status])}</span>
-        <FlightElapsed row={row} />
+        <span className={status === 'working' || status === 'running' ? 'ag-shimmer' : done ? 'flight-done' : status === 'failed' ? 'flight-failed' : ''}>{t(sub ? SUB_STATUS_KEY[sub.item.status] : STATUS_KEY[row.status])}</span>
+        <FlightElapsed since={sub ? sub.item.at : row.since} done={done || status === 'failed'} />
         {row.status === 'done' ? null : <button type="button" className="flight-card-keys" onClick={onClear}><kbd>C</kbd> {t('agents.inflight.clear')}</button>}
       </div>
     </div>
@@ -374,7 +438,7 @@ export function IssueCard({ tip: { row, top, right }, onEnter, onLeave, onClear 
             <span className={row.status === 'working' ? 'ag-shimmer' : ''}>{t(STATUS_KEY[row.status])}</span>
           </>
         ) : null}
-        <FlightElapsed row={row} />
+        <FlightElapsed since={row.since} done={row.status === 'done'} />
         {row.status === 'done' ? null : <button type="button" className="flight-card-keys" onClick={onClear}><kbd>C</kbd> {t('agents.inflight.clear')}</button>}
       </div>
     </FlightCard>

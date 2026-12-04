@@ -7,8 +7,8 @@
 // as a click on a task in a calendar block does; a click anywhere else on the row opens Tasks, as before.
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent as KeyEvent, type ReactElement } from 'react';
 import type { Model } from '../../shared/model';
-import { isOverdue } from '../../shared/ops';
-import { dur, nowMin, todayKey } from '../../shared/time';
+import { overdueInView, type TasksScope } from '../../shared/tasksModel';
+import { dur } from '../../shared/time';
 import type { Status } from '../../shared/types';
 import { CARD_GRACE, FlightCard, TIP_DELAY } from './InFlight';
 import { I, StatusIcon } from './icons';
@@ -27,11 +27,9 @@ export interface OverdueItem {
   meta: string;
 }
 
-/** Every overdue task, the longest overdue first. The sidebar reads it on every snapshot, so today and each sort key are worked out once. */
-export function overdueItems(m: Model): OverdueItem[] {
-  const today = todayKey(), now = nowMin();
-  return m.tasks
-    .filter((t) => isOverdue(t, m.sessionOf(t), today, now))
+/** The overdue tasks the Tasks list shows in `scope` (every task without one), the longest overdue first. The sidebar reads it on every snapshot, so each sort key is worked out once. */
+export function overdueItems(m: Model, scope: TasksScope = { hidden: [] }): OverdueItem[] {
+  return overdueInView(m, scope)
     .map((t) => ({ t, at: m.whenSort(t) }))
     .sort((a, b) => a.at - b.at || (a.t.priority || 9) - (b.t.priority || 9) || a.t.num - b.t.num)
     .map(({ t }) => ({ id: t._id, title: t.title, status: t.status, when: m.whenLabel(t), meta: [dur(t.length), m.project(t.project)?.name].filter(Boolean).join(' · ') }));

@@ -15,6 +15,7 @@ export const changeLine = v.object({
   when: v.optional(v.string()),
   plus: v.optional(v.boolean()),
   sub: v.optional(v.boolean()),
+  check: v.optional(v.union(v.literal('past'), v.literal('nextWeek'), v.literal('thisWeek'), v.literal('tomorrow'))),
 });
 
 export const playbookFields = {

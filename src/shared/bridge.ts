@@ -1,6 +1,7 @@
 import type { Accounts } from './accounts';
 import type { SetupStep } from './deploySetup';
 import type { LanguagePref } from './i18n';
+import type { TasksScope } from './tasksModel';
 
 // The contract between the Electron main process and the renderer windows.
 
@@ -132,6 +133,8 @@ export interface YojiBridge {
   fitFlight(room: FlightRoom | null): void;
   /** Hands an action's undo entries to the main window's undo stack. */
   shareUndo(entries: unknown[]): void;
+  /** Tells the menu bar which tasks its "N overdue" counts: the ones the main window's Tasks list shows. */
+  tasksScope(scope: TasksScope): void;
   /** Runs after a picture or video is copied or downloaded from its right-click menu. */
   onMedia(cb: (e: MediaEvent) => void): () => void;
   /** Runs when the Mac wakes from sleep, so a connection that died with it reconnects at once. */

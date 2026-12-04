@@ -186,3 +186,75 @@ export function toolCallsOnly(text: string, tags: readonly string[] = []): boole
   const kept = withoutToolCalls(all, tags);
   return kept !== all && kept.length * 4 < all.length;
 }
+
+/** Where each top-level JSON object in a text starts and ends, and what it parses to; text that isn't JSON is skipped. Strings are read with their escapes, so a brace inside one never counts. */
+export function jsonObjects(text: string): { start: number; end: number; value: Record<string, unknown> }[] {
+  const out: { start: number; end: number; value: Record<string, unknown> }[] = [];
+  for (let i = text.indexOf('{'); i >= 0; i = text.indexOf('{', i + 1)) {
+    let depth = 0, quoted = false, j = i;
+    for (; j < text.length; j++) {
+      const ch = text[j];
+      if (quoted) {
+        if (ch === '\\') j++;
+        else if (ch === '"') quoted = false;
+      } else if (ch === '"') quoted = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}' && --depth === 0) break;
+    }
+    if (depth !== 0) continue;
+    try {
+      const value: unknown = JSON.parse(text.slice(i, j + 1));
+      if (isRecord(value)) {
+        out.push({ start: i, end: j + 1, value });
+        i = j;
+      }
+    } catch { /* not JSON from this brace; try the next one */ }
+  }
+  return out;
+}
+
+/** The keys of a yoji Agent step: {note, calls, propose} or {reply, choices, sources}. */
+const STEP_KEYS = new Set(['note', 'calls', 'propose', 'reply', 'choices', 'sources']);
+/** A key only a yoji Agent step has, in text that may hold one that didn't parse. */
+export const STEP_HINT = /"(?:calls|propose|reply)"\s*:/;
+/** Where a step object starts, for one cut off before it closed. */
+const STEP_OPEN = /\{\s*"(?:note|calls|propose|reply)"\s*:/;
+
+/** Whether a JSON value is a whole yoji Agent step: calls to tools by name, or a reply, and no other keys. */
+export function isAgentStep(v: unknown): boolean {
+  if (!isRecord(v) || !Object.keys(v).every((k) => STEP_KEYS.has(k))) return false;
+  const calls = Array.isArray(v.calls) && v.calls.some((c) => isRecord(c) && typeof c.tool === 'string');
+  return calls || typeof v.reply === 'string';
+}
+
+/** A fenced block that holds nothing but one JSON object. */
+const FENCED_OBJECT = /\x60\x60\x60[\w-]*[ \t]*\n?(\s*\{[\s\S]*?\}\s*)\x60\x60\x60/g;
+
+/**
+ * A yoji Agent reply without the step objects the model wrote into it as text (shared/agent.ts parseStep reads them),
+ * fenced or not, one cut off before it closed included, and without the tool-call markup withoutToolCalls takes out. A step is never an answer to show, so a
+ * fence that holds only one goes too; any other code block stays.
+ */
+export function withoutAgentSteps(text: string): string {
+  const fenced = text.replace(FENCED_OBJECT, (block, body: string) => (jsonObjects(body).some((o) => isAgentStep(o.value)) ? '' : block));
+  const unfenced = withoutToolCalls(fenced);
+  if (!STEP_HINT.test(unfenced)) return fenced === text ? unfenced : unfenced.replace(/\n{3,}/g, '\n\n').trim();
+  let out = '', at = 0;
+  for (const o of jsonObjects(unfenced)) {
+    if (!isAgentStep(o.value)) continue;
+    out += unfenced.slice(at, o.start);
+    at = o.end;
+  }
+  out += unfenced.slice(at);
+  const open = STEP_OPEN.exec(out);
+  if (open && STEP_HINT.test(out.slice(open.index))) out = out.slice(0, open.index);
+  return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Whether a yoji Agent reply was only or mostly step objects and tool calls written as text, like toolCallsOnly. */
+export function agentStepsOnly(text: string): boolean {
+  const all = text.trim();
+  if (!all) return false;
+  const kept = withoutAgentSteps(all);
+  return kept !== all && kept.length * 4 < all.length;
+}

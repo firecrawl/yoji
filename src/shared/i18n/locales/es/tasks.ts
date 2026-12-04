@@ -520,12 +520,13 @@ export default {
 
   'tasks.project.newMenu': 'Nuevo proyecto…',
   'tasks.project.first': 'Crea tu primer proyecto',
-  'tasks.project.firstHint': 'Un proyecto agrupa tareas relacionadas, como un lanzamiento, un cliente o un viaje. Las tareas también funcionan sin proyecto.',
+  'tasks.project.firstHint': 'Un proyecto agrupa tareas relacionadas, como un lanzamiento, un cliente o un viaje. Cada tarea va en un proyecto.',
   'tasks.project.edit': 'Editar proyecto',
   'tasks.project.search': 'Buscar proyectos',
   'tasks.project.deleteTitle': '¿Eliminar {name}?',
-  'tasks.project.deleteBody': 'Sus tareas se quedan, sin proyecto.',
-  'tasks.project.deleteBodyN': { one: 'Su {count} tarea se queda, sin proyecto.', other: 'Sus {count} tareas se quedan, sin proyecto.' },
+  'tasks.project.deleteBody': 'Sus tareas pasan a otro proyecto.',
+  'tasks.project.defaultName': 'Tareas',
+  'tasks.project.deleteBodyN': { one: 'Su {count} tarea pasa a otro proyecto.', other: 'Sus {count} tareas pasan a otro proyecto.' },
   'tasks.project.color': 'Color',
   'tasks.project.noIcons': 'Ningún icono coincide',
 

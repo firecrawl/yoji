@@ -30,6 +30,8 @@ import {
   useSharedPrefFrom,
   useDeviceLanguageFrom,
   usePrefsFrom,
+  usePreferredProjectFrom,
+  setDefaultProjectFrom,
   useDraftSyncFrom,
   useForegroundFrom,
   useReportZoneFrom,
@@ -106,6 +108,12 @@ export function useSharedPrefs(): void {
   useSharedPrefFrom(source, PROFILE_PREFS.photo, profile.photo, applyProfile('photo'));
   useSharedPrefFrom(source, LANGUAGE_PREF, language, (value) => showLanguage(languagePref(value)));
   useDeviceLanguageFrom(source, language, matchLanguage(navigator.languages));
+  usePreferredProjectFrom(source);
+}
+
+/** Settings › Default project: where a new task goes when you aren't in a project. */
+export function setDefaultProject(id: string): void {
+  void setDefaultProjectFrom(getIntegrationsSource(), id).catch(() => toast(t('settings.saveSettingFailed')));
 }
 
 /** Draws the app in a language and tells the main process, whose menus and notifications follow it. */

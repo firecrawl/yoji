@@ -8,11 +8,12 @@ import { FAVORITES_PREF, validFavorites } from '../src/shared/favorites';
 import { DEVICE_LANGUAGE_PREF, isLang, LANGUAGE_PREF, validLanguagePref, type Lang } from '../src/shared/i18n';
 import { ZONE_PREFS, ZONE_VALID } from '../src/shared/timeZone';
 import { NOTIFY_PREF, validNotifyOff } from '../src/shared/notifySources';
+import { DEFAULT_PROJECT_PREF, validDefaultProject } from '../src/shared/projects';
 import { zone } from './providers/time';
 import { internalMutation, internalQuery, type QueryCtx } from './_generated/server';
 import { userMutation, userQuery } from './lib';
 
-const valid: Record<string, (value: string) => boolean> = { clearChats: (value) => value in CLEAR_AFTER, ...PROFILE_VALID, [FAVORITES_PREF]: validFavorites, ...ZONE_VALID, [NOTIFY_PREF]: validNotifyOff, [LANGUAGE_PREF]: validLanguagePref, [DEVICE_LANGUAGE_PREF]: isLang };
+const valid: Record<string, (value: string) => boolean> = { clearChats: (value) => value in CLEAR_AFTER, ...PROFILE_VALID, [FAVORITES_PREF]: validFavorites, ...ZONE_VALID, [NOTIFY_PREF]: validNotifyOff, [LANGUAGE_PREF]: validLanguagePref, [DEVICE_LANGUAGE_PREF]: isLang, [DEFAULT_PROJECT_PREF]: validDefaultProject };
 /**
  * Values a migration may replace. An older build wrote `3d` into prod as the old default, and a device that
  * never opened Settings still holds it locally, so neither can be told from a `3d` someone picked.

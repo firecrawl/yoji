@@ -187,6 +187,8 @@
 .cap-form .cap-card-btn kbd{margin-right:-6px}
 .cap-form-done{display:flex;align-items:center;gap:6px;margin:9px 0 0;font-size:12.5px;line-height:18px;color:var(--text-2)}
 .cap-form-done svg{flex:none;color:var(--green)}
+.cap-form .cap-card-meta .cap-form-rec{font-family:var(--sans);color:var(--text-2)}
+.cap-form .cap-card-meta .cap-form-rec::before{content:"·";margin-right:6px;color:var(--text-3)}
 /* ship and decision cards: the card recipe (surface, hairline, inner highlight, card shadow) at the one card radius */
 .cap-card{flex:none;display:grid;gap:2px;max-width:560px;padding:11px 14px 12px;border:1px solid var(--b1);border-radius:12px;background:var(--card);box-shadow:inset 0 1px 0 var(--hl),var(--sh-card);overflow:hidden;font-size:13px;line-height:1.45}
 .cap-needs .cap-card{margin-top:10px}

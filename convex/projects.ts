@@ -3,12 +3,13 @@ import { isProjectIcon } from '../src/shared/projectIcons';
 import type { Id } from './_generated/dataModel';
 import { userMutation } from './lib';
 import type { UndoEntry } from './lib';
+import { defaultProject } from './taskProject';
 
 function checkIcon(icon: string | undefined): void {
   if (icon && !isProjectIcon(icon)) throw new ConvexError('Unknown project icon');
 }
 
-/** Projects group tasks. Deleting one keeps its tasks and clears their project. */
+/** Projects group tasks, and every task is in one. Deleting one moves its tasks to your default project (or the first other one). */
 export const create = userMutation({
   args: { name: v.string(), color: v.string(), icon: v.optional(v.string()) },
   handler: async (ctx, a) => {
@@ -46,11 +47,13 @@ export const remove = userMutation({
     if (!cur) return { undo: [] as UndoEntry[] };
     const { _id, _creationTime, ...before } = cur;
     const undo: UndoEntry[] = [{ table: 'projects', id, before }];
-    for (const t of await ctx.db.query('tasks').collect()) {
-      if (t.project !== id) continue;
+    const tasks = (await ctx.db.query('tasks').collect()).filter((t) => t.project === id);
+    const to = await defaultProject(ctx, id);
+    if (tasks.length && !to) throw new ConvexError('Every task needs a project. Make another project before deleting your last one.');
+    for (const t of tasks) {
       const { _id: tid, _creationTime: _, ...tb } = t;
       undo.push({ table: 'tasks', id: tid, before: tb });
-      await ctx.db.patch(tid as Id<'tasks'>, { project: undefined });
+      await ctx.db.patch(tid as Id<'tasks'>, { project: to });
     }
     await ctx.db.delete(cur._id);
     return { undo };

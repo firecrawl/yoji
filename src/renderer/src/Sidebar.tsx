@@ -4,6 +4,8 @@ import { fitSidebar, useSideFit } from './sideFit';
 import type { Task } from '../../shared/types';
 import { createProject, goPage, openAgents, moveProject, moveToGroup, openAccount, openCmdk, openMenu, openProject, openQuick, projectMenu, renameProject, revealTask } from './actions';
 import { overdueItems, TasksNav } from './Overdue';
+import type { TasksScope } from '../../shared/tasksModel';
+import { tasksScope } from './tasksScope';
 import { getModel, useConn, useModel } from './data';
 import { DocumentIcon, I, Logo, ProjectIcon } from './icons';
 import { openIconPicker, ProjectIconPickerHost, usePickerProject } from './ProjectIconPicker';
@@ -17,7 +19,7 @@ import { captainsBadge } from '../../shared/captains';
 import { openTab } from './Tabs';
 import { anyWorking } from '../../shared/agents';
 import { countLabel, GridIcon, ThinkingIcon, useAgents, useNow } from './agentsUi';
-import { keyCap, keyText } from './platform';
+import { bridge, keyCap, keyText } from './platform';
 import { FavoritesNav } from './FavoritesNav';
 import { useT } from '../../shared/i18n/react';
 
@@ -52,8 +54,10 @@ function useShiftHint(): boolean {
 }
 
 /** The Tasks row with its overdue count: the one row that follows every task change, so a task edit redraws only it. */
-function TasksRow({ side, on }: { side: RefObject<HTMLElement | null>; on: boolean }): ReactElement {
-  const m = useModel(), overdue = useConn().ready ? overdueItems(m) : [];
+function TasksRow({ side, on, scope }: { side: RefObject<HTMLElement | null>; on: boolean; scope: TasksScope }): ReactElement {
+  const m = useModel(), overdue = useConn().ready ? overdueItems(m, scope) : [];
+  const sent = JSON.stringify(scope);
+  useEffect(() => bridge.tasksScope(JSON.parse(sent) as TasksScope), [sent]);
   useLayoutEffect(() => {
     if (side.current) fitSidebar(side.current);
   }, [overdue.length]);
@@ -106,7 +110,7 @@ export function Sidebar(): ReactElement {
           <span className="ni-ic"><InboxIcon /></span><span className="ni-t">{t('tasks.place.inbox')}</span>
           {unread ? <span className="n unread" aria-label={t('shell.nav.unread', { count: unread })}>{countLabel(unread)}</span> : null}
         </button>
-        <TasksRow side={side} on={ui.page === 'tasks' && !ui.tag && !ui.project} />
+        <TasksRow side={side} on={ui.page === 'tasks' && !ui.tag && !ui.project} scope={tasksScope(ui)} />
         <button className={`ni ${ui.page === 'agents' ? 'on' : ''}`} onClick={() => openAgents()}>
           <span className="ni-ic">{anyWorking(agents.chats) ? <ThinkingIcon live /> : <GridIcon />}</span><span className="ni-t">{t('tasks.place.agents')}</span>
           {needs ? <span className="n unread" aria-label={t('shell.nav.new', { count: needs })}>{countLabel(needs)}</span> : null}

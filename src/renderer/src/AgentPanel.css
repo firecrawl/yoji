@@ -176,6 +176,8 @@
 .ya-row .arrow{color:var(--text-3)}
 .ya-row .to{color:var(--text)}
 .ya-gh .when,.ya-row .when{flex:none;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.ya-gh .when.flag,.ya-row .when.flag{color:var(--orange)}
+.ya-gh .check,.ya-row .check{flex:none;font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;color:var(--orange);background:color-mix(in oklab,var(--orange) 14%,transparent);white-space:nowrap}
 .ya-gh input,.ya-row input{accent-color:var(--acc);margin:0;flex:none}
 .ya-g.off .t,.ya-row.off .t,.ya-row.off .when{color:var(--text-3);text-decoration:line-through}
 .ya-card.del .ya-gh .t{color:var(--red)}

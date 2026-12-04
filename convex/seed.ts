@@ -4,6 +4,7 @@ import { DEFAULT_TAGS, type Status } from '../src/shared/types';
 import type { Id } from './_generated/dataModel';
 import { internalMutation } from './_generated/server';
 import { devOpen } from './lib';
+import { projectForTask } from './taskProject';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -36,7 +37,7 @@ export const run = internalMutation({
     for (const g of DEFAULT_TAGS) await ctx.db.insert('tags', g);
 
     let num = 0;
-    const created = now - 864e5 * 4;
+    const created = now - 864e5 * 4, project = await projectForTask(ctx);
     const T = async (title: string, o: Opts = {}) => {
       const status = o.status ?? 'todo';
       await ctx.db.insert('tasks', {
@@ -52,6 +53,7 @@ export const run = internalMutation({
         due: o.due,
         link: o.link ?? '',
         checklist: o.checklist ?? [],
+        project,
         createdAt: created,
         updatedAt: created,
         completedAt: status === 'done' ? now : undefined,

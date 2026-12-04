@@ -23,7 +23,8 @@ import { locale, type Key } from '../../../shared/i18n';
 import { useT } from '../../../shared/i18n/react';
 import { capitalize, hourOpt, weekdayName, type TimeFormat } from '../../../shared/time';
 import { LanguagePicker, Rich } from './SettingsLanguage';
-import { setNotifySource, setTimeZone, useIntegrations, usePrefs } from '../integrationsData';
+import { setDefaultProject, setNotifySource, setTimeZone, useIntegrations, usePrefs } from '../integrationsData';
+import { DEFAULT_PROJECT_PREF, newTaskProject } from '../../../shared/projects';
 import { notifyOff, type NotifySource } from '../../../shared/notifySources';
 import { TimeZonePicker } from '../TimeZonePicker';
 import { ZONE_PREFS } from '../../../shared/timeZone';
@@ -328,7 +329,7 @@ function Notifications(): ReactElement {
 }
 
 function General(): ReactElement {
-  const cfg = useConfig(), theme = useTheme(), { weekStart, timeFormat } = useUI(), splitBeta = useSplitBeta(), prefs = usePrefs();
+  const cfg = useConfig(), theme = useTheme(), { weekStart, timeFormat } = useUI(), splitBeta = useSplitBeta(), prefs = usePrefs(), m = useModel();
   const t = useT();
   return (
     <>
@@ -372,6 +373,18 @@ function General(): ReactElement {
               </button>
             ))}
           </div>
+        </Row>
+      </div>
+      <h2 className="st-h2">{t('settings.tasks')}</h2>
+      <div className="st-card">
+        <Row title={t('settings.defaultProject')} desc={t('settings.defaultProject.desc')}>
+          <select className="dsel" aria-label={t('settings.defaultProject')} value={newTaskProject(m.projects, null, prefs?.[DEFAULT_PROJECT_PREF]) ?? ''} disabled={!prefs || !m.projects.length} onChange={(e) => setDefaultProject(e.target.value)}>
+            {m.projects.map((p) => (
+              <option key={p._id} value={p._id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
         </Row>
       </div>
       <h2 className="st-h2">{t(pcKeys ? 'settings.desktopApp' : 'settings.macApp')}</h2>

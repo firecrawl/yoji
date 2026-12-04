@@ -10,7 +10,7 @@ import { promptLanguageLine, type Lang } from './i18n';
 import { alwaysAsks, outbound, safeName, type SourceGuard } from './toolTrust';
 import { PREFIX, SNAME, STATUSES, type ChecklistItem, type Status, type TaskFields, type TaskOwner } from './types';
 import { CANVAS, CANVAS_NAME } from './canvasAgent';
-import { fieldsInMarkup, toolCallsInText } from './toolCallText';
+import { fieldsInMarkup, jsonObjects, toolCallsInText } from './toolCallText';
 
 /* ---------- what the tools see ---------- */
 
@@ -69,7 +69,11 @@ export interface ChangeLine {
   when?: string;
   plus?: boolean;
   sub?: boolean;
+  /** The line's date needs a look before Apply (dateChecks): it has passed, or it falls outside the period the message asked for. */
+  check?: DateCheck;
 }
+
+export type DateCheck = 'past' | 'nextWeek' | 'thisWeek' | 'tomorrow';
 
 export type CardKind = 'edit' | 'delete';
 export type CardState = 'applied' | 'proposed' | 'discarded' | 'undone';
@@ -745,6 +749,51 @@ export function needsApproval(plan: Plan, asked: boolean): boolean {
   return asked || plan.deletes || plan.projects > 0 || plan.fromInbox > 0 || plan.items.some((i) => i.kind === 'playbook') || plan.tasks.length + plan.creates > 3 || plan.creates > 1 || plan.subtasks > 3;
 }
 
+/** Monday of the week a day falls in. */
+const mondayOf = (day: string): Date => {
+  const d = fromKey(day);
+  return addDays(d, -((d.getDay() + 6) % 7));
+};
+
+/** The days a message asks for when it names "next week", "this week" or "tomorrow" (weeks run Monday to Sunday), else null. */
+export function askedPeriod(said: string, today: string): { check: DateCheck; from: string; to: string } | null {
+  const monday = mondayOf(today);
+  if (/\bnext week\b/i.test(said)) return { check: 'nextWeek', from: dkey(addDays(monday, 7)), to: dkey(addDays(monday, 13)) };
+  if (/\bthis week\b/i.test(said)) return { check: 'thisWeek', from: today, to: dkey(addDays(monday, 6)) };
+  if (/\btomorrow\b/i.test(said)) {
+    const day = dkey(addDays(fromKey(today), 1));
+    return { check: 'tomorrow', from: day, to: day };
+  }
+  return null;
+}
+
+/**
+ * A proposal's lines, each date that needs a look before Apply marked: one before `today` (the user's own day), or one
+ * outside the period their message (`said`) asked for. A task's date is on its first line, a new subtask's on its own.
+ */
+export function dateChecks(lines: readonly ChangeLine[], calls: readonly AgentCall[], today: string, said: string): ChangeLine[] {
+  const period = askedPeriod(said, today), seen = new Set<string>();
+  return lines.map((l) => {
+    const [i, j] = l.key.split('.'), call = calls[Number(i)], a = call?.args ?? {};
+    if (!j && seen.has(l.key)) return l;
+    seen.add(l.key);
+    const subs = Array.isArray(a.subtasks) && call?.tool !== 'setSubtasks' ? a.subtasks : [];
+    const day = j ? (subs[Number(j)] as { date?: unknown } | undefined)?.date : a.day;
+    if (typeof day !== 'string' || !isDate(day)) return l;
+    const check = day < today ? 'past' : period && (day < period.from || day > period.to) ? period.check : undefined;
+    return check ? { ...l, check } : l;
+  });
+}
+
+/** What the model reads about the dates dateChecks marked, so its reply can say why; empty when none are. */
+export function dateCheckNote(lines: readonly ChangeLine[], today: string, said: string): string {
+  const marked = lines.filter((l) => l.check);
+  if (!marked.length) return '';
+  const period = askedPeriod(said, today);
+  const why = (l: ChangeLine) => (l.check === 'past' ? `before today (${shortDate(today)})` : `outside ${period ? `${shortDate(period.from)} to ${shortDate(period.to)}` : 'the days asked for'}, which they asked for`);
+  return `\nThe card flags ${marked.length} date(s) to check: ${marked.map((l) => `${l.label ? `${l.label} ` : ''}${l.text}${l.when ? ` (${l.when})` : ''} is ${why(l)}`).join('; ')}. Say in a sentence why, or that they can untick or change it.`;
+}
+
 /* ---------- the reply protocol ---------- */
 
 /** One step of the model's answer: tools to run (`calls`, with `propose` to hold writes for Apply) or the final `reply`. */
@@ -758,31 +807,23 @@ export interface ModelStep {
 }
 
 /**
- * The JSON object in a model reply, or null when there isn't a usable one. A reply that calls tools in markup instead
+ * The JSON object in a model reply, or null when there isn't a usable one. Prose around it, a code fence, or an earlier
+ * object the model then corrected ("Wait, that's not the required format... here is the proper one") don't matter: the
+ * last usable step object in the text is the answer. A reply that calls tools in markup instead
  * (Anthropic's invoke tags, a tool_call tag: shared/toolCallText.ts) is those calls, so they run instead of showing, and
  * one that put the object's fields in parameter tags is that object. `isTool` drops markup calls to tools that don't
  * exist, the placeholders a model writes while it corrects itself (an invoke named "x").
  */
 export function parseStep(text: string, isTool: (name: string) => boolean = () => true): ModelStep | null {
-  const step = jsonStep(text);
+  const step = jsonObjects(text).map((o) => jsonStep(o.value)).filter((s): s is ModelStep => !!s).pop();
   if (step) return step;
-  const fields = fieldsInMarkup(text), wrapped = fields && jsonStep(JSON.stringify(fields));
+  const fields = fieldsInMarkup(text), wrapped = fields && jsonStep(fields);
   if (wrapped) return wrapped;
   const calls = toolCallsInText(text).filter((c) => isTool(c.name)).map((c) => ({ tool: c.name, args: c.args }));
   return calls.length ? { calls } : null;
 }
 
-function jsonStep(text: string): ModelStep | null {
-  const start = text.indexOf('{'), end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const o = raw as Record<string, unknown>;
+function jsonStep(o: Record<string, unknown>): ModelStep | null {
   const step: ModelStep = {};
   if (Array.isArray(o.calls)) {
     const calls = o.calls
@@ -844,9 +885,10 @@ export function systemPrompt(today: string, timezone: string, name?: string, { d
     const x = addDays(d, i);
     return `${weekdayName(x, 'short', 'en')} ${dkey(x)}`;
   }).join(', ');
+  const monday = mondayOf(today), span = (from: number) => `Mon ${dkey(addDays(monday, from))} to Sun ${dkey(addDays(monday, from + 6))}`;
   return `You are yoji Agent, the assistant inside yoji, ${name?.trim() ? `${name.trim()}'s personal task and calendar app. Call them ${me}.` : "the user's personal task and calendar app."} You read and change their tasks, subtasks, projects, dates, status, owners and labels, help them plan work, work through their Inbox (Slack, Asana and ${CANVAS_NAME})${docs?.intro ?? ''}${sources.length ? ', and look things up with the tools they connected' : ''}.
 
-Today is ${today} (${timezone}). The next days: ${week}.
+Today is ${today} (${timezone}). The next days: ${week}. This week is ${span(0)}; next week is ${span(7)}.
 ${language && language !== 'en' ? `\n${promptLanguageLine(language, me)}\n` : ''}
 Answer every turn with ONE JSON object and nothing else:
 - To use tools: {"note": "what you're doing, in a few words", "calls": [{"tool": "...", "args": {...}}], "propose": false}
@@ -856,7 +898,7 @@ Lines in [square brackets] at the top of a turn, and turns that start with "Resu
 
 Tools:
 ${[...TOOLS.filter((t) => (slack || t.group !== 'slack') && (captains || t.group !== 'captain')), ...(docs?.tools ?? []), ...sources].map((t) => `- ${t.doc.replaceAll('{me}', me)}${t.access === 'write' ? ' [write]' : ''}`).join('\n')}
-In tool calls, refer to tasks as YJ-n. Dates are YYYY-MM-DD; work out "Friday" or "next week" yourself from the days above.
+In tool calls, refer to tasks as YJ-n. Dates are YYYY-MM-DD; work out "Friday" or "next week" yourself from the days above. When ${me} names a period ("next week", "tomorrow"), every date you propose falls inside it; if prep has to land earlier, say so in your reply. yoji flags a date before today, or outside the period they asked for, on the card.
 
 How to work:
 - Read before you write. If a name matches more than one task, don't guess: reply asking which, with each one as a choice.

@@ -15,6 +15,13 @@ describe('ship markers', () => {
     ]);
   });
 
+  it('keeps the key of the Capy decision request a marker pairs with, from "key" or "id"', () => {
+    const real = '<!-- yoji:ship {"key":"ship-site-845","repo":"acme/site","number":845,"title":"Editor: typescale, setting and alignment menus for published Moves","sha":"3419063cec50df98206baa5c361e569d1c4b4659","summary":"Round 12 Moves get the same Size, Setting and Alignment menus as the built-in Moves instead of plain boxes."} -->';
+    expect(shipAsks(real)).toEqual([{ repo: 'acme/site', number: 845, title: 'Editor: typescale, setting and alignment menus for published Moves', summary: 'Round 12 Moves get the same Size, Setting and Alignment menus as the built-in Moves instead of plain boxes.', sha: '3419063', decision: 'ship-site-845' }]);
+    expect(shipAsks(marker({ repo: 'a/b', number: 3, id: ' ship-b-3 ' }))[0]?.decision).toBe('ship-b-3');
+    expect(shipAsks(marker({ repo: 'a/b', number: 3, key: 7 }))[0]).not.toHaveProperty('decision');
+  });
+
   it('skips broken, incomplete and repeated markers, and fills a missing title', () => {
     const text = ['<!-- yoji:ship {not json} -->', marker({ repo: 'nope', number: 1 }), marker({ repo: 'a/b', number: 0 }), marker({ repo: 'a/b', number: 3, sha: 'zz' }), marker({ repo: 'a/b', number: 3, title: 'again' })].join('\n');
     expect(shipAsks(text)).toEqual([{ repo: 'a/b', number: 3, title: 'a/b#3', summary: '' }]);

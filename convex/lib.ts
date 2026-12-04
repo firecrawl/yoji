@@ -7,6 +7,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { action, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { sessionMirror, undoEntry } from './validators';
 import { localBackend } from './net';
+import { withProject } from './taskProject';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -155,6 +156,7 @@ async function commit(ctx: MutationCtx, changes: Change[], undo: UndoEntry[]): P
   for (const c of changes) {
     if (c.table !== 'tasks') continue;
     if (c.after?.sessionId) c.after.sessionId = ids.get(c.after.sessionId) ?? c.after.sessionId;
+    if (c.after) c.after = await withProject(ctx, c.after);
     if (!c.before && c.after) {
       const id = await ctx.db.insert('tasks', c.after as TaskDoc);
       ids.set(c.id, id);

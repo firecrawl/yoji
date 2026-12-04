@@ -26,6 +26,7 @@ const bridge: YojiBridge = {
   resizeWindow: (height) => ipcRenderer.send('win:resize', height),
   fitFlight: (room) => ipcRenderer.send('win:flight', room),
   shareUndo: (entries) => ipcRenderer.send('undo:share', entries),
+  tasksScope: (scope) => ipcRenderer.send('tray:scope', scope),
   onMedia: (cb) => listen<MediaEvent>('media', cb),
   onWake: (cb) => listen('power:wake', cb),
   revealFile: (path) => ipcRenderer.send('media:reveal', path),

@@ -120,39 +120,39 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-@tiptap/core 3.32.0
-@tiptap/extension-blockquote 3.32.0
-@tiptap/extension-bold 3.32.0
-@tiptap/extension-bubble-menu 3.32.0
-@tiptap/extension-bullet-list 3.32.0
-@tiptap/extension-code 3.32.0
-@tiptap/extension-code-block 3.32.0
-@tiptap/extension-document 3.32.0
-@tiptap/extension-dropcursor 3.32.0
-@tiptap/extension-floating-menu 3.32.0
-@tiptap/extension-gapcursor 3.32.0
-@tiptap/extension-hard-break 3.32.0
-@tiptap/extension-heading 3.32.0
-@tiptap/extension-horizontal-rule 3.32.0
-@tiptap/extension-image 3.32.0
-@tiptap/extension-italic 3.32.0
-@tiptap/extension-link 3.32.0
-@tiptap/extension-list 3.32.0
-@tiptap/extension-list-item 3.32.0
-@tiptap/extension-list-keymap 3.32.0
-@tiptap/extension-ordered-list 3.32.0
-@tiptap/extension-paragraph 3.32.0
-@tiptap/extension-placeholder 3.32.0
-@tiptap/extension-strike 3.32.0
-@tiptap/extension-table 3.32.0
-@tiptap/extension-task-item 3.32.0
-@tiptap/extension-task-list 3.32.0
-@tiptap/extension-text 3.32.0
-@tiptap/extension-underline 3.32.0
-@tiptap/extensions 3.32.0
-@tiptap/react 3.32.0
-@tiptap/starter-kit 3.32.0
-@tiptap/suggestion 3.32.0
+@tiptap/core 3.35.1
+@tiptap/extension-blockquote 3.35.1
+@tiptap/extension-bold 3.35.1
+@tiptap/extension-bubble-menu 3.35.1
+@tiptap/extension-bullet-list 3.35.1
+@tiptap/extension-code 3.35.1
+@tiptap/extension-code-block 3.35.1
+@tiptap/extension-document 3.35.1
+@tiptap/extension-dropcursor 3.35.1
+@tiptap/extension-floating-menu 3.35.1
+@tiptap/extension-gapcursor 3.35.1
+@tiptap/extension-hard-break 3.35.1
+@tiptap/extension-heading 3.35.1
+@tiptap/extension-horizontal-rule 3.35.1
+@tiptap/extension-image 3.35.1
+@tiptap/extension-italic 3.35.1
+@tiptap/extension-link 3.35.1
+@tiptap/extension-list 3.35.1
+@tiptap/extension-list-item 3.35.1
+@tiptap/extension-list-keymap 3.35.1
+@tiptap/extension-ordered-list 3.35.1
+@tiptap/extension-paragraph 3.35.1
+@tiptap/extension-placeholder 3.35.1
+@tiptap/extension-strike 3.35.1
+@tiptap/extension-table 3.35.1
+@tiptap/extension-task-item 3.35.1
+@tiptap/extension-task-list 3.35.1
+@tiptap/extension-text 3.35.1
+@tiptap/extension-underline 3.35.1
+@tiptap/extensions 3.35.1
+@tiptap/react 3.35.1
+@tiptap/starter-kit 3.35.1
+@tiptap/suggestion 3.35.1
 ================================================================================
 
 --- LICENSE.md
@@ -180,7 +180,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-@tiptap/pm 3.32.0
+@tiptap/pm 3.35.1
 ================================================================================
 
 --- LICENSE
@@ -208,7 +208,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-@types/react 19.3.0
+@types/react 19.3.3
 @types/react-dom 19.3.0
 @types/use-sync-external-store 0.0.6
 ================================================================================
@@ -528,7 +528,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-convex 1.46.0
+convex 1.51.0
 ================================================================================
 
 --- LICENSE
@@ -1409,7 +1409,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-lucide-react 1.73.0
+lucide-react 1.86.0
 ================================================================================
 
 --- LICENSE
@@ -1459,10 +1459,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-marked 16.4.2
+marked 18.4.0
 ================================================================================
 
---- LICENSE.md
+--- LICENSE
 
 # License information
 
@@ -1962,8 +1962,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-react 19.3.0
-react-dom 19.3.0
+react 19.3.1
+react-dom 19.3.1
 scheduler 0.28.0
 use-sync-external-store 1.7.0
 ================================================================================
@@ -2164,7 +2164,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-ws 8.21.0
+ws 8.23.1
 ================================================================================
 
 --- LICENSE

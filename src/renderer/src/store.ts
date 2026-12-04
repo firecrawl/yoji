@@ -175,6 +175,8 @@ export interface UI {
   sideW: number | null;
   /** The In flight panel (⌘⇧\) is open at the right; remembered across launches. */
   flight: boolean;
+  /** In flight rows whose subtasks you opened (true) or closed (false) with their chevron, by row; that choice holds against the group folding on its own once every subtask is done. Remembered across launches. */
+  flightSubtasks: Record<string, boolean>;
   /** A connected agent tracks work items (agents:connections), so In flight has something to show; without one it's hidden and ⌘⇧\ does nothing. */
   flightOffered: boolean;
   /** The agents list's width after a drag on its edge (ListRail.tsx), or null for the default; remembered across launches. */
@@ -203,8 +205,8 @@ export interface UI {
 
 const PREFS_KEY = 'yoji.display';
 
-const PREF_KEYS = ['layout', 'group', 'order', 'hidden', 'showEmpty', 'showSubtasks', 'folded', 'filters', 'display', 'density', 'weekStart', 'timeFormat', 'clearChats', 'language', 'sideHidden', 'sideW', 'flight', 'agentListW', 'agentW', 'pjTab'] as const;
-type Prefs = Pick<UI, (typeof PREF_KEYS)[number]>;
+const PREF_KEYS = ['layout', 'group', 'order', 'hidden', 'showEmpty', 'showSubtasks', 'folded', 'filters', 'display', 'density', 'weekStart', 'timeFormat', 'clearChats', 'language', 'sideHidden', 'sideW', 'flight', 'flightSubtasks', 'agentListW', 'agentW', 'pjTab'] as const;
+export type Prefs = Pick<UI, (typeof PREF_KEYS)[number]>;
 
 export const DEFAULT_PREFS: Prefs = {
   layout: 'list',
@@ -224,14 +226,16 @@ export const DEFAULT_PREFS: Prefs = {
   sideHidden: false,
   sideW: null,
   flight: false,
+  flightSubtasks: {},
   agentListW: null,
   agentW: null,
   pjTab: null,
 };
 
-function loadPrefs(): Prefs {
+/** The saved display prefs; the menu bar's window reads them again for what the main window has changed since. */
+export function loadPrefs(storage?: Pick<Storage, 'getItem'>): Prefs {
   try {
-    const stored = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') as Record<string, unknown>;
+    const stored = JSON.parse((storage ?? localStorage).getItem(PREFS_KEY) || '{}') as Record<string, unknown>;
     const p = Object.fromEntries(PREF_KEYS.filter((k) => k in stored).map((k) => [k, stored[k]])) as Partial<Prefs>;
     return { ...DEFAULT_PREFS, ...p, filters: { ...NO_FILTERS, ...p.filters }, display: { ...DEFAULT_PREFS.display, ...p.display } };
   } catch {
@@ -358,7 +362,7 @@ const subscribe = (l: () => void) => {
 export const PaneUI = createContext<UI | null>(null);
 
 export const useUI = (): UI => {
-  const pane = useContext(PaneUI), live = useSyncExternalStore(subscribe, getUI);
+  const pane = useContext(PaneUI), live = useSyncExternalStore(subscribe, getUI, getUI);
   return pane ?? live;
 };
 

@@ -394,3 +394,119 @@ describe('Capy forms in a Captain chat', () => {
     expect(JSON.stringify(stored)).not.toMatch(/environment-variables|"value"/);
   });
 });
+
+/** Capy's ask for a decision request, as its API gives it: the key under `ask:`, and the request's title as the text. */
+const decisionAsk = { key: 'ask:moves-ship', kind: 'conversation', requestKind: 'conversation', text: 'Ship round 12 moves: studio#23402 cap raise, then all 10', causeKey: null };
+/** The transcript around it: the Captain's message, the request_decision row (its title as text), and a later note. */
+const decisionItems = [
+  { id: 'toolu_r', source: 'tool', tool: 'request_decision', text: 'Ship round 12 moves: studio#23402 cap raise, then all 10', createdAt: at(0) },
+  { id: 'm1', source: 'assistant', text: 'All 10 round 12 moves are done and ready for your full review.', createdAt: at(1) },
+  { id: 'm2', source: 'assistant', text: 'Here are the 10 previews, in order 01 to 10.', createdAt: at(2) },
+];
+
+describe('Capy decision requests in a Captain chat', () => {
+  it('draws a decision request as a decision card, not a reply box, even when the API carries only its title', async () => {
+    const t = await capyTest();
+    capy({ items: decisionItems, ask: decisionAsk as Ask });
+    expect((await t.action(api.capy.view, { id: 'cap1' })).ask).toEqual({
+      kind: 'decision',
+      text: 'Ship round 12 moves: studio#23402 cap raise, then all 10',
+      decision: { key: 'moves-ship', options: [{ label: 'Approve', reply: 'go on moves-ship', verb: 'approve' }, { label: 'Deny', reply: 'no on moves-ship', verb: 'deny' }], recommended: false, approval: true },
+    });
+  });
+
+  it('draws its options as buttons once the ask carries them, the go-or-hold pair as an approval, and a press sends the label', async () => {
+    const t = await capyTest();
+    const ask = { ...decisionAsk, title: 'Ship round 12 moves: studio#23402 cap raise, then all 10', context: '10 generic on-brand transition moves plus the catalog cap raise to 256, all green and clean.', options: [{ label: 'Ship all', does: 'I merge #23402, then the 10 one at a time at verified heads' }, { label: 'Hold', does: 'Nothing merges; you send notes per move' }], recommended: 0 };
+    const calls = capy({ items: decisionItems, ask: ask as unknown as Ask });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.ask?.kind).toBe('decision');
+    expect(view.ask?.decision).toMatchObject({ key: 'moves-ship', recommended: true, approval: true, context: ask.context });
+    expect(view.ask?.decision?.options.map((o) => o.label)).toEqual(['Ship all', 'Hold']);
+    expect(answersInYoji(view.ask!)).toBe(true);
+    await t.action(api.capy.send, { id: 'cap1', text: view.ask!.decision!.options[0]!.label, clientKey: 'k1' });
+    const sent = calls.find((c) => c.method === 'POST');
+    expect(sent?.path).toBe('/threads/cap1/message');
+    expect(JSON.parse(sent!.body!).text).toBe('Ship all');
+  });
+
+  it('leaves the decision to its yoji:ask card when the Captain also marked it under the same id', async () => {
+    const t = await capyTest();
+    const marked = [...decisionItems.slice(0, 2), { id: 'm2', source: 'assistant', text: 'Your call.\n<!-- yoji:ask {"id":"moves-ship","title":"Ship round 12 moves","options":[{"label":"Ship all"},{"label":"Hold"}]} -->', createdAt: at(2) }, { id: 'm3', source: 'assistant', text: 'Previews follow.', createdAt: at(3) }];
+    capy({ items: marked, ask: decisionAsk as Ask });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.ask).toBeNull();
+    expect(view.messages.flatMap((m) => m.asks ?? []).map((a) => [a.key, a.options.map((o) => o.label)])).toEqual([['moves-ship', ['Ship all', 'Hold']]]);
+  });
+
+  it('gives a crew thread waiting on a decision request its decision card', async () => {
+    const t = await capyTest();
+    capy({ items: [], crew: [crewThread('jam_r', 'Round 12 review', { key: 'ask:round-review', kind: 'conversation', text: 'Review the 10 round 12 moves and give ship words', causeKey: null })] });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.crew).toEqual([{ id: 'jam_r', title: 'Round 12 review', form: { kind: 'decision', text: 'Review the 10 round 12 moves and give ship words', decision: { key: 'round-review', options: [], recommended: false, approval: false } } }]);
+  });
+});
+
+/** A Captain's ship asks on Dec 4, as Capy's API gave them: request_decision rows (title only) and final messages with yoji:ship markers. */
+const marker847 = '<!-- yoji:ship {"repo":"acme/site","number":847,"title":"Editor: document tabs like yoji\'s","sha":"d99efb28bcdf2c3f35e63a64a9ebe5e9e87887e0","summary":"Adds yoji-style document tabs to the editor with shortcuts, drag to reorder and restore on relaunch."} -->';
+const ask847 = { key: 'ask:ship-site-847', kind: 'conversation', requestKind: 'conversation', text: 'Ship acme/site#847 (editor tabs)', causeKey: null };
+const dec4 = (h: number, m: number, s = 0) => `2026-12-04T${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}Z`;
+const items847 = [
+  { id: '01M914AAAAAAAAAAAAAAAAAAA1', source: 'tool', tool: 'request_decision', text: 'Ship acme/site#847 (editor tabs)', createdAt: dec4(18, 19, 12) },
+  { id: '01M914AAAAAAAAAAAAAAAAAAA2', source: 'assistant', text: `<@user_r> Editor tabs are ready to ship in acme/site#847. They work like yoji's: Cmd T, Cmd W, Cmd 1 to 9, drag to reorder, and tabs come back on relaunch.\n\n${marker847}`, createdAt: dec4(18, 19, 13) },
+  { id: '01M914AAAAAAAAAAAAAAAAAAA3', source: 'assistant', text: 'Word Icon Swap v2 is in your Moves library, with the animated endpoint icons. It shows up when the library reloads.', createdAt: dec4(18, 19, 49) },
+];
+
+describe('Ship asks sent as a decision request and a yoji:ship marker (Dec 4)', () => {
+  it('draws the ship card from a final message, with nothing in Capy waiting on you', async () => {
+    const t = await capyTest();
+    capy({ items: items847.slice(1) });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.ask).toBeNull();
+    expect(view.messages.flatMap((m) => m.ships ?? []).map((x) => [x.repo, x.number, x.state])).toEqual([['acme/site', 847, 'open']]);
+  });
+
+  it('shows one card when both paths ask for the same pull request, even with a later message under it', async () => {
+    const t = await capyTest();
+    capy({ items: items847, ask: ask847 as Ask });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.ask).toBeNull();
+    expect(view.messages.flatMap((m) => m.ships ?? []).map((x) => [`${x.repo}#${x.number}`, x.state])).toEqual([['acme/site#847', 'open']]);
+  });
+
+  it('pairs a marker with a request by key, and by the repo name and number a short title or key gives', async () => {
+    const t = await capyTest();
+    const short = '<!-- yoji:ship {"repo":"acme/studio","number":23421,"title":"Word Icon Swap: animated endpoint icons","sha":"cffce6ca3faefb43218a7f96ca601929eef063bd","summary":"Each endpoint icon plays its own site hover animation as the transition, in place of the white band."} -->';
+    capy({ items: [{ id: 'm1', source: 'assistant', text: `Move 04 is ready.\n${short}`, createdAt: at(1) }, { id: 'm2', source: 'assistant', text: 'Previews follow.', createdAt: at(2) }], ask: { key: 'ask:ship-studio-23421', kind: 'conversation', text: 'Ship studio#23421 (move 04 animated endpoint icons)', causeKey: null } });
+    expect((await t.action(api.capy.view, { id: 'cap1' })).ask).toBeNull();
+    const keyed = '<!-- yoji:ship {"key":"yoji-oss-sync-1204","repo":"acme/yoji","number":16,"title":"Sync 6 yoji merges"} -->';
+    capy({ items: [{ id: 'm1', source: 'assistant', text: `Sync is ready.\n${keyed}`, createdAt: at(1) }, { id: 'm2', source: 'assistant', text: 'More.', createdAt: at(2) }], ask: { key: 'ask:yoji-oss-sync-1204', kind: 'conversation', text: 'Sync the 6 new yoji merges to open source (acme/yoji)', causeKey: null } });
+    expect((await t.action(api.capy.view, { id: 'cap1' })).ask).toBeNull();
+  });
+
+  it('shows nothing more once you approved the ship card, while the Captain has yet to withdraw its request', async () => {
+    const t = await capyTest();
+    capy({ items: [...items847, { id: '01M914AAAAAAAAAAAAAAAAAAA4', source: 'user', text: 'ship it on acme/site#847', createdAt: dec4(18, 28, 38) }], ask: ask847 as Ask });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.ask).toBeNull();
+    expect(view.messages.flatMap((m) => m.ships ?? []).map((x) => x.state)).toEqual(['approved']);
+  });
+
+  it('makes a request on its own a one-click Approve and Deny, and a tap sends the ship card reply', async () => {
+    const t = await capyTest();
+    const calls = capy({ items: [items847[0]!, items847[2]!], ask: { ...ask847, key: 'ask:ship-site-845', text: 'Ship acme/site#845' } as Ask });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.ask).toMatchObject({ kind: 'decision', text: 'Ship acme/site#845', decision: { key: 'ship-site-845', approval: true, pull: { repo: 'acme/site', number: 845 } } });
+    expect(view.ask!.decision!.options.map((o) => [o.verb, o.reply])).toEqual([['approve', 'ship it on acme/site#845'], ['deny', 'no on acme/site#845']]);
+    await t.action(api.capy.send, { id: 'cap1', text: view.ask!.decision!.options[0]!.reply!, clientKey: 'k845' });
+    expect(JSON.parse(calls.find((c) => c.method === 'POST')!.body!).text).toBe('ship it on acme/site#845');
+  });
+
+  it('gives an unmarked go-or-hold request Approve and Deny even under a message with an unrelated ship card', async () => {
+    const t = await capyTest();
+    capy({ items: [{ id: 'toolu_s', source: 'tool', tool: 'request_decision', text: 'Sync the 6 new yoji merges to open source (acme/yoji)', createdAt: dec4(18, 10, 49) }, items847[1]!], ask: { key: 'ask:yoji-oss-sync-1204', kind: 'conversation', text: 'Sync the 6 new yoji merges to open source (acme/yoji)', causeKey: null } });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.ask?.decision?.options.map((o) => o.reply)).toEqual(['go on yoji-oss-sync-1204', 'no on yoji-oss-sync-1204']);
+    expect(view.messages.flatMap((m) => m.ships ?? []).map((x) => x.number)).toEqual([847]);
+  });
+});

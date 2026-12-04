@@ -4,6 +4,8 @@ import { dur, nowMin, range, tshort } from '../../shared/time';
 import { useShortcut } from './config';
 import { run, useModel } from './data';
 import { Dot, I } from './icons';
+import { overdueInView } from '../../shared/tasksModel';
+import { savedTasksScope } from './tasksScope';
 import { bridge, shortcutText } from './platform';
 import { useT } from '../../shared/i18n/react';
 
@@ -27,7 +29,7 @@ export function TrayApp(): ReactElement {
   });
 
   const { cur, next, today } = m.curNext(), nm = nowMin();
-  const later = today.filter((b) => b.start > nm && b !== next), oc = m.overCount();
+  const later = today.filter((b) => b.start > nm && b !== next), oc = overdueInView(m, savedTasksScope()).length;
   const go = (id: string) => bridge.openMain({ type: 'openSession', id });
   return (
     <div className="mdrop" ref={box}>

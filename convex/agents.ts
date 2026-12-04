@@ -7,7 +7,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from './_generated/server';
 import { isOwner, userAction, userMutation, userQuery, type Loaded } from './lib';
-import { ensurePolling } from './capy';
+import { ensurePolling, flightSubtasks } from './capy';
 import { bindRow, sealInput } from './tokens';
 import { nudgePush } from './push';
 import { CAPY_CONNECTION, issueTruths, itemIssue, mirrorCanvasChats, mirrorCanvasOutbox, mirrorCanvasRows, threadCaptain, threadFlight } from './agentTables';
@@ -276,7 +276,13 @@ export const captains = userQuery({
 /** Your Captains' crew threads in flight from agentThreads, the same as capy:flight. */
 export const flight = userQuery({
   args: {},
-  handler: async (ctx): Promise<FlightThread[]> => (await capyThreads(ctx)).filter((r) => r.parentId !== undefined).map(threadFlight),
+  handler: async (ctx): Promise<FlightThread[]> => {
+    const subtasks = await flightSubtasks(ctx);
+    return (await capyThreads(ctx)).filter((r) => r.parentId !== undefined).map((r) => {
+      const t = threadFlight(r);
+      return subtasks.has(t.id) ? { ...t, subtasks: subtasks.get(t.id)! } : t;
+    });
+  },
 });
 
 /** Your Capy issues in flight from agentWorkItems with what Capy says about them (issueTruths), the same as capy:issues. */

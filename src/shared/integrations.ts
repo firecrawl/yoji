@@ -6,6 +6,7 @@ import type { OptimisticLocalStore } from 'convex/browser';
 import { makeFunctionReference, type FunctionReference } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { DEFAULT_PROJECT_PREF, setPreferredProject } from './projects';
 import { agentLists, countsUnread, inboxUnread, inInbox, setAgentHome, type Chat, type ChatRef } from './agents';
 import type { Attention } from './attention';
 import { holdClient, lastResult } from './convexClient';
@@ -286,6 +287,7 @@ const refs = {
   hideFlight: makeFunctionReference<'mutation', { row: string; at: number; status: string }, null>('capy:hideFlight'),
   showFlight: makeFunctionReference<'mutation', { row: string }, null>('capy:showFlight'),
   refreshFlight: makeFunctionReference<'action', NoArgs, string | null>('capy:refreshFlight'),
+  refreshSubtasks: makeFunctionReference<'action', NoArgs, number>('capy:refreshSubtasks'),
   attention: makeFunctionReference<'query', NoArgs, Counts>('attention:counts'),
   prefs: makeFunctionReference<'query', NoArgs, Record<string, string>>('prefs:get'),
   setPref: makeFunctionReference<'mutation', { name: string; value: string; ifUnset?: boolean }, null>('prefs:set'),
@@ -426,6 +428,8 @@ export interface IntegrationsSource {
   markAnswered(id: string, answered: boolean, captainId?: string): Promise<unknown>;
   /** Rereads your Captains and their crews into the backend, which every device's capy:flight then shows. */
   refreshFlight(): Promise<unknown>;
+  /** Rereads the subtasks of the crew threads in flight that are due, which capy:flight then shows under their rows. */
+  refreshSubtasks?(): Promise<unknown>;
   /** The agents panel: starts a Capy chat with your first message (convex/capyChats.ts). */
   startCapyChat?(text: string, requestId: string, model?: ModelChoice): Promise<{ id: string }>;
   /** Rereads your Capy chats from Capy into the backend. */
@@ -738,6 +742,7 @@ export function connectIntegrations(url: string, open: (url: string) => unknown)
     unregisterPush: (token) => client.mutation(refs.unregisterPush, { token }),
     captains: () => client.action(refs.captains, {}),
     refreshFlight: () => client.action(refs.refreshFlight, {}),
+    refreshSubtasks: () => client.action(refs.refreshSubtasks, {}),
     startCapyChat: (text, requestId, model) => client.action(refs.startCapyChat, { text, requestId, ...(model ? { model } : {}) }),
     refreshCapyChats: () => client.action(refs.refreshCapyChats, {}),
     pinCapyChat: (id, pinned) => client.mutation(refs.pinCapyChat, { id, pinned }),
@@ -1117,7 +1122,8 @@ export function flightStaleLine({ error, readAt }: FlightStale, now: number): st
  * Your Captains' crew threads in flight, the issues their crews are on (`crew`, read from capy:crewIssues whichever
  * tables `reads` names) and your open Capy issues (null until the backend answers). While `open`
  * and the app is visible, the backend rereads Capy every FLIGHT_REFRESH (once across every view that asks), which also
- * counts as the Captains list's refresh; otherwise the live queries show what the last read stored. `stale` is set
+ * counts as the Captains list's refresh, and then rereads the subtasks that are due (a backend that predates them
+ * refuses, and the rows show none); otherwise the live queries show what the last read stored. `stale` is set
  * from a refresh that fails until one works, each failure a new value, so the line saying how old the rows are keeps
  * up without a timer of its own.
  */
@@ -1134,7 +1140,7 @@ export function useFlightFrom(source: IntegrationsSource | null, open: boolean, 
     if (!source || !live) return;
     let on = true;
     const run = () => {
-      flightRefresh ??= source.refreshFlight().then((r) => (typeof r === 'string' ? r : ((flightReadAt = Date.now()), null)), (e: unknown) => integrationError(e)).finally(() => {
+      flightRefresh ??= source.refreshFlight().then((r) => (void source.refreshSubtasks?.().catch(() => undefined), typeof r === 'string' ? r : ((flightReadAt = Date.now()), null)), (e: unknown) => integrationError(e)).finally(() => {
         refreshedAt = Date.now();
         flightRefresh = null;
       });
@@ -1254,6 +1260,18 @@ export function useDraftSyncFrom(source: IntegrationsSource | null, sync: DraftS
 
 /** The settings both apps share, as the backend holds them; undefined until it answers. */
 export const usePrefsFrom = (source: IntegrationsSource | null): Record<string, string> | undefined => useWatch<Record<string, string>>(source, 'prefs:get', {}).value;
+
+/** Keeps this device's copy of your default project (src/shared/projects.ts) in step with the backend, for the tasks it makes. */
+export function usePreferredProjectFrom(source: IntegrationsSource | null): void {
+  const id = usePrefsFrom(source)?.[DEFAULT_PROJECT_PREF];
+  useEffect(() => setPreferredProject(id), [id]);
+}
+
+/** Settings › Default project: used here at once, and on every other device through the backend. */
+export function setDefaultProjectFrom(source: IntegrationsSource | null, id: string): Promise<void> {
+  setPreferredProject(id);
+  return source ? source.setPref(DEFAULT_PROJECT_PREF, id).then(() => undefined) : Promise.resolve();
+}
 
 /**
  * Keeps a setting both apps share in step with this device's copy: the backend's value wins whenever it changes,

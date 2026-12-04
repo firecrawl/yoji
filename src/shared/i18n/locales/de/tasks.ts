@@ -520,12 +520,13 @@ export default {
 
   'tasks.project.newMenu': 'Neues Projekt …',
   'tasks.project.first': 'Erstelle dein erstes Projekt',
-  'tasks.project.firstHint': 'Ein Projekt bündelt Aufgaben, die zusammengehören, etwa einen Launch, einen Kunden oder eine Reise. Aufgaben funktionieren auch ohne Projekt.',
+  'tasks.project.firstHint': 'Ein Projekt bündelt Aufgaben, die zusammengehören, etwa einen Launch, einen Kunden oder eine Reise. Jede Aufgabe gehört zu einem Projekt.',
   'tasks.project.edit': 'Projekt bearbeiten',
   'tasks.project.search': 'Projekte suchen',
   'tasks.project.deleteTitle': '{name} löschen?',
-  'tasks.project.deleteBody': 'Seine Aufgaben bleiben, ohne Projekt.',
-  'tasks.project.deleteBodyN': { one: 'Seine {count} Aufgabe bleibt, ohne Projekt.', other: 'Seine {count} Aufgaben bleiben, ohne Projekt.' },
+  'tasks.project.deleteBody': 'Seine Aufgaben kommen in ein anderes Projekt.',
+  'tasks.project.defaultName': 'Aufgaben',
+  'tasks.project.deleteBodyN': { one: 'Seine {count} Aufgabe kommt in ein anderes Projekt.', other: 'Seine {count} Aufgaben kommen in ein anderes Projekt.' },
   'tasks.project.color': 'Farbe',
   'tasks.project.noIcons': 'Keine passenden Symbole',
 

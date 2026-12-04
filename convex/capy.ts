@@ -2,7 +2,7 @@
 // push, so yoji keeps the latest list in the captains table: each app's refresh, a cron, and your reads write it, and
 // both apps read it through a live query, so a Captain you clear or read on one device clears on the other at once.
 import { ConvexError, v, type ObjectType, type PropertyValidators } from 'convex/values';
-import { answerPairs, askAnswered, askNow, askOff, capyForm, cleanCaptainText, FORM_TOOLS, liveForm, type CapyAsk, clearedBack, faceColor, type AgentFace, crewAsking, crewHolds, crewInFlight, crewWaitsOnYou, needsYouLines, sortCaptains, type Captain, type CaptainMessage, type CaptainEarlier, type CaptainView, type CaptainUploadTarget, type CrewThread, type PendingCaptainSend } from '../src/shared/captains';
+import { answerPairs, askAnswered, askNow, askOff, capyForm, cleanCaptainText, decisionShips, FORM_TOOLS, liveForm, type CapyAsk, clearedBack, faceColor, type AgentFace, crewAsking, crewHolds, crewInFlight, crewWaitsOnYou, needsYouLines, sortCaptains, type Captain, type CaptainMessage, type CaptainEarlier, type CaptainView, type CaptainUploadTarget, type CrewThread, type PendingCaptainSend } from '../src/shared/captains';
 import { shipAsks } from '../src/shared/ship';
 import { askMarkers, askPictures, brokenMarkers, closeMarkers, decisionCards, driveRef, linkAskImages, type MessageFile } from '../src/shared/ask';
 import { internal } from './_generated/api';
@@ -18,7 +18,7 @@ import { generate } from './ai';
 import { LANGUAGE_ENGLISH } from '../src/shared/i18n';
 import { capyAdapter, capyConn, capyConnOf, capyConnected, capyWebOf, type CapyRow, capyRequest, type CapyConn, captainAvatar, captainName, captainStatus, transcript as readTranscript, type RawCaptain as Raw, type TranscriptItem as Item, type TranscriptPage as Page } from './adapters/capy';
 import { CAPY_CONNECTION, captainThread, crewThread, issueItem, issueTruths, syncCapyThreads, syncCapyWorkItems } from './agentTables';
-import { briefLine, CREW_IDLE, crewListed, listedState, TASKS_UNREAD, threadShown, waitCall, waitReason, type CrewIssue, type FlightHide, type FlightIssue, type FlightThread, type IssueMeta, type IssueState } from '../src/shared/inFlight';
+import { briefLine, CREW_IDLE, crewListed, listedState, subtasksDue, subtasksOf, TASKS_UNREAD, threadShown, waitCall, waitReason, type CrewIssue, type FlightHide, type FlightIssue, type FlightSubtask, type FlightThread, type IssueMeta, type IssueState, type RawSubagent } from '../src/shared/inFlight';
 
 /** One Capy call on the Capy connection (adapters/capy.ts). */
 const capy = <T>(conn: CapyConn, path: string, init: RequestInit = {}): Promise<T> => capyRequest<T>(conn, path, init);
@@ -198,10 +198,18 @@ export const list = capyAction({
   handler: async (ctx, _args, conn): Promise<Captain[]> => ctx.runMutation(internal.capy.store, { ...(await fetchCaptains(ctx, conn)), client: true }),
 });
 
-/** What's in flight: your Captains' crew threads that are working or waiting on their own wake, with their briefs once read. */
+/** Each crew thread's subtasks as last read (crewSubtasks), by thread; a thread not read yet has none here. */
+export async function flightSubtasks(ctx: QueryCtx): Promise<Map<string, FlightSubtask[]>> {
+  return new Map((await ctx.db.query('crewSubtasks').collect()).map((r) => [r.thread, r.items.map(({ briefAt, ...s }) => s)]));
+}
+
+/** What's in flight: your Captains' crew threads that are working or waiting on their own wake, with their briefs and subtasks once read. */
 export const flight = userQuery({
   args: {},
-  handler: async (ctx): Promise<FlightThread[]> => (await ctx.db.query('crewFlight').collect()).map(({ _id, _creationTime, briefAt, reasonAt, ...t }) => t),
+  handler: async (ctx): Promise<FlightThread[]> => {
+    const subtasks = await flightSubtasks(ctx);
+    return (await ctx.db.query('crewFlight').collect()).map(({ _id, _creationTime, briefAt, reasonAt, ...t }) => (subtasks.has(t.id) ? { ...t, subtasks: subtasks.get(t.id)! } : t));
+  },
 });
 
 /** Your tasks in In flight: the Capy issues assigned to you that are In progress, Needs you or Waiting, with each description once read, and what Capy says about them (issueTruths). */
@@ -601,6 +609,7 @@ export const storeFlight = internalMutation({
       if (!kept.has(r.captainId) && (await ctx.db.query('captains').withIndex('by_captain', (q) => q.eq('id', r.captainId)).first())) continue;
       await ctx.db.delete(r._id);
       for (const h of await ctx.db.query('flightHides').withIndex('by_row', (q) => q.eq('row', r.id)).collect()) await ctx.db.delete(h._id);
+      for (const s of await ctx.db.query('crewSubtasks').withIndex('by_thread', (q) => q.eq('thread', r.id)).collect()) await ctx.db.delete(s._id);
     }
     if (brief.length) await ctx.scheduler.runAfter(0, internal.capy.briefs, { ids: brief });
     if (waits.length) await ctx.scheduler.runAfter(0, internal.capy.waitReasons, { ids: waits });
@@ -619,19 +628,28 @@ async function threadBrief(conn: CapyConn, id: string): Promise<string | null> {
   return items.find((m) => m.source === 'user' && cleanCaptainText(m.text ?? ''))?.text ?? null;
 }
 
+/** The prompt that sums a brief up, in your language. */
+async function briefPrompt(ctx: ActionCtx): Promise<string> {
+  const language = await ctx.runQuery(internal.prefs.language, {});
+  return language === 'en' ? BRIEF_PROMPT : `${BRIEF_PROMPT}\nWrite the sentence in ${LANGUAGE_ENGLISH[language]}.`;
+}
+
+/** One line of a brief: a model's summary through the agent, or its opening sentences. */
+async function briefSummary(ctx: ActionCtx, prompt: string, text: string): Promise<string> {
+  const ai = await generate(ctx, [{ role: 'system', content: prompt }, { role: 'user', content: cleanCaptainText(text).slice(0, 6000) }]).catch(() => null);
+  const line = ai?.text?.trim().split('\n')[0]?.replace(/^["“]|["”]$/g, '').replace(/\.$/, '').trim();
+  return line && line.length <= 200 ? line : briefLine(text);
+}
+
 /** Reads each thread's brief and keeps one line of it: a model's summary through the agent, or its opening sentences. */
 export const briefs = internalAction({
   args: { ids: v.array(v.string()) },
   handler: async (ctx, { ids }): Promise<void> => {
     const conn = await capyConn(ctx);
-    const language = await ctx.runQuery(internal.prefs.language, {});
-    const prompt = language === 'en' ? BRIEF_PROMPT : `${BRIEF_PROMPT}\nWrite the sentence in ${LANGUAGE_ENGLISH[language]}.`;
+    const prompt = await briefPrompt(ctx);
     const rows = await Promise.all(ids.map(async (id) => {
       const text = await threadBrief(conn, id).catch(() => null);
-      if (!text) return null;
-      const ai = await generate(ctx, [{ role: 'system', content: prompt }, { role: 'user', content: cleanCaptainText(text).slice(0, 6000) }]).catch(() => null);
-      const line = ai?.text?.trim().split('\n')[0]?.replace(/^["“]|["”]$/g, '').replace(/\.$/, '').trim();
-      return { id, summary: line && line.length <= 200 ? line : briefLine(text) };
+      return text ? { id, summary: await briefSummary(ctx, prompt, text) } : null;
     }));
     const found = rows.filter((r) => r !== null);
     if (found.length) await ctx.runMutation(internal.capy.saveBriefs, { rows: found });
@@ -680,6 +698,91 @@ export const saveReasons = internalMutation({
       if (r && r.status === 'waiting' && r.reasonAt === r.at && r.reason !== reason) await ctx.db.patch(r._id, { reason });
     }
     await mirrorThreads(ctx);
+  },
+});
+
+/** The crew threads in flight whose subtasks are due a read (subtasksDue), with the activity each is read for. */
+export const subtasksToRead = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<{ id: string; at: number }[]> => {
+    const stored = new Map((await ctx.db.query('crewSubtasks').collect()).map((r) => [r.thread, r]));
+    return (await ctx.db.query('crewFlight').collect()).filter((t) => subtasksDue(stored.get(t.id), t.at)).map((t) => ({ id: t.id, at: t.at }));
+  },
+});
+
+/** How many subagents a thread's subtasks are read from: one page. */
+const SUBTASK_READ = 100;
+
+/**
+ * Rereads the subtasks of the crew threads in flight that are due (subtasksDue): each one's own subagents, one Capy call
+ * per thread, kept for capy:flight and agents:flight. An app calls it after each In flight refresh, only while its panel
+ * is open, so it adds no polling of its own: a thread is read while it works, while one of its subtasks still moves, and
+ * once more each time it acts after that. A read that fails leaves what was stored. Answers how many threads it read.
+ */
+export const refreshSubtasks = capyAction({
+  args: {},
+  handler: async (ctx, _args, conn): Promise<number> => {
+    const due = await ctx.runQuery(internal.capy.subtasksToRead, {});
+    const rows = (await Promise.all(due.map(async ({ id, at }) => {
+      const page = await capy<{ items: RawSubagent[] }>(conn, `/threads/${encodeURIComponent(id)}/subagents?limit=${SUBTASK_READ}`).catch(() => null);
+      return page ? { thread: id, at, items: subtasksOf(page.items) } : null;
+    }))).filter((r) => r !== null);
+    if (rows.length) await ctx.runMutation(internal.capy.saveSubtasks, { rows });
+    return rows.length;
+  },
+});
+
+const subtaskRead = v.object({ id: v.string(), title: v.string(), status: v.union(v.literal('queued'), v.literal('running'), v.literal('done'), v.literal('failed')), at: v.number() });
+
+/**
+ * Keeps each thread's subtasks as read, for a thread still in flight, writing only what changed and keeping each
+ * subtask's brief; a subtask new since, or whose brief is still unread after BRIEF_RETRY, gets it read in the background.
+ */
+export const saveSubtasks = internalMutation({
+  args: { rows: v.array(v.object({ thread: v.string(), at: v.number(), items: v.array(subtaskRead) })) },
+  handler: async (ctx, { rows }): Promise<void> => {
+    const now = Date.now(), brief: { thread: string; id: string }[] = [];
+    for (const { thread, at, items } of rows) {
+      if (!(await ctx.db.query('crewFlight').withIndex('by_thread', (q) => q.eq('id', thread)).unique())) continue;
+      const old = await ctx.db.query('crewSubtasks').withIndex('by_thread', (q) => q.eq('thread', thread)).unique();
+      const kept = new Map((old?.items ?? []).map((s) => [s.id, s]));
+      const next = items.map((s) => {
+        const was = kept.get(s.id), due = !was?.summary && now - (was?.briefAt ?? 0) > BRIEF_RETRY;
+        if (due) brief.push({ thread, id: s.id });
+        return { ...s, ...(was?.summary ? { summary: was.summary } : {}), ...(due ? { briefAt: now } : was?.briefAt !== undefined ? { briefAt: was.briefAt } : {}) };
+      });
+      if (!old) await ctx.db.insert('crewSubtasks', { thread, at, items: next });
+      else if (old.at !== at || JSON.stringify(old.items) !== JSON.stringify(next)) await ctx.db.patch(old._id, { at, items: next });
+    }
+    if (brief.length) await ctx.scheduler.runAfter(0, internal.capy.subtaskBriefs, { items: brief });
+  },
+});
+
+/** Reads each subtask's brief (the first message its thread gave it) and keeps one line of it, as briefs does for a thread. */
+export const subtaskBriefs = internalAction({
+  args: { items: v.array(v.object({ thread: v.string(), id: v.string() })) },
+  handler: async (ctx, { items }): Promise<void> => {
+    const conn = await capyConn(ctx);
+    const prompt = await briefPrompt(ctx);
+    const rows = await Promise.all(items.map(async ({ thread, id }) => {
+      const page = await capy<Page>(conn, `/subagents/${encodeURIComponent(id)}/messages?after=${'0'.repeat(26)}&limit=10`).catch(() => null);
+      const text = page?.items.find((m) => m.source === 'user' && cleanCaptainText(m.text ?? ''))?.text;
+      return text ? { thread, id, summary: await briefSummary(ctx, prompt, text) } : null;
+    }));
+    const found = rows.filter((r) => r !== null);
+    if (found.length) await ctx.runMutation(internal.capy.saveSubtaskBriefs, { rows: found });
+  },
+});
+
+export const saveSubtaskBriefs = internalMutation({
+  args: { rows: v.array(v.object({ thread: v.string(), id: v.string(), summary: v.string() })) },
+  handler: async (ctx, { rows }): Promise<void> => {
+    for (const thread of new Set(rows.map((r) => r.thread))) {
+      const r = await ctx.db.query('crewSubtasks').withIndex('by_thread', (q) => q.eq('thread', thread)).unique();
+      if (!r) continue;
+      const lines = new Map(rows.filter((x) => x.thread === thread).map((x) => [x.id, x.summary]));
+      if (r.items.some((s) => lines.has(s.id) && s.summary !== lines.get(s.id))) await ctx.db.patch(r._id, { items: r.items.map((s) => (lines.has(s.id) ? { ...s, summary: lines.get(s.id)! } : s)) });
+    }
   },
 });
 
@@ -1138,13 +1241,15 @@ export const view = capyAction({
     const ask = raw.needsYou && !answered.answered ? raw.ask ?? null : null;
     const messages = await checkPulls(ctx, await chatMessages(ctx, conn, items, raw.name || raw.title || 'Captain', ask));
     const newest = [...messages].reverse().find((m) => !m.mine && !m.from && !m.form);
-    const form = messages.some((m) => m.form) || newest?.ships?.length || newest?.asks?.length ? null : capyForm(ask);
-    const asked = form && [...items].reverse().find((m) => m.source === 'assistant');
-    const broken = asked ? brokenMarkers(asked.text ?? '') : [];
-    for (const why of broken) console.warn(`yoji: ${raw.name || id} needs you, but its message ${asked!.id} has a marker yoji can't read, so the reply box shows instead of a card. ${why}`);
-    if (asked && !broken.length) {
+    const asked = capyForm(ask), decided = asked?.decision;
+    const marked = !!decided && messages.some((m) => m.asks?.some((a) => a.key === decided.key) || m.ships?.some((x) => decisionShips(decided, asked!.text, x)));
+    const form = messages.some((m) => m.form) || marked || (!decided && (newest?.ships?.length || newest?.asks?.length)) ? null : asked;
+    const said = form?.kind === 'reply' ? [...items].reverse().find((m) => m.source === 'assistant') : undefined;
+    const broken = said ? brokenMarkers(said.text ?? '') : [];
+    for (const why of broken) console.warn(`yoji: ${raw.name || id} needs you, but its message ${said!.id} has a marker yoji can't read, so the reply box shows instead of a card. ${why}`);
+    if (said && !broken.length) {
       const open = messages.reduce((n, m) => n + (m.ships ?? []).filter((s) => s.state === 'open').length + (m.asks ?? []).filter((a) => a.state === 'open').length, 0);
-      console.info(`yoji: ${raw.name || id} (${id}) needs you, and its newest message ${asked.id} carries no card, so the reply box shows under it; ${open} open ${open === 1 ? 'card' : 'cards'} above.`);
+      console.info(`yoji: ${raw.name || id} (${id}) needs you, and its newest message ${said.id} carries no card, so the reply box shows under it; ${open} open ${open === 1 ? 'card' : 'cards'} above.`);
     }
     return {
       captain: { ...captain(raw, capyWebOf(conn)), crewNeedsYou: crew.filter((t) => !asks.get(t.id)?.acked).length, ...answered },

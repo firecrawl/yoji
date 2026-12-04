@@ -164,7 +164,7 @@ export const ACCOUNT_FILE_KEYS = ['yoji.prefs', 'yoji.profile', 'yoji.docs-view'
 export type AccountKey = (typeof ACCOUNT_FILE_KEYS)[number];
 
 /** Display and list preferences hold project, tag and status ids, and Clear finished chats is the account's own setting. */
-export const ACCOUNT_PREF_KEYS = ['layout', 'group', 'order', 'hidden', 'showEmpty', 'showSubtasks', 'titleLines', 'filters', 'display', 'calView', 'collapsed', 'clearChats', 'language'] as const;
+export const ACCOUNT_PREF_KEYS = ['layout', 'group', 'order', 'hidden', 'showEmpty', 'showSubtasks', 'titleLines', 'filters', 'display', 'calView', 'collapsed', 'clearChats', 'language', 'flightSubtasks'] as const;
 /** The week start, the time format and the notification pause and switch are this phone's, whichever account is open. */
 export const DEVICE_PREF_KEYS = ['weekStart', 'timeFormat', 'pausedUntil', 'pushOff'] as const;
 
