@@ -181,6 +181,11 @@ export interface YojiBridge {
    * signed in, or why not.
    */
   setUpDeployment(input: { url: string; key: string }): Promise<string | null>;
+  /**
+   * Signs this computer in as the owner of a deployment yoji is already on, with a deploy key for it, pushing nothing.
+   * The key is used once and never saved. Answers null once signed in, or why not.
+   */
+  signInAsOwner(input: { url: string; key: string }): Promise<string | null>;
   /** The URL of the Convex Cloud deployment a deploy key is for, from Convex's API, or why not. The key isn't kept. */
   deploymentForKey(key: string): Promise<{ url: string } | { error: string }>;
   /**

@@ -322,13 +322,20 @@ export function senderFace(m: Pick<CaptainMessage, 'from' | 'sender'>): AgentFac
 /** What a Captain chat draws: a message, or a run of agent messages folded into one quiet row. */
 export type CaptainChatItem = { kind: 'message'; m: CaptainMessage } | { kind: 'agents'; key: string; notes: CaptainMessage[]; open: boolean };
 
+/** How many of the newest agent messages a chat with nothing for you shows as their own rows, below the fold. */
+export const QUIET_PREVIEW = 3;
+
+/** A chat with nothing for you in it: no message from you or the Captain, only agent messages between it and its crew (or none). */
+export const quietChat = (messages: readonly Pick<CaptainMessage, 'from'>[]): boolean => messages.every((m) => !!m.from);
+
 /**
  * Folds two or more agent messages in a row into one row that opens on click. A run stays open while it's the
  * newest thing in the chat and the Captain is working, so you can watch it land; once you or the Captain write after
  * it, it folds. A lone agent message stays its own one-line row. `key` is the run's first message, so a run that
- * grows keeps any open or shut you chose.
+ * grows keeps any open or shut you chose. In a chat with nothing for you (`preview`, quietChat), the newest
+ * QUIET_PREVIEW agent messages stay their own one-line rows under the fold, so the chat shows what's going on.
  */
-export function foldAgentRuns(messages: readonly CaptainMessage[], working: boolean): CaptainChatItem[] {
+export function foldAgentRuns(messages: readonly CaptainMessage[], working: boolean, preview = quietChat(messages)): CaptainChatItem[] {
   const out: CaptainChatItem[] = [];
   for (let i = 0; i < messages.length; ) {
     const m = messages[i]!;
@@ -339,9 +346,11 @@ export function foldAgentRuns(messages: readonly CaptainMessage[], working: bool
     }
     let j = i;
     while (j < messages.length && messages[j]!.from) j++;
-    const notes = messages.slice(i, j);
-    if (notes.length === 1) out.push({ kind: 'message', m });
-    else out.push({ kind: 'agents', key: m.id, notes, open: working && j === messages.length });
+    const notes = messages.slice(i, j), shown = preview && j === messages.length ? Math.min(QUIET_PREVIEW, notes.length) : 0;
+    const folded = notes.slice(0, notes.length - shown);
+    if (folded.length === 1) out.push({ kind: 'message', m });
+    else if (folded.length) out.push({ kind: 'agents', key: m.id, notes: folded, open: !shown && working && j === messages.length });
+    for (const n of notes.slice(notes.length - shown)) out.push({ kind: 'message', m: n });
     i = j;
   }
   return out;
@@ -379,6 +388,8 @@ export interface CaptainView {
   waitingOn?: { id: string; title: string }[];
   /** Your last messages with the Captain and its replies (at least 30 when it has them), with the agent notes between, oldest first; tool rows are left out. */
   messages: CaptainMessage[];
+  /** When `messages` hold nothing for you (quietChat): the Captain's newest own summary line, from its last report to an agent or end of turn. */
+  latest?: { text: string; at: number } | null;
   /** Where earlier messages continue (capy:earlier), or null at the start of the Captain's history. */
   before?: string | null;
   /** Unused since the Open asks tray went: the cards dismissed with its × (capy:dismissCard). capy:view still returns them. */

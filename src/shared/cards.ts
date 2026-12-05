@@ -12,7 +12,7 @@ import { askDecision, askOtherReply, type AskRow, type CardClose } from './ask';
 import type { CaptainMessage, PendingCaptainSend } from './captains';
 import { chatDay, clockTime } from './chatTime';
 import { t, type Key } from './i18n';
-import { pullLanded, shipDecision, shipRef, shipReply, typedApproval, type PullLanding, type ShipRow } from './ship';
+import { pullLanded, shipDecision, shipRef, shipReply, typedApproval, typedText, type PullLanding, type ShipRow } from './ship';
 
 /**
  * Where a card is: waiting on you, your reply on its way, settled either way, answered in your own words, closed by the
@@ -55,7 +55,7 @@ function decided(card: Pick<CardState, 'phase' | 'label' | 'head'>): 'shipped' |
  * settled it), or undefined when that message isn't loaded or the answer is still in the outbox.
  */
 export function decidedAt(messages: readonly Pick<CaptainMessage, 'mine' | 'text' | 'at'>[], i: number, answers: (text: string) => boolean): number | undefined {
-  return messages.slice(i + 1).find((m) => m.mine && !!m.text && answers(m.text))?.at;
+  return messages.slice(i + 1).find((m) => { const t = m.mine && m.text ? typedText(m.text) : ''; return !!t && answers(t); })?.at;
 }
 
 /**
@@ -138,7 +138,7 @@ export function shipCard(ship: ShipRow, sends: readonly CardSend[]): CardState {
   if (ship.state === 'replaced') return { phase: 'replaced', ...(ship.head ? { head: ship.head } : {}) };
   if (ship.state !== 'open') return { phase: ship.state, reply: shipReply(ship, ship.state === 'approved'), label: ship.state === 'approved' ? 'Approve' : 'Deny' };
   for (const p of [...sends].reverse()) {
-    const said = shipDecision(p.text, ship);
+    const said = shipDecision(typedText(p.text), ship);
     if (said) return fromSend(p, said, shipReply(ship, said === 'approved'), said === 'approved' ? 'Approve' : 'Deny');
   }
   return { phase: 'idle' };
@@ -160,7 +160,7 @@ export function askCard(ask: AskRow, sends: readonly CardSend[]): CardState {
     return { phase: declines(reply) ? 'denied' : 'approved', reply, label: ask.chosen };
   }
   for (const p of [...sends].reverse()) {
-    const chosen = askDecision(p.text, ask);
+    const chosen = askDecision(typedText(p.text), ask);
     if (chosen != null) {
       const reply = askReply(ask, chosen);
       return fromSend(p, declines(reply) ? 'denied' : 'approved', reply, chosen);
@@ -260,17 +260,19 @@ function answeredInWords(replied: CaptainMessage[]): CaptainMessage[] {
     ...(m.asks ?? []).flatMap((a, j) => (a.state === 'open' || a.state === 'replaced' ? [{ i, j, ship: false, row: undefined, card: askNamed(a), until: a.state === 'open' ? Infinity : until(i, (x) => !!x.asks?.some((y) => y.key === a.key)) }] : [])),
   ]);
   const said = new Map<string, string>(), approved = new Set<string>();
-  replied.forEach((m, k) => {
-    if (!m.mine || !m.text || ownReply(m.text, replied)) return;
+  const texts = replied.map((m) => (m.mine && m.text ? typedText(m.text) : ''));
+  replied.forEach((_, k) => {
+    const text = texts[k]!;
+    if (!text || ownReply(text, replied)) return;
     const before = open.filter((c) => c.i < k && k < c.until && !said.has(`${c.i}:${c.ship}:${c.j}`));
-    const fresh = before.flatMap((c) => (c.row && !replied.slice(c.i + 1, k).some((x) => x.mine) ? [{ ...c, row: c.row }] : []));
-    const typed = typedApproval(m.text);
+    const fresh = before.flatMap((c) => (c.row && !texts.slice(c.i + 1, k).some(Boolean) ? [{ ...c, row: c.row }] : []));
+    const typed = typedApproval(text);
     const ok = !typed ? [] : typed.refs.length ? before.filter((c) => c.row && typed.refs.some((r) => r.number === c.row!.number && (!r.repo || r.repo === c.row!.repo.toLowerCase()))) : fresh.length === 1 ? fresh : [];
-    for (const c of ok) (said.set(`${c.i}:${c.ship}:${c.j}`, m.text), approved.add(`${c.i}:${c.ship}:${c.j}`));
+    for (const c of ok) (said.set(`${c.i}:${c.ship}:${c.j}`, text), approved.add(`${c.i}:${c.ship}:${c.j}`));
     if (ok.length) return;
-    const named = cardsNamed(m.text, before.map((c) => c.card));
-    const hit = named.length ? undefined : shipFeedback(m.text, fresh.map((c) => c.row));
-    for (const c of hit === undefined ? named.map((x) => before[x]!) : [fresh[hit]!]) said.set(`${c.i}:${c.ship}:${c.j}`, m.text);
+    const named = cardsNamed(text, before.map((c) => c.card));
+    const hit = named.length ? undefined : shipFeedback(text, fresh.map((c) => c.row));
+    for (const c of hit === undefined ? named.map((x) => before[x]!) : [fresh[hit]!]) said.set(`${c.i}:${c.ship}:${c.j}`, text);
   });
   if (!said.size) return replied;
   return replied.map((m, i) => {
@@ -308,7 +310,7 @@ function replies(messages: readonly CaptainMessage[]): CaptainMessage[] {
   return messages.map((m, i) => {
     if (!m.ships?.length && !m.asks?.length) return m;
     const later = messages.slice(i + 1);
-    const yours = later.flatMap((x) => (x.mine && x.text ? [x.text] : []));
+    const yours = later.flatMap((x) => (x.mine && x.text ? [typedText(x.text)] : [])).filter(Boolean);
     const ships = m.ships ?? [], asks = m.asks ?? [];
     const settledShips = ships.flatMap((s): ShipRow[] => {
       if (s.state !== 'open') return [s];

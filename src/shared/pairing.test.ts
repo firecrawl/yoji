@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { deploymentUrl } from './accounts';
+import { deploymentName, deploymentUrl } from './accounts';
 import { refusedSignIn, startPairing, typedServer } from './pairing';
 
 describe('refusedSignIn', () => {
@@ -20,6 +20,10 @@ describe('typedServer', () => {
     expect(deploymentUrl(typedServer('convex.example.com'))).toBe('https://convex.example.com');
     expect(deploymentUrl(typedServer('https://happy-otter-123.convex.cloud/'))).toBe('https://happy-otter-123.convex.cloud');
     expect(deploymentUrl(typedServer('http://127.0.0.1:3210'))).toBe('http://127.0.0.1:3210');
+  });
+  it('finds a deployment outside the default region from the name and region the panel shows', () => {
+    expect(deploymentUrl(typedServer('quiet-heron-512.eu-west-1'))).toBe('https://quiet-heron-512.eu-west-1.convex.cloud');
+    expect(deploymentUrl(typedServer(deploymentName('https://quiet-heron-512.ca-central-1.convex.cloud')))).toBe('https://quiet-heron-512.ca-central-1.convex.cloud');
   });
 });
 

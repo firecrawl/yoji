@@ -76,6 +76,12 @@ export const subtasksDue = (stored: { at: number; items: readonly Pick<FlightSub
  */
 export const subtasksOpen = (key: string, complete: boolean, open: Readonly<Record<string, boolean>>): boolean => open[key] ?? !complete;
 
+/**
+ * Whether a row's icon is its subtasks' pie: only while some are still to finish. Once every one is done the row shows
+ * its own status again, drawn like any live row, so a thread still working or waiting never reads as done.
+ */
+export const showsPie = (progress: { complete: boolean } | null): boolean => !!progress && !progress.complete;
+
 /** Your open and closed choices for the rows still listed (`keys`): one for a row that left In flight goes. */
 export function keptOpen(open: Readonly<Record<string, boolean>>, keys: ReadonlySet<string>): Record<string, boolean> {
   return Object.fromEntries(Object.entries(open).filter(([k]) => keys.has(k)));
@@ -188,16 +194,17 @@ export const CREW_IDLE = 3 * 24 * 3_600_000;
 
 /**
  * Whether In flight lists a Captain's issue, from what Capy says rather than the state an agent last wrote:
+ * - every pull request on it merged or closed, or every thread on it archived (`ended`): not listed, it has landed,
+ *   even while a thread on it works (a rollout thread the issue was handed to shows as its own row instead);
  * - a crew thread on it is working or queued (`busy`): listed, whatever else is true;
- * - every pull request on it merged or closed, or every thread on it archived (`ended`): not listed, it has landed;
  * - a crew thread on it is live (`live`: also one resting on its own wake): listed;
  * - otherwise only while updated within CREW_IDLE, and then: with an open pull request, In progress or In review;
  *   with every thread on it at rest (`rest`), not listed, since each has delivered; else In progress only.
  * `busy` defaults to `live`, so a caller that can't tell them apart keeps every live thread's issues.
  */
 export const crewActive = (i: CrewIssue, live: ReadonlySet<string>, now: number, busy: ReadonlySet<string> = live): boolean => {
-  if (i.threads.some((t) => busy.has(t))) return true;
   if (landed(i) || i.ended) return false;
+  if (i.threads.some((t) => busy.has(t))) return true;
   if (i.threads.some((t) => live.has(t))) return true;
   if (now - i.at > CREW_IDLE) return false;
   const state = i.state.trim().toLowerCase();
@@ -319,8 +326,8 @@ const live = (c: Pick<Chat, 'state' | 'archived' | 'sentAt' | 'latest' | 'queued
  * out for them, so a parent never doubles its children; one a working thread is on is working, and one whose threads
  * only wait is waiting. A waiting row carries what it waits on (`wait`: the thread's reason, Queued to start, or Waiting).
  * Your tasks leave once their work has landed (taskActive), and a Captain's issues once Capy says theirs has
- * (crewActive): a thread resting on its wake on an issue whose pull requests all merged or closed, or whose threads are
- * all archived, leaves with it; only a working or queued one keeps its row.
+ * (crewActive), even while a thread on them works: a thread resting on its wake on an issue whose pull requests all
+ * merged or closed, or whose threads are all archived, leaves with it; a working or queued one shows as its own row.
  * A row you cleared (`hides`) stays out until it moves on (hiddenRow): a thread resting on its wake until it has new
  * activity or another status; a cleared issue still covers its threads.
  * A thread's row carries its subtasks once read and when it has any, and an issue's row those of the threads on it.

@@ -29,8 +29,8 @@ const cfg = (patch: Partial<ConfigState>): ConfigState => ({
 });
 
 describe('setup screen copy', () => {
-  it('shows first run and Convex errors as before', () => {
-    expect(setupCopy(null).intro).toMatch(/Connect yoji/);
+  it('asks a computer that was signed in to sign in again, and shows Convex errors as before', () => {
+    expect(setupCopy(null).intro).toBe('Sign in to yoji on this computer again.');
     expect(setupCopy(cfg({}), 'Network down').error).toBe('Network down');
   });
 

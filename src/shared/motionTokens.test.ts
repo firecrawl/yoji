@@ -13,7 +13,7 @@ const rootVars = Object.fromEntries([...styles.slice(0, styles.indexOf('\n}')).m
 const bezier = (v: string): number[] => (v.match(/cubic-bezier\(([^)]*)\)/)?.[1] ?? '').split(',').map(Number);
 
 /** Every transition and animation declaration in the Mac's CSS, with where it is. */
-const declarations = readdirSync(renderer)
+const declarations = [...readdirSync(renderer), ...readdirSync(join(renderer, 'cards')).map((f) => join('cards', f))]
   .filter((f) => f.endsWith('.css'))
   .flatMap((f) =>
     readFileSync(join(renderer, f), 'utf8')

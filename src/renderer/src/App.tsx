@@ -25,7 +25,7 @@ import { installKeyboard } from './keyboard';
 import { Layers } from './layers/Layers';
 import { AccountLayer } from './accounts';
 import { Settings } from './layers/Settings';
-import { bridge, revealLabel } from './platform';
+import { bridge, inElectron, revealLabel } from './platform';
 import { Setup } from './Setup';
 import { needsSetup, showsFirstRun } from '../../shared/setupGate';
 import { FirstRun } from './FirstRun';
@@ -124,7 +124,7 @@ export function App(): ReactElement {
 
   const page = (ui: UI): ReactElement => ui.page === 'task' ? (conn.ready ? <Detail /> : <section className="view" />) : ui.page === 'inbox' ? <Inbox onOpenSettings={() => openSettings('integrations')} /> : ui.page === 'agents' ? <Agents /> : ui.page === 'chat' ? (ui.chat ? <Conversation key={ui.chat} id={ui.chat} /> : <section className="view" />) : ui.page === 'documents' ? (Documents ? <Documents selectedDocumentId={ui.document} onOpenDocument={openDocument} onDocumentDeleted={() => openTab({ kind: 'documents' })} /> : <section className="view" />) : ui.page === 'settings' ? <Settings /> : ui.page === 'tasks' ? <TasksView loading={!conn.ready} /> : <CalendarView loading={!conn.ready} />;
 
-  if (showsFirstRun(cfg)) return <FirstRun />;
+  if (inElectron && showsFirstRun(cfg)) return <FirstRun />;
   if (needsSetup(cfg, conn)) return <Setup error={conn.error} />;
   return (
     <div className={`win ${ui.sideHidden ? 'side-hidden' : ''} ${flight ? 'flight-open' : ''}`} style={{ ...(ui.sideW === null ? {} : { '--side-user': `${ui.sideW}px` }), '--list-user': `${listWidth(ui.agentListW)}px`, '--agent-user': `${agentWidth(ui.agentW)}px` } as CSSProperties}>

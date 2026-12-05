@@ -148,12 +148,12 @@ describe('Connect with Convex', () => {
     expect(calls.some((c) => c.path.startsWith('/v1/teams/7/'))).toBe(false);
   });
 
-  it('reuses a yoji project from an earlier try, and sends a Mac to sign in when that yoji already has its owner', async () => {
+  it('reuses a yoji project from an earlier try, and keeps its key when that yoji already has its owner, so the window signs in as the owner', async () => {
     routes['GET /v1/teams/7/projects?q=yoji'] = { body: { items: [{ name: 'yoji old', devDeploymentName: 'quiet-fox-9' }, { name: 'yoji', devDeploymentName: 'happy-capybara-123' }] } };
     expect(await run().done).toEqual({ url: URL_, key: KEY });
     expect(calls.some((c) => c.path.endsWith('create_project'))).toBe(false);
     checkServer.mockResolvedValueOnce({ ok: true, hasOwner: true });
-    expect(await run().done).toEqual({ url: URL_ });
+    expect(await run().done).toEqual({ url: URL_, key: KEY });
   });
 
   it('cancels cleanly mid-login, and when the window closes, with nothing left on disk', async () => {

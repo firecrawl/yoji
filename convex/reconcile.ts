@@ -154,6 +154,31 @@ export const log = internalQuery({
 
 type State = { id: string; name: string; type: 'open' | 'closed'; isDefault: boolean };
 
+/** What readTruth stores for one issue (issueTruth). */
+export type TruthRow = { id: string; code: string; pr?: 'open' | 'merged' | 'closed'; prs: { repo: string; number: number; state: string }[]; threads: string[]; ended?: true; rest?: true; at: number; readAt: number };
+
+/**
+ * Reads where each issue (`due`) really stands in Capy (GET /issues/{code}): its pull requests, and the threads on it
+ * (assigned or linked, Captains aside), from the crews already read (`crews`) or one by one for at most THREAD_READS
+ * others. An issue that can't be read is left out. The cron's check and the open panel's refresh both use it.
+ */
+export async function readTruth(conn: Parameters<typeof capyRequest>[0], due: readonly { code: string }[], crews: ReadonlyMap<string, readonly CrewThread[]>, captainIds: ReadonlySet<string>, now: number): Promise<{ details: Detail[]; known: Map<string, ThreadNow>; threadsOf: (d: Detail) => string[]; rows: TruthRow[] }> {
+  const details = (await Promise.all(due.map((i) => capyRequest<Detail>(conn, `/issues/${encodeURIComponent(i.code)}`).catch((e: unknown) => (console.warn(`yoji check: ${i.code}: ${e instanceof Error ? e.message : String(e)}`), null))))).filter((d): d is Detail => !!d?.id && !!d.code);
+  const threadsOf = (d: Detail) => [...new Set([...(d.assignees ?? []).filter((a) => a.kind === 'thread').map((a) => a.id), ...(d.threads ?? []).map((t) => t.id)])].filter((id) => !captainIds.has(id));
+  const known = new Map<string, ThreadNow>();
+  for (const crew of crews.values()) for (const t of crew) known.set(t.id, threadNow(t));
+  const unknown = [...new Set(details.flatMap(threadsOf))].filter((id) => !known.has(id)).slice(0, THREAD_READS);
+  for (const t of await Promise.all(unknown.map((id) => capyRequest<CrewThread>(conn, `/threads/${encodeURIComponent(id)}`).catch(() => null)))) if (t) known.set(t.id, threadNow(t));
+  const rows = details.map((d): TruthRow => {
+    const threads = threadsOf(d), seen = threads.map((id) => known.get(id));
+    const prs = (d.pullRequests ?? []).map((p) => ({ repo: p.repoFullName, number: p.number, state: p.state }));
+    const pr = prState(prs);
+    const all = threads.length > 0 && seen.every((t) => t);
+    return { id: d.id, code: d.code, ...(pr ? { pr } : {}), prs, threads, ...(all && seen.every((t) => t!.archived) ? { ended: true as const } : {}), ...(all && seen.every((t) => atRest(t!)) ? { rest: true as const } : {}), at: Date.parse(d.updatedAt) || 0, readAt: now };
+  });
+  return { details, known, threadsOf, rows };
+}
+
 /**
  * One run, from the cron: reads your Captains and their crews, the open issues In flight lists (yours, and your Captains'
  * and their crews'), then each issue most due a read for its pull requests and threads (TRUTH_READS: one not read at
@@ -182,20 +207,7 @@ export const check = internalAction({
       })
       .sort((a, b) => (stored.get(a.id)?.readAt ?? 0) - (stored.get(b.id)?.readAt ?? 0))
       .slice(0, TRUTH_READS);
-    const details = (await Promise.all(due.map((i) => capyRequest<Detail>(conn, `/issues/${encodeURIComponent(i.code)}`).catch((e: unknown) => (console.warn(`yoji check: ${i.code}: ${e instanceof Error ? e.message : String(e)}`), null))))).filter((d): d is Detail => d !== null);
-    const captainIds = new Set(captains.map((c) => c.id));
-    const threadsOf = (d: Detail) => [...new Set([...d.assignees.filter((a) => a.kind === 'thread').map((a) => a.id), ...(d.threads ?? []).map((t) => t.id)])].filter((id) => !captainIds.has(id));
-    const known = new Map<string, ThreadNow>();
-    for (const crew of crews.values()) for (const t of crew) known.set(t.id, threadNow(t));
-    const unknown = [...new Set(details.flatMap(threadsOf))].filter((id) => !known.has(id)).slice(0, THREAD_READS);
-    for (const t of await Promise.all(unknown.map((id) => capyRequest<CrewThread>(conn, `/threads/${encodeURIComponent(id)}`).catch(() => null)))) if (t) known.set(t.id, threadNow(t));
-    const rows = details.map((d) => {
-      const threads = threadsOf(d), seen = threads.map((id) => known.get(id));
-      const prs = (d.pullRequests ?? []).map((p) => ({ repo: p.repoFullName, number: p.number, state: p.state }));
-      const pr = prState(prs);
-      const all = threads.length > 0 && seen.every((t) => t);
-      return { id: d.id, code: d.code, ...(pr ? { pr } : {}), prs, threads, ...(all && seen.every((t) => t!.archived) ? { ended: true } : {}), ...(all && seen.every((t) => atRest(t!)) ? { rest: true } : {}), at: Date.parse(d.updatedAt) || 0, readAt: now };
-    });
+    const { details, known, threadsOf, rows } = await readTruth(conn, due, crews, new Set(captains.map((c) => c.id)), now);
     await ctx.runMutation(internal.reconcile.saveTruth, { rows, ...(mine && crewWork ? { keep: [...listed.keys()] } : {}) });
     if (mode === 'off') return { mode, read: details.length, decided: [] };
 

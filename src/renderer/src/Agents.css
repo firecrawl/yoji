@@ -168,103 +168,7 @@
 .cap-crew button:hover{text-decoration:underline}
 .cap-crew button svg{width:12px;height:12px;color:var(--text-3)}
 .cap-reply textarea{color:var(--text)}
-.cap-form-thread{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:450;color:var(--text-3)}
-.cap-form-thread::before{content:"·";margin-right:5px}
-.cap-form-held{margin-left:auto;font-weight:450;color:var(--text-3)}
-.cap-form-t{font-size:13px;line-height:1.4;font-weight:550;color:var(--text)}
-.cap-form-t p{margin:0}
-.cap-form-note{margin:1px 0 0;font-size:12.5px;line-height:18px;color:var(--text-2)}
-.cap-form-in{display:flex;margin-top:10px;padding:6px 10px;border:1px solid var(--b1);border-radius:8px;background:var(--panel);transition:border-color var(--dur-fast) var(--ease-enter),box-shadow var(--dur-fast) var(--ease-enter)}
-.cap-form-in:hover{border-color:var(--b2)}
-.cap-form-in:focus-within{border-color:color-mix(in oklab,var(--acc) 55%,var(--b2));box-shadow:0 0 0 3px color-mix(in oklab,var(--acc) 16%,transparent)}
-.cap-form-in textarea{flex:1;min-width:0;resize:none;padding:0;border:0;outline:0;background:none;color:var(--text);font:inherit;font-size:13px;line-height:20px}
-.cap-form-in textarea::placeholder{color:var(--text-3)}
-.cap-form-in textarea:disabled{color:var(--text-2)}
-.cap-form .cap-card-acts{margin-top:10px}
-.cap-form .cap-card-btn svg{width:12px;height:12px}
-.cap-form .cap-card-btn.ghost{gap:5px}
-:where(:root:not(.pointer)) .cap-form .cap-card-btn.ghost:focus-visible{box-shadow:var(--focus-ring-gap)}
-.cap-form .cap-card-btn kbd{margin-right:-6px}
-.cap-form-done{display:flex;align-items:center;gap:6px;margin:9px 0 0;font-size:12.5px;line-height:18px;color:var(--text-2)}
-.cap-form-done svg{flex:none;color:var(--green)}
-.cap-form .cap-card-meta .cap-form-rec{font-family:var(--sans);color:var(--text-2)}
-.cap-form .cap-card-meta .cap-form-rec::before{content:"·";margin-right:6px;color:var(--text-3)}
-/* ship and decision cards: the card recipe (surface, hairline, inner highlight, card shadow) at the one card radius */
-.cap-card{flex:none;display:grid;gap:2px;max-width:560px;padding:11px 14px 12px;border:1px solid var(--b1);border-radius:12px;background:var(--card);box-shadow:inset 0 1px 0 var(--hl),var(--sh-card);overflow:hidden;font-size:13px;line-height:1.45}
-.cap-needs .cap-card{margin-top:10px}
-.cap-card-kind{display:flex;align-items:center;gap:5px;margin-bottom:3px;font-size:11.5px;font-weight:600;line-height:16px;color:var(--acc-ink)}
-.cap-card-t{margin:0;font-size:13px;line-height:1.35;font-weight:550;color:var(--text)}
-.cap-card-sum{margin:0;border-radius:4px;font-size:12.5px;line-height:18px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cap-card-sum.open{white-space:normal}
-.cap-card-sum[role=button]{cursor:default}
-.cap-card-sum[role=button]:hover{color:var(--text)}
-:where(:root:not(.pointer)) .cap-card-sum[role=button]:focus-visible{box-shadow:var(--focus-ring)}
-.cap-card-meta{display:flex;align-items:center;gap:6px;min-width:0;margin:5px 0 0;font:450 11.5px/16px var(--mono);letter-spacing:0;color:var(--text-3);white-space:nowrap}
-.cap-card-meta>span{overflow:hidden;text-overflow:ellipsis}
-.cap-card-ref{all:unset;min-width:0;overflow:hidden;text-overflow:ellipsis;border-radius:4px;cursor:default}
-.cap-card-ref:hover{color:var(--text-2);text-decoration:underline}
-.cap-card-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:11px}
-.cap-card .cap-card-btn{padding:0 14px;font-weight:550;transition:transform .16s var(--ease-out),opacity .25s var(--ease-side)}
-:where(:root:not(.pointer)) .cap-card-btn.pri:focus-visible{box-shadow:var(--focus-ring-gap)}
-.cap-card-btn:disabled{cursor:default}
-.cap-card-btn:disabled:not([aria-busy]){opacity:.45}
-.cap-card-btn.pri:disabled:hover,.cap-card-btn.pri[aria-busy]{filter:none}
-.cap-card-btn.ghost{padding:0 8px}
-.cap-card-spin{width:11px;height:11px;border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:cap-card-spin .7s linear infinite}
-@keyframes cap-card-spin{to{transform:rotate(360deg)}}
-.cap-card-err{display:flex;align-items:center;gap:10px;min-width:0;margin-top:9px;font-size:12px;line-height:16px;color:var(--red)}
-.cap-card-err>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cap-card-retry{all:unset;flex:none;padding:0 2px;border-radius:4px;font-weight:550;color:var(--text);cursor:default}
-.cap-card-retry:hover{text-decoration:underline}
-.cap-card-in{display:flex;align-items:flex-end;gap:4px;margin-top:10px;padding:2px 2px 2px 10px;border:1px solid var(--b1);border-radius:8px;background:var(--panel)}
-.cap-card-in:focus-within{border-color:var(--b2)}
-.cap-card-in textarea{flex:1;min-width:0;resize:none;padding:3px 0;border:0;outline:0;background:none;color:var(--text);font:inherit;font-size:13px;line-height:20px}
-.cap-card-in textarea::placeholder{color:var(--text-3)}
-.cap-card-send{flex:none;width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:6px;background:none;color:var(--text)}
-.cap-card-send:hover:not(:disabled){background:var(--sec)}
-.cap-card-send:disabled:not([aria-busy]){color:var(--text-3);opacity:.7}
-/* decided: two quiet lines on a pill (the surface the card springs into, LUM-7327): mark and status at the card's text weight, then the muted title under the status; the ghost is the card's content fading inside it */
-.cap-card.settled{position:relative;isolation:isolate;display:grid;grid-template-columns:16px minmax(0,auto);column-gap:7px;align-items:start;width:fit-content;max-width:min(560px,100%);padding:4px 9px 4px 5px;border-color:transparent;border-radius:14px;background:none;box-shadow:none;overflow:visible;font-size:12.5px;line-height:18px;color:var(--text-3);white-space:nowrap}
-.cap-card-surface{position:absolute;inset:-1px;z-index:-1;border:1px solid transparent;border-radius:14px;background:var(--section);overflow:hidden;pointer-events:none}
-.cap-card-ghost{position:absolute;top:0;left:0;display:grid;gap:2px;padding:11px 14px 12px;font-size:13px;line-height:1.45;white-space:normal;pointer-events:none}
-:where(:root:not(.pointer)) .cap-card.settled:focus-visible{box-shadow:var(--focus-ring)}
-.cap-card-mark{flex:none;width:16px;height:16px;margin-top:1px;border-radius:8px;display:grid;place-items:center;background:color-mix(in oklab,var(--green) 18%,transparent);color:var(--green)}
-.cap-card-mark svg{width:10px;height:10px}
-.cap-card.denied .cap-card-mark{background:var(--sec);color:var(--text-3)}
-.cap-card.answered .cap-card-mark,.cap-card.closed .cap-card-mark,.cap-card.dropped .cap-card-mark,.cap-card.replaced .cap-card-mark{background:var(--sec);color:var(--text-2)}
-.cap-card-word{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
-.cap-card.denied>.cap-card-word{color:var(--text-2)}
-.cap-card-what{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text-3)}
-.cap-card.settled>.cap-card-what{grid-column:2}
-.cap-card-note{grid-column:2;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:16px;color:var(--text-3)}
-/* decided, opened: the pill is the fold, which grows around the details; they sit under the title's column, and the title wraps once it is open */
-.cap-card-fold{position:relative;isolation:isolate;flex:none;width:fit-content;max-width:min(560px,100%);border-radius:14px}
-.cap-card-fold>.cap-card-surface{inset:0}
-:where(:root:not(.pointer)) .cap-card-fold:focus-visible{box-shadow:var(--focus-ring)}
-.cap-card-fold.open{width:min(560px,100%)}
-.cap-card-fold.open>.cap-card.settled{white-space:normal}
-.cap-card-more{display:grid;gap:5px;padding:1px 12px 9px 28px;font-size:12.5px;line-height:18px;color:var(--text-2);white-space:normal}
-.cap-card-more>p{margin:0}
-.cap-card-by{color:var(--text-3)}
-.cap-card-opts{display:grid;gap:2px;margin:0;padding:0;list-style:none}
-.cap-card-opts>li{display:flex;align-items:center;gap:6px;min-width:0;color:var(--text-3)}
-.cap-card-opts>li.chosen{color:var(--text)}
-.cap-card-pick{flex:none;width:10px;height:10px;display:grid;place-items:center;color:var(--green)}
-.cap-card-pick svg{width:10px;height:10px}
-.cap-card-fold.denied .cap-card-pick{color:var(--text-3)}
-/* a decision's pictures: rounded-square thumbnails like photos in Messages, an option's name under its own; one that can't load shows its alt text */
-.cap-card-pics{--thumb:112px;display:flex;flex-wrap:wrap;gap:10px;margin-top:9px}
-.cap-card-pic{display:grid;gap:4px;width:clamp(var(--thumb),calc(var(--thumb) * var(--shape,1)),calc(var(--thumb) * 2.5));min-width:0;margin:0}
-.cap-card-thumb{all:unset;position:relative;width:100%;height:var(--thumb);border-radius:calc(var(--thumb) / 9);overflow:hidden;background:var(--section);box-shadow:inset 0 0 0 1px var(--b1);cursor:zoom-in}
-.cap-card-thumb:disabled{cursor:default}
-.cap-card-thumb[aria-busy]{background:linear-gradient(90deg,var(--section) 0%,var(--shine) 50%,var(--section) 100%);background-size:200% 100%;animation:shimmer 1.4s linear infinite}
-:where(:root:not(.pointer)) .cap-card-thumb:focus-visible{box-shadow:var(--focus-ring)}
-.cap-card-thumb img{display:block;width:100%;height:100%;object-fit:cover}
-.cap-card-thumb:not(:disabled):hover img{filter:brightness(1.06)}
-.cap-card-alt{position:absolute;inset:0;display:grid;place-items:center;padding:8px;font-size:11.5px;line-height:15px;color:var(--text-3);text-align:center;overflow:hidden;overflow-wrap:anywhere}
-.cap-card-pic>figcaption{font-size:12px;line-height:16px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* the open asks tray above the composer: a quiet line per card still waiting on you; a click opens the card in place */
-@media (prefers-reduced-motion:reduce){.cap-card-thumb[aria-busy]{animation:none}.cap-card .cap-card-btn{transition:none}.cap-card .cap-card-btn:not(:disabled):active{filter:brightness(.85)}.cap-card-spin{animation-duration:2.4s}}
 .cap-face{overflow:visible}
 .cap-face .ag-badge.need{min-width:16px;height:16px;padding:0 4px;right:-5px;bottom:-5px;border-radius:8px;font:650 10px/1 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:0}
 .cap-face>img{display:block;width:100%;height:100%;border-radius:25%;object-fit:cover}
@@ -295,6 +199,10 @@
 .cap-stack .cap-mini{box-shadow:0 0 0 1.5px var(--panel)}
 .cap-stack .cap-mini+.cap-mini{margin-left:-4px}
 .cap-run{min-width:0;margin:-6px 0}
+.cap-quiet{display:flex;flex-direction:column;gap:6px;margin:14px 0 2px;padding:10px 12px;border:1px solid var(--b1);border-radius:10px;font-size:13px;color:var(--text-2)}
+.cap-quiet-said .cap-who b{font-weight:550;color:var(--text-2)}
+.cap-quiet-said p{margin:4px 0 0;line-height:1.45;color:var(--text);overflow-wrap:anywhere}
+.cap-quiet-line{color:var(--text-3)}
 .cap-run-h{color:var(--text-3);font-size:12.5px}
 .cap-run-h:hover{color:var(--text-2)}
 .cap-chev{flex:none;transition:transform var(--dur-fast) var(--ease-standard)}

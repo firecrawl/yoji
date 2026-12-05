@@ -50,6 +50,7 @@ import { favoriteAction, removeFavorite } from './favorites';
 import { trunc } from '../../shared/time';
 import './Inbox.css';
 import './Agents.css';
+import './cards/cards.css';
 import './uploads.css';
 import { CANVAS, CANVAS_NAME } from '../../shared/canvasAgent';
 import { t as tr } from '../../shared/i18n';

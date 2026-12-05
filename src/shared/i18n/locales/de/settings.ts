@@ -196,7 +196,7 @@ export default {
   'settings.devices.phoneRemoved': '{name} erhält keine Mitteilungen mehr',
   'settings.devices.thatPhone': 'Dieses Telefon',
   'settings.devices.signedInList': 'Angemeldete Geräte',
-  'settings.devices.codeHint': 'Ein Kopplungscode aus Einstellungen → Geräte → Gerät koppeln auf einem angemeldeten Gerät. Auf einem neuen Server oder wenn alle Geräte verloren sind, der Claim-Code, den das Setup ausgegeben hat.',
+  'settings.devices.codeHint': 'Öffne auf einem Computer oder Telefon, das schon bei yoji angemeldet ist, Einstellungen → Geräte → Gerät koppeln, und gib den Server und den Code ein, die dort stehen. Server aus dem Quellcode eingerichtet? Nimm den Claim-Code, den das Setup ausgegeben hat.',
   'settings.devices.thisMac': 'Dieser Mac',
   'settings.devices.thisPc': 'Dieser PC',
   'settings.devices.thisComputer': 'Dieser Computer',

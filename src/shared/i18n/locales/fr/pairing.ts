@@ -44,5 +44,5 @@ export default {
   'pairing.settings.noOthers': 'Aucun autre appareil pour l’instant.',
   'pairing.settings.again': 'Associer à nouveau',
   'pairing.settings.unpairGo': 'Dissocier',
-  'pairing.settings.another': 'Associer un autre appareil',
+  'pairing.settings.another': 'Associer un appareil',
 } satisfies Area<typeof en>;

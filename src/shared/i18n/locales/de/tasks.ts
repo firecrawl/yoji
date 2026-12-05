@@ -202,6 +202,7 @@ export default {
   'tasks.subtask.dateFor': 'Datum für Unteraufgabe {n}: {title}',
   'tasks.subtask.actionsFor': 'Aktionen für Unteraufgabe {n}',
   'tasks.detail.claude': 'Mit Claude erstellt',
+  'tasks.detail.autoClosed': 'Am Tag nach dem Launch automatisch geschlossen',
   'tasks.detail.description': 'Aufgabenbeschreibung',
   'tasks.detail.descriptionHint': 'Beschreibung hinzufügen …',
   'tasks.detail.properties': 'Eigenschaften',

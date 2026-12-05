@@ -16,6 +16,7 @@ import { useAgentConn } from './data';
 import { toast } from './store';
 import './Inbox.css';
 import './Agents.css';
+import './cards/cards.css';
 import { CANVAS } from '../../shared/canvasAgent';
 import { useT } from '../../shared/i18n/react';
 

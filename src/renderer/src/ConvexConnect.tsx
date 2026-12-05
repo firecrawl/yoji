@@ -1,7 +1,8 @@
 // Connect with Convex, first run's one-click way to a server (src/main/convexConnect.ts does the work): what it does, as two
 // rows, and the button, then a page for what it's waiting on (the browser login with its code, Convex's terms, the team, the
 // project), with Cancel in the footer throughout. It answers a deployment to the server step, or an error, which opens the
-// paste-a-key way beside it. `children` go beside the button: the server step's way to a deployment you already have.
+// paste-a-key way beside it. `children` go beside the button; `idle` draws the page before it starts instead, around the
+// button it's given (the sign-in step's two ways in).
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import type { ConnectStep } from '../../shared/bridge';
 import { useT } from '../../shared/i18n/react';
@@ -21,7 +22,7 @@ const BOX = (
   </svg>
 );
 
-export function ConvexConnect({ onConnected, onError, onBusy, children }: { onConnected: (found: { url: string; key?: string }) => void; onError: () => void; onBusy: (busy: boolean) => void; children?: ReactNode }): ReactElement {
+export function ConvexConnect({ onConnected, onError, onBusy, idle, children }: { onConnected: (found: { url: string; key?: string }) => void; onError: () => void; onBusy: (busy: boolean) => void; idle?: (start: () => void) => ReactNode; children?: ReactNode }): ReactElement {
   const t = useT();
   const [running, setRunning] = useState(false);
   const [step, setStep] = useState<ConnectStep | null>(null);
@@ -48,6 +49,7 @@ export function ConvexConnect({ onConnected, onError, onBusy, children }: { onCo
     }
     onConnected(r);
   };
+  if (!running && idle && !error) return <>{idle(() => void start())}</>;
   if (!running) {
     return (
       <>
@@ -79,7 +81,7 @@ export function ConvexConnect({ onConnected, onError, onBusy, children }: { onCo
     );
   }
   const cancel = () => void bridge.cancelConnect();
-  const head = (title: string, lead?: string) => <Head eyebrow={t('shell.fr.yourServer')} title={title} lead={lead} />;
+  const head = (title: string, lead?: string) => <Head eyebrow={t('shell.fr.signIn')} title={title} lead={lead} />;
   return (
     <div className="fr-form" aria-live="polite">
       {step?.phase === 'browser' ? (

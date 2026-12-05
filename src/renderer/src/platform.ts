@@ -102,6 +102,7 @@ const web: YojiBridge = {
   checkServer: async () => ({ ok: false, error: t('shell.web.connect') }),
   setUpDeployment: async () => t('shell.web.connect'),
   deploymentForKey: async () => ({ error: t('shell.web.connect') }),
+  signInAsOwner: async () => t('shell.web.connect'),
   onSetupStep: () => () => undefined,
   connectConvex: async () => ({ error: t('shell.web.connect') }),
   onConnectStep: () => () => undefined,

@@ -202,6 +202,7 @@ export default {
   'tasks.subtask.dateFor': 'Fecha de la subtarea {n}: {title}',
   'tasks.subtask.actionsFor': 'Acciones de la subtarea {n}',
   'tasks.detail.claude': 'Creada con Claude',
+  'tasks.detail.autoClosed': 'Cerrada automáticamente el día después del lanzamiento',
   'tasks.detail.description': 'Descripción de la tarea',
   'tasks.detail.descriptionHint': 'Añadir descripción…',
   'tasks.detail.properties': 'Propiedades',

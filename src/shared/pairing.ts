@@ -8,11 +8,13 @@
 export const refusedSignIn = (text: string | null | undefined): boolean => !!text && /^Sign in to yoji/.test(text);
 
 /**
- * The deployment URL a typed server stands for: a deployment's name as the pairing panel shows it
- * (happy-otter-123), a self-hosted host (convex.example.com) or a full URL. `deploymentUrl` finishes it.
+ * The deployment URL a typed server stands for: a deployment's name as the pairing panel shows it (happy-otter-123, or
+ * happy-otter-123.eu-west-1 for one outside Convex's default region), a self-hosted host (convex.example.com) or a full
+ * URL. `deploymentUrl` finishes it.
  */
 export const typedServer = (input: string): string => {
   const s = input.trim();
+  if (/^[a-z0-9]+(-[a-z0-9]+)+\.[a-z]{2}-[a-z]+-\d+$/i.test(s)) return `https://${s.toLowerCase()}.convex.cloud`;
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || !s.includes('.') ? s : `https://${s}`;
 };
 

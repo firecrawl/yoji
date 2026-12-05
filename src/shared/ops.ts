@@ -255,6 +255,7 @@ export interface NewTask {
   owner?: TaskOwner;
   aiDraft?: 'claude';
   checklist?: ChecklistItem[];
+  launch?: boolean;
 }
 
 export type TaskPatch = Partial<{
@@ -340,6 +341,7 @@ export function applyOp(d: Draft, op: Op, env: OpEnv): OpResult {
       owner: op.task.owner,
       link: op.task.link,
       aiDraft: op.task.aiDraft,
+      launch: op.task.launch,
       checklist: op.task.checklist ?? [],
       createdAt: now,
       updatedAt: now,

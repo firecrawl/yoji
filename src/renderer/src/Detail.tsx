@@ -177,6 +177,7 @@ export function TaskBody({ t: task }: { t: Task }) {
               {t('tasks.detail.claude')}
             </div>
           ) : null}
+          {task.status === 'done' && task.autoClosed ? <div className="tp-ai">{t('tasks.detail.autoClosed')}</div> : null}
           {Notes ? <Notes key={task._id} id={task._id} notes={task.notes} editorRef={notes} /> : (
             <div className="docs-prose tp-notes" aria-label={t('tasks.detail.description')}>
               <p className="is-editor-empty" data-placeholder={t('tasks.detail.descriptionHint')} />

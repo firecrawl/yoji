@@ -585,6 +585,8 @@ export default {
   'agents.form.recommended': 'Recommandé',
   'agents.form.chose': 'Envoyé : {label}',
   'agents.run.label': { one: '{count} message d’agent · {names}', other: '{count} messages d’agents · {names}' },
+  'agents.quiet.none': 'Rien pour vous ici. Le Captain travaille avec son équipe.',
+  'agents.quiet.latest': 'Dernières nouvelles de {name}',
   'agents.decided.shipped': 'Fusionné',
   'agents.decided.closed': 'Fermé',
   'agents.decided.answered': 'Répondu',

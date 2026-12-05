@@ -122,6 +122,12 @@ export function shipDecision(text: string, a: Pick<ShipAsk, 'repo' | 'number'>):
   return m ? (m[1]!.toLowerCase() === 'no' ? 'denied' : 'approved') : shipsAll(text) ? 'approved' : null;
 }
 
+/**
+ * What you typed, as the card heuristics read it: without HTML comments (an app's hidden context marker, say) and
+ * trimmed, so a comment's words never count as yours. A message that is only a comment is empty.
+ */
+export const typedText = (text: string): string => text.replace(/<!--[\s\S]*?-->/g, '').trim();
+
 /** An approval typed in full words, once the pull requests it names are taken out: "ship it", "approve", "ok merge it", "lgtm, ship". */
 const APPROVAL = /^(?:(?:yes|yep|yeah|ok|okay|sure|great|perfect|nice|cool|lgtm|looks good)\s+)*(?:(?:go ahead and\s+)?(?:ship|merge)(?:\s+(?:it|this|that))?|approved?(?:\s+(?:it|this|that))?|lgtm)(?:\s+(?:please|thanks|thank you))?$/;
 
@@ -151,5 +157,6 @@ export function typedApproval(text: string): { refs: { repo?: string; number: nu
  * ship-them-all message, see shipDecision), whatever else you write meanwhile.
  */
 export function shipRows(text: string, yours: readonly string[]): ShipRow[] {
-  return shipAsks(text).map((a): ShipRow => ({ ...a, state: yours.map((t) => shipDecision(t, a)).find(Boolean) ?? 'open' }));
+  const typed = yours.map(typedText).filter(Boolean);
+  return shipAsks(text).map((a): ShipRow => ({ ...a, state: typed.map((t) => shipDecision(t, a)).find(Boolean) ?? 'open' }));
 }

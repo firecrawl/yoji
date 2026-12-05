@@ -191,7 +191,7 @@ export default {
   'settings.devices.phoneRemoved': '{name} ne reçoit plus de notifications',
   'settings.devices.thatPhone': 'Ce téléphone',
   'settings.devices.signedInList': 'Appareils connectés',
-  'settings.devices.codeHint': 'Un code d’association depuis Réglages → Appareils → Associer un appareil, sur un appareil connecté. Sur un nouveau serveur, ou si vous avez perdu tous vos appareils, le code de revendication affiché par le setup.',
+  'settings.devices.codeHint': 'Sur un ordinateur ou un téléphone déjà connecté à yoji, ouvrez Réglages → Appareils → Associer un appareil, puis saisissez le serveur et le code affichés. Serveur configuré depuis les sources ? Utilisez le code de revendication affiché par le setup.',
   'settings.devices.thisMac': 'Ce Mac',
   'settings.devices.thisPc': 'Ce PC',
   'settings.devices.thisComputer': 'Cet ordinateur',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askAnchor, askNow, captainLine, captainNeed, captainWord, crewHolds, relayedBy, waiting, answerPairs, answersInYoji, approvalOptions, capyDecision, capyForm, decisionShips, titlePull, FORM_COPY, formNote, goOrHold, captainsBadge, cleanCaptainText, liveForm, clearedBack, clipTitle, crewInFlight, crewWaitsOnYou, FACE_COLORS, faceColor, faceInitial, foldAgentRuns, needsYouLines, newerView, restingLine, restWords, runLabel, runSenders, senderFace, sortCaptains, type Captain, type CaptainMessage, type CrewThread } from './captains';
+import { askAnchor, askNow, captainLine, captainNeed, captainWord, crewHolds, relayedBy, waiting, answerPairs, answersInYoji, approvalOptions, capyDecision, capyForm, decisionShips, titlePull, FORM_COPY, formNote, goOrHold, captainsBadge, cleanCaptainText, liveForm, clearedBack, clipTitle, crewInFlight, crewWaitsOnYou, FACE_COLORS, faceColor, faceInitial, foldAgentRuns, quietChat, needsYouLines, newerView, restingLine, restWords, runLabel, runSenders, senderFace, sortCaptains, type Captain, type CaptainMessage, type CrewThread } from './captains';
 import { CANVAS_NAME } from './canvasAgent';
 
 const cap = (id: string, extra: Partial<Captain> = {}): Captain => ({ id, name: id, color: '#000', avatar: { emoji: '⭐' }, status: 'idle', needsYou: false, crewNeedsYou: 0, crewCount: 0, unread: false, lastActivityAt: 0, ...extra });
@@ -110,6 +110,25 @@ describe('agent messages in a Captain chat', () => {
   it('folds two or more agent messages in a row, and leaves a lone one as its row', () => {
     const items = foldAgentRuns([you('a'), agent('b'), cap('c'), agent('d'), agent('e', major), agent('f'), cap('g')], false);
     expect(items.map((x) => (x.kind === 'agents' ? `run:${x.key}:${x.notes.length}` : x.m.id))).toEqual(['a', 'b', 'c', 'run:d:3', 'g']);
+  });
+
+  it('in a chat with nothing for you, folds all but the newest three agent messages, which stay their own rows', () => {
+    const notes = Array.from({ length: 40 }, (_, i) => agent(`n${i}`, i % 2 ? major : bramble));
+    expect(quietChat(notes)).toBe(true);
+    for (const working of [false, true]) {
+      const items = foldAgentRuns(notes, working);
+      expect(items.map((x) => (x.kind === 'agents' ? `run:${x.key}:${x.notes.length}:${x.open}` : x.m.id))).toEqual(['run:n0:37:false', 'n37', 'n38', 'n39']);
+    }
+    expect(foldAgentRuns(notes.slice(0, 2), false).map((x) => x.kind)).toEqual(['message', 'message']);
+    expect(foldAgentRuns(notes.slice(0, 4), false).map((x) => (x.kind === 'message' ? x.m.id : x.kind))).toEqual(['n0', 'n1', 'n2', 'n3']);
+    expect(foldAgentRuns(notes, false, false).map((x) => x.kind)).toEqual(['agents']);
+  });
+
+  it('counts a chat with a message from you or the Captain as having something for you', () => {
+    expect(quietChat([agent('a'), you('b')])).toBe(false);
+    expect(quietChat([cap('a'), agent('b')])).toBe(false);
+    expect(quietChat([])).toBe(true);
+    expect(foldAgentRuns([cap('a'), ...Array.from({ length: 5 }, (_, i) => agent(`n${i}`))], false).map((x) => x.kind)).toEqual(['message', 'agents']);
   });
 
   it('keeps the newest run open only while the Captain works and nothing follows it', () => {

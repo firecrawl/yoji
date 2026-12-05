@@ -1,7 +1,9 @@
-// First run: five steps, each a full window page, from a fresh install to Tasks. Welcome, with the blossom; the server,
-// checked before going on; the account, created on a new server and signed in to on one that has an owner, or, when yoji
-// set the server up and signed in itself, a confirmation that it did; your name and email (AboutYou.tsx); then the tools of
-// your day, with launch at login, off until you turn it on. The last two are optional. A relaunch comes back to the server
+// First run: five steps, each a full window page, from a fresh install (or any computer that isn't signed in) to Tasks.
+// Welcome, with the blossom; sign in, with two ways in: Connect with Convex for someone new to yoji, which sets their own
+// server up or, when their Convex account already holds yoji, signs them in as its owner, and pairing with a code from a
+// device that's signed in, plus a folded way for a deployment you already have; the account, created on a new server and
+// signed in to on one that has an owner, or, when yoji set the server up or signed in itself, a confirmation that it did; your name and email (AboutYou.tsx); then the tools of
+// your day, with launch at login, off until you turn it on. The last two are optional. A relaunch comes back to the sign-in
 // step, or to About you once an account is signed in. Enter continues and Esc goes back. Capy isn't asked for here: only Captains need it, so the starter Captain in Agents explains and connects it the
 // first time you go to use one. setupGate's showsFirstRun decides when it shows, and finishing it turns on the
 // getting-started checklist on Tasks (GettingStarted, below).
@@ -9,7 +11,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactEleme
 import { createPortal } from 'react-dom';
 import type { ServerCheck } from '../../shared/bridge';
 import type { Provider } from '../../shared/integrations';
-import { deploymentName, deploymentUrl } from '../../shared/accounts';
+import { deploymentName, deploymentUrl, deploymentUrlProblem } from '../../shared/accounts';
+import { typedServer } from '../../shared/pairing';
 import { DASHBOARD_SETTINGS, readPastedServer } from '../../shared/deploySetup';
 import { showsChecklist } from '../../shared/setupGate';
 import { goPage, openQuick } from './actions';
@@ -38,7 +41,7 @@ import { rich } from '../../shared/i18n/rich';
  */
 const SET_UP = 'yoji.firstRun.setUp';
 
-const STEPS: Key[] = ['shell.fr.welcome', 'settings.server', 'settings.group.account', 'shell.fr.you', 'shell.fr.yourDay'];
+const STEPS: Key[] = ['shell.fr.welcome', 'shell.fr.signIn', 'settings.group.account', 'shell.fr.you', 'shell.fr.yourDay'];
 
 /** Where a step's Back (or Cancel) goes: the footer's left corner, outside the page that slides. */
 const BackSlot = createContext<HTMLElement | null>(null);
@@ -115,6 +118,7 @@ export function FirstRun(): ReactElement {
                   setSetUp(true);
                   go(2);
                 }}
+                onPaired={() => go(3)}
                 back={back}
               />
             ) : step === 2 && server?.ok ? (
@@ -186,27 +190,65 @@ export function Status({ kind, children }: { kind: 'busy' | 'ok' | 'bad'; childr
   );
 }
 
-function Server({ check, onCheck, onNext, onSignedIn, back }: { check: ServerCheck | null; onCheck: (c: ServerCheck | null) => void; onNext: () => void; onSignedIn: () => void; back?: () => void }): ReactElement {
+/** Where the sign-in step is: the two ways in, pairing with a device that's signed in, or a deployment you already have. */
+type Way = 'start' | 'pair' | 'own';
+
+const SPARK = (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8" />
+  </svg>
+);
+const DEVICES = (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="2.5" y="5" width="13" height="9.5" rx="1.5" />
+    <path d="M6 18h6" />
+    <rect x="16.5" y="8" width="5" height="11" rx="1.2" />
+  </svg>
+);
+
+function Server({ check, onCheck, onNext, onSignedIn, onPaired, back }: { check: ServerCheck | null; onCheck: (c: ServerCheck | null) => void; onNext: () => void; onSignedIn: () => void; onPaired: () => void; back?: () => void }): ReactElement {
   const cfg = useConfig();
-  const [url, setUrl] = useState(() => (check?.ok ? check.url : cfg?.convexUrl || (import.meta.env.DEV && (import.meta.env.VITE_CONVEX_URL as string | undefined)) || ''));
-  const [own, setOwn] = useState(() => !!url);
+  const dev = (import.meta.env.DEV && (import.meta.env.VITE_CONVEX_URL as string | undefined)) || '';
+  const [url, setUrl] = useState(() => (check?.ok ? check.url : cfg?.convexUrl || dev));
+  const [way, setWay] = useState<Way>(() => (check || dev ? 'own' : 'start'));
   const [failed, setFailed] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
+  const [owner, setOwner] = useState<string | null>(null);
   const [help, setHelp] = useState(() => !url);
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const t = useT();
+  const own = way === 'own';
+  const signedIn = async (at = url) => {
+    onCheck(await bridge.checkServer(at));
+    setConfig(await bridge.getConfig());
+    onSignedIn();
+  };
+  // A deploy key for a deployment yoji is already on, from Connect with Convex or pasted, signs this computer in as its
+  // owner: no pairing code from another device needed.
+  const signInAsOwner = async (at: string, found: string) => {
+    setOwner(deploymentName(at));
+    sessionStorage.setItem(SET_UP, '1');
+    const why = await bridge.signInAsOwner({ url: at, key: found });
+    setOwner(null);
+    if (why === null) return signedIn(at);
+    sessionStorage.removeItem(SET_UP);
+    setWay('own');
+    onCheck({ ok: false, error: why });
+  };
   const use = async (found: { url: string; key?: string }, guessed = false) => {
     setUrl(found.url);
     setKey(found.key ?? null);
     setBusy(true);
     const c = await bridge.checkServer(found.url);
     setBusy(false);
+    if (c.ok && found.key) return signInAsOwner(c.url, found.key);
+    if (!c.ok && !c.noYoji) setWay('own');
     onCheck(!c.ok && !c.noYoji && guessed ? { ...c, error: `${c.error} ${t('shell.fr.server.paste.guessed', { url: found.url })}` } : c);
   };
   const submit = async () => {
-    if (busy || !url.trim()) return;
+    if (busy || !own || !url.trim()) return;
     if (check?.ok) return onNext();
     const pasted = readPastedServer(url);
     if (pasted.kind === 'problem') return onCheck({ ok: false, error: t(`shell.fr.server.paste.${pasted.problem}`) });
@@ -217,13 +259,46 @@ function Server({ check, onCheck, onNext, onSignedIn, back }: { check: ServerChe
     if ('error' in found) return onCheck({ ok: false, error: found.error });
     await use({ url: found.url, key: pasted.key });
   };
+  if (way === 'pair') return <Pair onPaired={onPaired} onConnect={() => setWay('start')} back={() => setWay('start')} />;
   const setup = !busy && check && !check.ok && check.noYoji;
-  const signedIn = async () => {
-    onCheck(await bridge.checkServer(url));
-    setConfig(await bridge.getConfig());
-    onSignedIn();
-  };
   const away = connecting || settingUp;
+  const toStart = () => {
+    setWay('start');
+    setFailed(false);
+    setKey(null);
+    onCheck(null);
+  };
+  const ways = (start: () => void) => (
+    <>
+      <div className="fr-list fr-ways">
+        <div className="fr-ih">
+          <span className="fr-tile">{SPARK}</span>
+          <div className="st-rt">
+            <b>{t('shell.fr.start.new')}</b>
+            <span>{t('shell.fr.start.new.note')}</span>
+          </div>
+          <button type="button" className="btn pri" autoFocus onClick={start}>
+            {t('shell.connect.go')}
+          </button>
+        </div>
+        <div className="fr-ih">
+          <span className="fr-tile">{DEVICES}</span>
+          <div className="st-rt">
+            <b>{t('shell.fr.start.pair')}</b>
+            <span>{t('shell.fr.start.pair.note')}</span>
+          </div>
+          <button type="button" className="btn" onClick={() => setWay('pair')}>
+            {t('shell.fr.start.pairGo')}
+          </button>
+        </div>
+      </div>
+      <div className="fr-actions">
+        <button type="button" className="btn ghost" onClick={() => setWay('own')}>
+          {t('shell.connect.advanced')}
+        </button>
+      </div>
+    </>
+  );
   return (
     <form
       className="fr-form"
@@ -232,22 +307,17 @@ function Server({ check, onCheck, onNext, onSignedIn, back }: { check: ServerChe
         void submit();
       }}
     >
-      {away ? null : <Head eyebrow={t('shell.fr.yourServer')} title={t(own ? 'shell.fr.own.title' : 'shell.fr.server.title')} lead={t(own ? 'shell.fr.own.lead' : 'shell.fr.server.lead')} />}
-      {check || busy || (own && !failed) ? null : (
+      {away ? null : <Head eyebrow={t('shell.fr.signIn')} title={t(own ? 'shell.fr.own.title' : 'shell.fr.start.title')} lead={t(own ? 'shell.fr.own.lead' : 'shell.fr.start.lead')} />}
+      {check || busy || owner || (own && !failed) ? null : (
         <ConvexConnect
+          idle={own ? undefined : ways}
           onConnected={(found) => void use(found)}
           onBusy={setConnecting}
           onError={() => {
             setFailed(true);
-            setOwn(true);
+            setWay('own');
           }}
-        >
-          {own ? null : (
-            <button type="button" className="btn" onClick={() => setOwn(true)}>
-              {t('shell.connect.advanced')}
-            </button>
-          )}
-        </ConvexConnect>
+        />
       )}
       {own && !settingUp ? (
         <label className="fr-field">
@@ -290,7 +360,7 @@ function Server({ check, onCheck, onNext, onSignedIn, back }: { check: ServerChe
           <span>{t('shell.fr.server.selfHost')}</span>
         </div>
       ) : null}
-      {settingUp ? null : busy ? <Status kind="busy">{t('shell.fr.server.checking')}</Status> : check?.ok ? <Status kind="ok">{t(check.hasOwner ? 'shell.fr.server.connectedOwned' : 'shell.fr.server.connected', { host: new URL(check.url).host })}</Status> : setup && key ? null : check ? <Status kind="bad">{check.error}</Status> : null}
+      {settingUp ? null : owner ? <Status kind="busy">{t('shell.fr.owner.signingIn', { name: owner })}</Status> : busy ? <Status kind="busy">{t('shell.fr.server.checking')}</Status> : check?.ok ? <Status kind="ok">{t(check.hasOwner ? 'shell.fr.server.connectedOwned' : 'shell.fr.server.connected', { host: new URL(check.url).host })}</Status> : setup && key ? null : check ? <Status kind="bad">{check.error}</Status> : null}
       {setup ? (
         <DeploySetup
           url={deploymentUrl(url)}
@@ -304,26 +374,87 @@ function Server({ check, onCheck, onNext, onSignedIn, back }: { check: ServerChe
           }}
         />
       ) : null}
-      <Foot back={away ? undefined : back}>
-        {setup || (!own && !check?.ok) ? null : (
-          <>
-            <button className="btn pri" type="submit" disabled={busy || !url.trim()}>
-              {check?.ok ? t('shell.continue') : busy ? t('shell.checking') : t('shell.connect')}
-            </button>
-            {failed || check?.ok ? null : (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setOwn(false);
-                  onCheck(null);
-                }}
-              >
-                {t('shell.connect.instead')}
-              </button>
-            )}
-          </>
+      <Foot back={away || owner ? undefined : own ? toStart : back}>
+        {setup || !own ? null : (
+          <button className="btn pri" type="submit" disabled={busy || !url.trim()}>
+            {check?.ok ? t('shell.continue') : busy ? t('shell.checking') : t('shell.connect')}
+          </button>
         )}
+      </Foot>
+    </form>
+  );
+}
+
+/**
+ * Pairing this computer with a device that's already signed in: what to open there, then the server and one-time code it
+ * shows (Settings → Devices → Pair a device on a computer, the same on the phone). A claim code works here too, for
+ * someone who set a server up from source. Anyone with no other device goes back to Connect with Convex.
+ */
+function Pair({ onPaired, onConnect, back }: { onPaired: () => void; onConnect: () => void; back: () => void }): ReactElement {
+  const cfg = useConfig();
+  const [server, setServer] = useState(() => (cfg?.convexUrl ? deploymentName(cfg.convexUrl) : ''));
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { wait, run } = useSignIn();
+  const t = useT();
+  const ready = !!server.trim() && !!code.trim();
+  const submit = async () => {
+    if (!ready || busy) return;
+    const url = deploymentUrl(typedServer(server));
+    if (deploymentUrlProblem(url)) return setError(t('shell.fr.pair.badServer'));
+    setBusy(true);
+    setError(null);
+    const why = await run(() => bridge.signIn({ url, code }));
+    setBusy(false);
+    if (why !== null) return setError(why || null);
+    setConfig(await bridge.getConfig());
+    onPaired();
+  };
+  const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => {
+    set(e.target.value);
+    setError(null);
+  };
+  if (wait) {
+    return (
+      <div className="fr-form">
+        <ClaimWaiting wait={wait} />
+      </div>
+    );
+  }
+  return (
+    <form
+      className="fr-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <Head eyebrow={t('shell.fr.signIn')} title={t('shell.fr.pair.title')} lead={t('shell.fr.pair.lead')} />
+      <div className="fr-fields">
+        <label className="fr-field">
+          <span>{t('settings.pair.server')}</span>
+          <input className="set-in" autoFocus={!server} value={server} spellCheck={false} autoComplete="off" autoCapitalize="none" placeholder={t('shell.fr.pair.serverPlaceholder')} onChange={edit(setServer)} />
+        </label>
+        <label className="fr-field">
+          <span>
+            {t('settings.pair.code')}
+            <em>{t('pairing.phone.hint')}</em>
+          </span>
+          <input className={`set-in code ${error ? 'bad' : ''}`} autoFocus={!!server} value={code} spellCheck={false} autoCapitalize="characters" autoComplete="one-time-code" placeholder="XXXX-XXXX" onChange={edit(setCode)} />
+        </label>
+        {error ? <Status kind="bad">{error}</Status> : null}
+      </div>
+      <p className="fr-note">
+        {t('shell.fr.pair.none')}{' '}
+        <button type="button" className="fr-inline" onClick={onConnect}>
+          {t('shell.connect.instead')}
+        </button>
+      </p>
+      <Foot back={back}>
+        <button className="btn pri" type="submit" disabled={!ready || busy}>
+          {busy ? t('settings.devices.signingIn') : t('pairing.phone.pair')}
+        </button>
       </Foot>
     </form>
   );

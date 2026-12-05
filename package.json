@@ -1,7 +1,7 @@
 {
   "name": "yoji",
   "productName": "yoji",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "description": "A desktop app for your tasks, calendar, inbox and AI agents, on a Convex backend you own.",
   "license": "Apache-2.0",

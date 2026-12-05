@@ -42,5 +42,5 @@ export default {
   'pairing.settings.noOthers': 'No other devices yet.',
   'pairing.settings.again': 'Pair again',
   'pairing.settings.unpairGo': 'Unpair',
-  'pairing.settings.another': 'Pair another device',
+  'pairing.settings.another': 'Pair a device',
 };

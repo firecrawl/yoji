@@ -48,6 +48,7 @@ const bridge: YojiBridge = {
   checkServer: (url) => ipcRenderer.invoke('auth:checkServer', url) as ReturnType<YojiBridge['checkServer']>,
   setUpDeployment: (input) => ipcRenderer.invoke('setup:deploy', input) as Promise<string | null>,
   deploymentForKey: (key) => ipcRenderer.invoke('setup:keyDeployment', key) as ReturnType<YojiBridge['deploymentForKey']>,
+  signInAsOwner: (input) => ipcRenderer.invoke('setup:owner', input) as Promise<string | null>,
   onSetupStep: (cb) => listen<SetupStep>('setup:step', cb),
   connectConvex: () => ipcRenderer.invoke('connect:start') as ReturnType<YojiBridge['connectConvex']>,
   onConnectStep: (cb) => listen<ConnectStep>('connect:step', cb),

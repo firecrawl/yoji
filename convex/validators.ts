@@ -37,6 +37,10 @@ export const taskFields = {
   aiDraft: v.optional(v.literal('claude')),
   /** Who owns it: a Slack person, shown by their avatar and never notified. */
   owner: v.optional(taskOwner),
+  /** The task for a launch itself, closed the day after its date (launchClose.ts). */
+  launch: v.optional(v.boolean()),
+  /** Set when yoji closed it the day after its launch: when, and the launch day it closed for. */
+  autoClosed: v.optional(v.object({ at: v.number(), day: v.string() })),
 };
 
 /** The Google event showing a session on the task-sessions calendar, and the name and times it was last sent. */

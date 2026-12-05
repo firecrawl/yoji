@@ -426,24 +426,25 @@ describe('In flight crew issues, only while active', () => {
     const stored = async () => (await t.query(api.capy.crewIssues, {})).map((r) => [r.code, r.prOpen ?? null]).sort();
 
     await refresh();
-    expect(detail).toEqual(['IS1']);
-    expect(await stored()).toEqual([['IS1', true], ['IS2', null], ['IS3', null]]);
+    expect(detail).toEqual(['IS1', 'IS2']);
+    expect(await stored()).toEqual([['IS1', true], ['IS2', true], ['IS3', null]]);
     expect((await t.query(api.capy.flight, {})).map((r) => r.id)).toEqual(['th_w']);
+    const prReads = () => detail.filter((c) => c !== 'IS2');
 
     await refresh();
-    expect(detail).toEqual(['IS1']);
+    expect(prReads()).toEqual(['IS1']);
 
     issues = issues.map((i) => (i.id === 'is1' ? issue('is1', '2026-11-16T18:30:00Z', 'th_a') : i));
     prs = [{ state: 'merged' }];
     await refresh();
-    expect(detail).toEqual(['IS1', 'IS1']);
-    expect(await stored()).toEqual([['IS1', false], ['IS2', null], ['IS3', null]]);
+    expect(prReads()).toEqual(['IS1', 'IS1']);
+    expect(await stored()).toEqual([['IS1', false], ['IS2', false], ['IS3', null]]);
 
     issues = issues.map((i) => (i.id === 'is1' ? issue('is1', '2026-11-16T18:45:00Z', 'th_a') : i));
     prs = null;
     await refresh();
-    expect(detail).toEqual(['IS1', 'IS1', 'IS1']);
-    expect(await stored()).toEqual([['IS1', false], ['IS2', null], ['IS3', null]]);
+    expect(prReads()).toEqual(['IS1', 'IS1', 'IS1']);
+    expect(await stored()).toEqual([['IS1', false], ['IS2', false], ['IS3', null]]);
   });
 });
 
@@ -489,7 +490,7 @@ describe('In flight recreation threads outside every crew', () => {
     const shown = async () => flightGroups(await t.query(api.capy.captains, {}), await t.query(api.capy.flight, {}), [], Date.now(), [], null, await t.query(api.capy.crewIssues, {})).map((g) => [g.name, g.rows.map((r) => [r.issue?.code ?? r.key, r.status])]);
 
     await refresh();
-    expect(calls.filter((c) => c.startsWith('/issues/')).sort()).toEqual(['/issues/ORB-700', '/issues/ORB-720']);
+    expect(calls.filter((c) => c.startsWith('/issues/')).sort()).toEqual(['/issues/ORB-700', '/issues/ORB-703', '/issues/ORB-720', '/issues/ORB-725']);
     expect(calls.filter((c) => /^\/threads\/\w+$/.test(c)).sort()).toEqual(['/threads/th_r01', '/threads/th_r03', '/threads/th_r15', '/threads/th_r16', '/threads/th_r19']);
     expect((await t.query(api.capy.crewIssues, {})).map((r) => [r.code, r.captainId, r.threads.join(), r.parent ?? null]).sort()).toEqual([
       ['ORB-700', 'cap_rec', '', null], ['ORB-701', 'cap_rec', 'th_r01', 'orb700'], ['ORB-703', 'cap_rec', 'th_r03', 'orb700'],

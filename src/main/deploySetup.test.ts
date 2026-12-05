@@ -27,7 +27,7 @@ const signIn = vi.fn(async (_: { url: string; code: string }) => null as string 
 vi.mock('./session', () => ({ signIn: (input: { url: string; code: string }) => signIn(input) }));
 vi.mock('node:fs', async (real) => ({ ...(await real<typeof import('node:fs')>()), existsSync: () => true }));
 
-const { authKeys, cliEnv, deploymentForKey, failure, SECRETS, setUpDeployment } = await import('./deploySetup');
+const { authKeys, cliEnv, deploymentForKey, failure, SECRETS, setUpDeployment, signInAsOwner } = await import('./deploySetup');
 
 type Call = { url: string; auth: string; body: { path?: string; args?: unknown[]; changes?: { name: string; value: string | null }[] } };
 let calls: Call[] = [];
@@ -91,6 +91,31 @@ describe('setting a deployment up from a deploy key', () => {
     expect(failure('TypeError: fetch failed (ENOTFOUND api.convex.dev)')).toMatch(/Couldn’t reach Convex/);
     expect(failure('403 Forbidden: this key does not have permission to set environment variables')).toMatch(/isn’t allowed/);
     expect(failure('✖ Schema validation failed\n  Document in table tasks')).toBe('Setup stopped: Document in table tasks');
+  });
+});
+
+describe('signing in as the owner of a deployment yoji is already on', () => {
+  it('mints a claim with the key and spends it at once, pushing and setting nothing', async () => {
+    const steps: string[] = [];
+    expect(await signInAsOwner({ url: `${URL_}/`, key: ` ${KEY} ` }, (s) => steps.push(s))).toBeNull();
+    expect(steps).toEqual(['claim', 'signIn']);
+    expect(forks).toHaveLength(0);
+    expect(calls.map((c) => c.body.path)).toEqual(['claim:mint']);
+    expect(calls[0].auth).toBe(`Convex ${KEY}`);
+    const { url, code } = signIn.mock.calls[0][0];
+    expect(url).toBe(URL_);
+    expect(calls[0].body.args![0]).toEqual({ hash: createHash('sha256').update(code.trim().toLowerCase()).digest('hex'), confirm: false });
+    expect(JSON.stringify(calls)).not.toContain(code);
+  });
+
+  it('checks the key against the URL first, and says why the deployment refused it without quoting the key', async () => {
+    expect(await signInAsOwner({ url: URL_, key: 'dev:quiet-fox-9|abc' }, () => undefined)).toMatch(/quiet-fox-9/);
+    expect(calls).toHaveLength(0);
+    vi.stubGlobal('fetch', async () => new Response(`401 BadDeployKey ${KEY}`, { status: 401 }));
+    const why = await signInAsOwner({ url: URL_, key: KEY }, () => undefined);
+    expect(why).toMatch(/didn’t accept that key/);
+    expect(why).not.toContain('eyJ2');
+    expect(signIn).not.toHaveBeenCalled();
   });
 });
 

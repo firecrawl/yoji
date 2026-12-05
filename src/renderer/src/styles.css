@@ -660,6 +660,10 @@ svg{display:block;flex:none}
 .fr-ok .fr-spin{margin-top:0}
 .fr-ib{padding:0 16px 16px 70px;font-size:13px;line-height:1.45}
 .fr-ib.err{color:var(--orange)}
+.fr-ways .st-rt span{white-space:normal}
+.fr-note{font-size:14px;line-height:21px;color:var(--text-2);text-wrap:pretty}
+.fr-inline{padding:0;font:inherit;color:var(--text);text-decoration:underline;text-underline-offset:3px}
+.fr-inline:hover{color:var(--text-2)}
 .fr-ib.note{color:var(--text-3)}
 .fr-code{display:flex;align-items:center;gap:18px;padding:22px;border:1px solid var(--b1);border-radius:12px;background:var(--section)}
 .fr-code>div{flex:1;display:flex;flex-direction:column;gap:6px}

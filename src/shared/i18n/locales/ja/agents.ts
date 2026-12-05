@@ -585,6 +585,8 @@ export default {
   'agents.form.recommended': 'おすすめ',
   'agents.form.chose': '送信済み：{label}',
   'agents.run.label': { other: 'エージェントのメッセージ{count}件 · {names}' },
+  'agents.quiet.none': 'ここにあなた宛てのものはありません。Captainはクルーと作業中です。',
+  'agents.quiet.latest': '{name}の最新の報告',
   'agents.decided.shipped': 'マージ済み',
   'agents.decided.closed': 'クローズ済み',
   'agents.decided.answered': '回答済み',

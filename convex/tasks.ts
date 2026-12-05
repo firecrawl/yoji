@@ -15,6 +15,7 @@ const newTask = v.object({
   owner: v.optional(taskOwner),
   aiDraft: v.optional(v.literal('claude')),
   checklist: v.optional(v.array(checklistItem)),
+  launch: v.optional(v.boolean()),
 });
 
 /** Create a task, optionally tagged into a session, given its own block (day + time) or a day. */

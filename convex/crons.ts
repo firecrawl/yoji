@@ -11,4 +11,8 @@ crons.interval('keep syncs and Captain polls going', { minutes: 10 }, internal.i
 // dry unless YOJI_RECONCILE is on: 144 runs a day whether or not an app is open.
 crons.interval('check In flight issues against Capy', { minutes: 10 }, internal.reconcile.check, {});
 
+// Closes launch tasks the day after their launch (launchClose.ts). Hourly, so it follows your zone and daylight saving:
+// 24 runs a day, each reading only open tasks.
+crons.hourly('close launch tasks the day after launch', { minuteUTC: 0 }, internal.launchClose.run, {});
+
 export default crons;

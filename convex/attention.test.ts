@@ -56,7 +56,7 @@ function capy(list: () => Record<string, unknown>[]) {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     calls.push(`${init?.method ?? 'GET'} ${url.pathname}${init?.body ? ` ${String(init.body)}` : ''}`);
     const crew = (id: string) => Array.from({ length: Number(list().find((c) => c.id === id)?.crewNeedsYou ?? 0) }, (_, n) => ({ id: `${id}-t${n}`, status: 'waiting', archived: false, needsYou: true, mentionCount: 1 }));
-    const messages = { items: [{ id: '01M5FPAAAAAAAAAAAAAAAAAAA2' }, { id: '01M5FPAAAAAAAAAAAAAAAAAAA9' }, { id: 'toolu_01AbC' }, { id: '01M5FPAAAAAAAAAAAAAAAAAAA5' }] };
+    const messages = { items: [{ id: '01M5FPAAAAAAAAAAAAAAAAAAA2' }, { id: '01M5FPAAAAAAAAAAAAAAAAAAA9', source: 'assistant', text: 'Done: the reply is ready.', createdAt: '2026-10-21T17:00:00Z' }, { id: 'toolu_01AbC' }, { id: '01M5FPAAAAAAAAAAAAAAAAAAA5' }] };
     const body = url.pathname.endsWith('/captains') ? { items: list() } : url.pathname.endsWith('/crew') ? { items: crew(url.pathname.split('/')[4]!) } : url.pathname.endsWith('/messages') ? messages : null;
     return new Response(body ? JSON.stringify(body) : '', { status: 200 });
   }));

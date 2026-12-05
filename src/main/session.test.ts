@@ -156,13 +156,13 @@ describe('upgrading a Mac that kept the shared access key', () => {
     writeFileSync(keyFile(), 'k-123', { mode: 0o600 });
   });
 
-  it('deletes the key on its first launch and opens on the sign-in screen when it never signed in, sending nothing', async () => {
+  it('deletes the key on its first launch and opens on first run when it never signed in, sending nothing', async () => {
     const app = await relaunch();
     expect(existsSync(keyFile())).toBe(false);
     expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))).not.toHaveProperty('accessKeyEnc');
     expect(JSON.stringify(app.state())).not.toContain('k-123');
     expect(app.state()).toMatchObject({ convexUrl: URL_, theme: 'dark', account: null, sessionUnreadable: false });
-    expect(app.firstRun()).toBe(false);
+    expect(app.firstRun()).toBe(true);
     expect(app.onSetup(SIGN_IN)).toBe(true);
     expect(await app.session.authToken()).toBeNull();
     expect(server.calls).toEqual([]);
@@ -218,6 +218,7 @@ describe('relaunching a signed-in Mac', () => {
     let app = await relaunch();
     expect(app.state()).toMatchObject({ account: null, sessionUnreadable: true });
     expect(app.onSetup()).toBe(true);
+    expect(app.firstRun()).toBe(false);
     expect(readFileSync(sessionFile(), 'utf8')).toBe(sealed);
 
     encryption.available = true;
@@ -428,12 +429,12 @@ describe('first run and the getting-started checklist', () => {
     bounds: { x: 120, y: 80, width: 1440, height: 900 },
   };
 
-  it('never shows first run or the checklist on an existing install, on any launch or after any change', async () => {
+  it('signs an existing install in through first run, then never shows first run or the checklist, on any launch or after any change', async () => {
     writeFileSync(join(userData, 'settings.json'), JSON.stringify(existing));
     let app = await relaunch();
     expect(app.state()).toMatchObject({ convexUrl: URL_, theme: 'dark', account: null });
     expect(app.state().welcome).toBeUndefined();
-    expect([app.firstRun(), app.checklist(), app.onSetup(SIGN_IN)]).toEqual([false, false, true]);
+    expect([app.firstRun(), app.checklist(), app.onSetup(SIGN_IN)]).toEqual([true, false, true]);
 
     app.config.saveSettings({ theme: 'light', notifications: false });
     expect(await app.session.signIn({ code: CODE })).toBeNull();
@@ -447,15 +448,28 @@ describe('first run and the getting-started checklist', () => {
     rmSync(sessionFile());
     app = await relaunch(false);
     expect(existsSync(keyFile())).toBe(false);
-    expect([app.firstRun(), app.checklist(), app.onSetup(SIGN_IN)]).toEqual([false, false, true]);
+    expect([app.firstRun(), app.checklist(), app.onSetup(SIGN_IN)]).toEqual([true, false, true]);
   });
 
-  it('shows a Mac whose Keychain refused its old key the sign-in screen, never first run', async () => {
+  it('takes a Mac whose Keychain refused its old key through first run to sign in, not the bare sign-in screen', async () => {
     writeFileSync(join(userData, 'settings.json'), JSON.stringify(existing));
     encryption.fails = true;
     const app = await relaunch();
     expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))).not.toHaveProperty('accessKeyEnc');
-    expect([app.firstRun(), app.checklist(), app.onSetup(SIGN_IN)]).toEqual([false, false, true]);
+    expect([app.firstRun(), app.checklist(), app.onSetup(SIGN_IN)]).toEqual([true, false, true]);
+  });
+
+  it('takes a computer whose sign-in the server ended, and a reinstall that kept its server, back through first run', async () => {
+    writeFileSync(join(userData, 'settings.json'), JSON.stringify({ convexUrl: URL_, welcome: 'done' }));
+    let app = await relaunch(false);
+    expect([app.firstRun(), app.checklist()]).toEqual([true, false]);
+    signedInBefore();
+    app = await relaunch();
+    expect([app.firstRun(), app.onSetup()]).toEqual([false, false]);
+    server.refresh = 'ended';
+    expect(await app.session.authToken()).toBeNull();
+    expect(app.state().account).toBeNull();
+    expect(app.firstRun()).toBe(true);
   });
 
   it('takes a fresh Mac through first run, keeps it there once signed in, then shows the checklist until it is done', async () => {

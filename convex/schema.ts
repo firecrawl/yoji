@@ -54,7 +54,7 @@ export default defineSchema({
   /** What documents:list shows of each document, kept in step at every write (documents.ts summarize). */
   documentSummaries: defineTable(documentSummaryFields).index('by_document', ['document']).index('by_updated', ['updatedAt']),
   folders: defineTable(folderFields).index('by_parent', ['parentId']),
-  tasks: defineTable(taskFields).index('by_num', ['num']).index('by_session', ['sessionId']),
+  tasks: defineTable(taskFields).index('by_num', ['num']).index('by_session', ['sessionId']).index('by_status', ['status']),
   sessions: defineTable(sessionFields).index('by_day', ['day']),
   projects: defineTable(projectFields),
   tags: defineTable(tagFields).index('by_name', ['name']),

@@ -4,13 +4,15 @@
 import type { ConfigState } from './bridge';
 
 /**
- * Whether a window shows the first-run flow: on a Mac that has never had a deployment, and until the flow is finished,
- * even after it saved the URL and signed in partway through. A Mac set up before the flow existed has a URL and no
- * `welcome`, so it never sees it.
+ * Whether a window shows the first-run flow: on any computer that isn't signed in, and until the flow is finished, even
+ * after it saved the URL and signed in partway through. A server kept from an earlier install (Windows and Linux keep
+ * userData when yoji is uninstalled) or a sign-in the server ended doesn't skip it: Setup's bare server and code form
+ * dead-ended people who had no other device to get a code from. A computer signed in before the flow existed has no
+ * `welcome` and never sees it, and one whose Keychain wouldn't give its sign-in back gets Setup's sign-in-again screen.
  */
 export function showsFirstRun(cfg: ConfigState | null): boolean {
   if (!cfg) return false;
-  return cfg.welcome === 'flow' || (!cfg.convexUrl && !cfg.welcome);
+  return cfg.welcome === 'flow' || (!cfg.account && !cfg.sessionUnreadable);
 }
 
 /** Whether Tasks shows the getting-started checklist: only on a Mac that went through the flow, until it's done or dismissed. */

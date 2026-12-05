@@ -173,17 +173,42 @@ export async function setUpDeployment(input: { url: string; key: string }, step:
     step('keys');
     if (!names.has('JWT_PRIVATE_KEY')) await setEnv(target, Object.entries(authKeys()).map(([name, value]) => ({ name, value })));
 
-    step('claim');
-    const code = randomBytes(32).toString('hex');
-    await run(target, 'mutation', 'claim:mint', { hash: createHash('sha256').update(code).digest('hex'), confirm: false });
-
-    step('signIn');
-    const r = await signIn({ url: target.url, code });
-    if (r === null) return null;
-    return typeof r === 'string' ? r : t('shell.signIn.unfinished');
+    return await claimAndSignIn(target, step);
   } catch (e) {
     return clean(e);
   } finally {
     running = false;
   }
+}
+
+/**
+ * Signs this device in as the owner of a deployment yoji is already on, with a deploy key for it: step 4 of setup alone,
+ * with nothing pushed. Connect with Convex finds an earlier yoji project this way, so a person whose other devices are
+ * gone, or who never had another, gets in with their Convex sign-in instead of a pairing code they can't get. The key
+ * proves the same admin access a claim code does (see the top of this file). Answers null once signed in, or why not.
+ */
+export async function signInAsOwner(input: { url: string; key: string }, step: (s: SetupStep) => void): Promise<string | null> {
+  const target = setupTarget(deploymentUrl(input.url), input.key);
+  if ('problem' in target) return t(`shell.setup.key.${target.problem}`, { name: target.keyFor ?? '' });
+  if (running) return t('shell.setup.err.busy');
+  running = true;
+  try {
+    return await claimAndSignIn(target, step);
+  } catch (e) {
+    return failure(redact(e instanceof Error ? e.message : String(e), target.key));
+  } finally {
+    running = false;
+  }
+}
+
+/** Mints a claim code with the deploy key and spends it on this device's sign-in at once. Throws what the deployment said. */
+async function claimAndSignIn(target: SetupTarget, step: (s: SetupStep) => void): Promise<string | null> {
+  step('claim');
+  const code = randomBytes(32).toString('hex');
+  await run(target, 'mutation', 'claim:mint', { hash: createHash('sha256').update(code).digest('hex'), confirm: false });
+
+  step('signIn');
+  const r = await signIn({ url: target.url, code });
+  if (r === null) return null;
+  return typeof r === 'string' ? r : t('shell.signIn.unfinished');
 }

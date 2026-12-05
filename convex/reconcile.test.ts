@@ -151,7 +151,7 @@ describe('the In flight check', () => {
     expect(mine.map((i) => [i.code, i.pr])).toEqual([['LUM-1', 'merged']]);
     expect(await t.query(api.agents.workItems, {})).toEqual(mine);
     const rows = flightGroups(await t.query(api.capy.captains, {}), await t.query(api.capy.flight, {}), [], NOW, mine, 'Mara', crew).map((g) => [g.name, g.rows.map((r) => r.issue?.code ?? r.key).sort()]);
-    expect(rows).toEqual([['Halcyon', ['ORB-5', 'ORB-6']]]);
+    expect(rows).toEqual([['Halcyon', ['ORB-5', 'th_work']]]);
   });
 
   it('when on, closes PER_RUN finished issues a run with a comment saying why, never the guarded ones, and leaves one people reopened, while one past its grace period closes', async () => {

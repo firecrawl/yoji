@@ -2,12 +2,12 @@
 // push, so yoji keeps the latest list in the captains table: each app's refresh, a cron, and your reads write it, and
 // both apps read it through a live query, so a Captain you clear or read on one device clears on the other at once.
 import { ConvexError, v, type ObjectType, type PropertyValidators } from 'convex/values';
-import { answerPairs, askAnswered, askNow, askOff, capyForm, cleanCaptainText, decisionShips, FORM_TOOLS, liveForm, type CapyAsk, clearedBack, faceColor, type AgentFace, crewAsking, crewHolds, crewInFlight, crewWaitsOnYou, needsYouLines, sortCaptains, type Captain, type CaptainMessage, type CaptainEarlier, type CaptainView, type CaptainUploadTarget, type CrewThread, type PendingCaptainSend } from '../src/shared/captains';
+import { answerPairs, quietChat, askAnswered, askNow, askOff, capyForm, cleanCaptainText, decisionShips, FORM_TOOLS, liveForm, type CapyAsk, clearedBack, faceColor, type AgentFace, crewAsking, crewHolds, crewInFlight, crewWaitsOnYou, needsYouLines, sortCaptains, type Captain, type CaptainMessage, type CaptainEarlier, type CaptainView, type CaptainUploadTarget, type CrewThread, type PendingCaptainSend } from '../src/shared/captains';
 import { shipAsks } from '../src/shared/ship';
 import { askMarkers, askPictures, brokenMarkers, closeMarkers, decisionCards, driveRef, linkAskImages, type MessageFile } from '../src/shared/ask';
 import { internal } from './_generated/api';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from './_generated/server';
-import { askStateFields, captainFields, modelChoice } from './integrationsSchema';
+import { askStateFields, captainFields, captainReadFields, modelChoice } from './integrationsSchema';
 import type { Infer } from 'convex/values';
 import type { FunctionReference } from 'convex/server';
 import { userAction, userMutation, userQuery, type Loaded } from './lib';
@@ -18,7 +18,9 @@ import { generate } from './ai';
 import { LANGUAGE_ENGLISH } from '../src/shared/i18n';
 import { capyAdapter, capyConn, capyConnOf, capyConnected, capyWebOf, type CapyRow, capyRequest, type CapyConn, captainAvatar, captainName, captainStatus, transcript as readTranscript, type RawCaptain as Raw, type TranscriptItem as Item, type TranscriptPage as Page } from './adapters/capy';
 import { CAPY_CONNECTION, captainThread, crewThread, issueItem, issueTruths, syncCapyThreads, syncCapyWorkItems } from './agentTables';
-import { briefLine, CREW_IDLE, crewListed, listedState, subtasksDue, subtasksOf, TASKS_UNREAD, threadShown, waitCall, waitReason, type CrewIssue, type FlightHide, type FlightIssue, type FlightSubtask, type FlightThread, type IssueMeta, type IssueState, type RawSubagent } from '../src/shared/inFlight';
+import { readTruth } from './reconcile';
+import type { Doc } from './_generated/dataModel';
+import { briefLine, CREW_IDLE, crewListed, landed as workLanded, listedState, subtasksDue, subtasksOf, TASKS_UNREAD, threadShown, waitCall, waitReason, type CrewIssue, type FlightHide, type FlightIssue, type FlightSubtask, type FlightThread, type IssueMeta, type IssueState, type RawSubagent } from '../src/shared/inFlight';
 
 /** One Capy call on the Capy connection (adapters/capy.ts). */
 const capy = <T>(conn: CapyConn, path: string, init: RequestInit = {}): Promise<T> => capyRequest<T>(conn, path, init);
@@ -86,8 +88,55 @@ async function checkAsks(conn: CapyConn, threads: Asking[], rows: Map<string, As
   return out;
 }
 
-/** Your Captains as listed, with what to store about their asks; `crews` are the crews read, as the ids still waiting on you. */
-type Listed = { list: Captain[]; asks: AskState[]; crews: { captainId: string; ids: string[] }[] };
+/** Your Captains as listed, with what to store about their asks and reads; `crews` are the crews read, as the ids still waiting on you. */
+type Listed = { list: Captain[]; asks: AskState[]; crews: { captainId: string; ids: string[] }[]; reads: CaptainRead[] };
+
+type CaptainRead = Infer<typeof captainReadFields>;
+
+/**
+ * Whether a Captain has said anything to you since you last read it in yoji. Capy keeps a Captain unread through its
+ * agent messages and tool rows too: a busy Captain trades notes with its crew every few minutes, and the read marker
+ * can't move past its tool rows (they carry no event id), so its dot would never clear. Agent traffic isn't for you,
+ * as crew threads never show unread here, so only the Captain's own messages and forms count. Unchecked, Capy's word stands.
+ */
+const unreadFor = (c: Pick<Raw, 'hasUnreads'>, r: CaptainRead | undefined): boolean => c.hasUnreads && (!r || r.saidAt > r.readAt);
+
+/**
+ * Brings each unread Captain's read row up to date: a Captain Capy lists unread that has moved since it was last
+ * checked gets its newest transcript page read (one Capy call) for the newest thing it said to you. `opened` is the
+ * row a read just wrote. Answers every row, and the ones to store.
+ */
+async function checkReads(ctx: ActionCtx, conn: CapyConn, items: Raw[], opened?: CaptainRead): Promise<{ rows: Map<string, CaptainRead>; changed: CaptainRead[] }> {
+  const rows = new Map((await ctx.runQuery(internal.capy.readRows, {})).map(({ _id, _creationTime, ...r }) => [r.captainId, r]));
+  const changed: CaptainRead[] = opened ? [opened] : [];
+  if (opened) rows.set(opened.captainId, opened);
+  await Promise.all(items.map(async (c) => {
+    const row = rows.get(c.id), at = Date.parse(c.lastActivityAt) || 0;
+    if (!c.hasUnreads || c.id === opened?.captainId || row?.checkedAt === at) return;
+    const page = await transcript(conn, c.id).catch(() => null);
+    if (!page) return;
+    const next = { captainId: c.id, readAt: row?.readAt ?? 0, saidAt: Math.max(row?.saidAt ?? 0, saidAt(page.items)), checkedAt: at };
+    rows.set(c.id, next);
+    changed.push(next);
+  }));
+  return { rows, changed };
+}
+
+/** Every Captain's read row; one per Captain. */
+export const readRows = internalQuery({ args: {}, handler: async (ctx) => ctx.db.query('captainReads').collect() });
+
+/** Stores read rows that changed. */
+async function saveReads(ctx: MutationCtx, reads: CaptainRead[]): Promise<boolean> {
+  let changed = false;
+  for (const r of reads) {
+    const old = await ctx.db.query('captainReads').withIndex('by_captain', (q) => q.eq('captainId', r.captainId)).unique();
+    if (!old) await ctx.db.insert('captainReads', r);
+    else if (!same((({ _id, _creationTime, ...rest }) => rest)(old), r)) await ctx.db.replace(old._id, r);
+    else continue;
+    changed = true;
+  }
+  return changed;
+}
 
 /**
  * Applies yoji's word on asks to Capy's list: checks each waiting thread's ask (checkAsks), and counts a crew only by
@@ -95,9 +144,9 @@ type Listed = { list: Captain[]; asks: AskState[]; crews: { captainId: string; i
  * its own raised it, and a crew thread held an ask while it was open) closes once no crew thread holds one any more
  * (crewHolds): archived, moved on, relayed or answered.
  * `opened` is a Captain whose chat you just opened: its own ask and its crew's open asks are marked seen, so they leave the
- * counters. A Captain whose crew wasn't read keeps Capy's count.
+ * counters. A Captain whose crew wasn't read keeps Capy's count. `read` is what opening it just read (capy:read).
  */
-async function withAsks(ctx: ActionCtx, conn: CapyConn, items: Raw[], crews: Map<string, CrewThread[]>, opened?: string): Promise<Listed> {
+async function withAsks(ctx: ActionCtx, conn: CapyConn, items: Raw[], crews: Map<string, CrewThread[]>, opened?: string, read?: CaptainRead): Promise<Listed> {
   const rows = new Map((await ctx.runQuery(internal.capy.askRows, {})).map((r) => [r.threadId, r]));
   const names = new Map(items.map((c) => [c.id, c.name || c.title || 'Captain']));
   const asking = [...crews].map(([captainId, crew]) => ({ captainId, crew: crew.filter(crewAsking) }));
@@ -114,11 +163,12 @@ async function withAsks(ctx: ActionCtx, conn: CapyConn, items: Raw[], crews: Map
     const r = word(id);
     if (r && !askAnswered(r) && !r.acked) asks.set(id, { ...r, acked: true });
   }
-  const list = items.map((c) => captain(c, capyWebOf(conn))).map((c) => {
-    const crew = crews.get(c.id);
+  const reads = await checkReads(ctx, conn, items, read);
+  const list = items.map((raw) => {
+    const c = { ...captain(raw, capyWebOf(conn)), unread: unreadFor(raw, reads.rows.get(raw.id)) }, crew = crews.get(c.id);
     return crew ? { ...c, crewNeedsYou: crew.filter((t) => crewWaitsOnYou(t) && !askOff(word(t.id))).length } : c;
   });
-  return { list, asks: [...asks.values()], crews: asking.map(({ captainId, crew }) => ({ captainId, ids: crew.map((t) => t.id) })) };
+  return { list, asks: [...asks.values()], crews: asking.map(({ captainId, crew }) => ({ captainId, ids: crew.map((t) => t.id) })), reads: reads.changed };
 }
 
 /** Captains you're a member of (yours, or ones shared with you), not every Captain in the organization. */
@@ -169,8 +219,14 @@ export async function captainRows(ctx: QueryCtx): Promise<Captain[]> {
 /** Mirrors your Captains and their crews in flight into agentThreads (agentTables.ts); answers how many rows it wrote. */
 async function mirrorThreads(ctx: MutationCtx): Promise<number> {
   const [caps, flight] = await Promise.all([captainRows(ctx), ctx.db.query('crewFlight').collect()]);
-  return syncCapyThreads(ctx, [...caps.map(captainThread), ...flight.map(({ _id, _creationTime, briefAt, reasonAt, ...t }) => crewThread(t))]);
+  return syncCapyThreads(ctx, [...caps.map(captainThread), ...flight.filter(unsettled).map(({ _id, _creationTime, briefAt, reasonAt, landedAt, ...t }) => crewThread(t))]);
 }
+
+/**
+ * Whether a stored crew thread still counts as in flight: not one resting on its wake since its issue's work landed
+ * (`landedAt`, its last activity when storeFlight saw that), which stays out after the issue closes, until it acts again.
+ */
+const unsettled = (r: Pick<Doc<'crewFlight'>, 'landedAt'>): boolean => r.landedAt === undefined;
 
 /** Mirrors your Capy issues in flight into agentWorkItems. */
 async function mirrorIssues(ctx: MutationCtx): Promise<number> {
@@ -208,7 +264,7 @@ export const flight = userQuery({
   args: {},
   handler: async (ctx): Promise<FlightThread[]> => {
     const subtasks = await flightSubtasks(ctx);
-    return (await ctx.db.query('crewFlight').collect()).map(({ _id, _creationTime, briefAt, reasonAt, ...t }) => (subtasks.has(t.id) ? { ...t, subtasks: subtasks.get(t.id)! } : t));
+    return (await ctx.db.query('crewFlight').collect()).filter(unsettled).map(({ _id, _creationTime, briefAt, reasonAt, landedAt, ...t }) => (subtasks.has(t.id) ? { ...t, subtasks: subtasks.get(t.id)! } : t));
   },
 });
 
@@ -490,11 +546,70 @@ export const refreshFlight = capyAction({
     const [{ all: crews, ...listed }, mine] = await Promise.all([fetchCrews(ctx, conn), myIssues(conn)]);
     await ctx.runMutation(internal.capy.store, { ...listed, client: true });
     const crewWork = await crewIssuesOf(conn, crews, await ctx.runQuery(internal.capy.storedCrewIssues, {}));
-    const threads = [...[...crews].flatMap(([captainId, crew]) => shownThreads(crew, captainId, startedAt)), ...(crewWork?.threads ?? [])];
-    const metaDue = await ctx.runMutation(internal.capy.storeFlight, { threads, read: [...crews.keys()], startedAt, ...(crewWork ? { crewIssues: crewWork.issues } : {}), ...(mine ? { issues: mine.issues, ...(mine.me ? { me: mine.me } : {}) } : {}) });
+    const unread = await unreadCrews(ctx, conn, listed.list.map((c) => c.id).filter((id) => !crews.has(id)), startedAt);
+    const threads = [...[...crews].flatMap(([captainId, crew]) => shownThreads(crew, captainId, startedAt)), ...(crewWork?.threads ?? []), ...unread.threads];
+    const live = new Set(threads.map((t) => t.id));
+    await freshTruth(ctx, conn, (crewWork?.issues ?? []).filter((i) => i.threads.some((id) => live.has(id))), crews, new Set(listed.list.map((c) => c.id)), startedAt);
+    const metaDue = await ctx.runMutation(internal.capy.storeFlight, { threads, read: [...crews.keys()], ...(unread.read.length ? { checked: unread.read } : {}), startedAt, ...(crewWork ? { crewIssues: crewWork.issues } : {}), ...(mine ? { issues: mine.issues, ...(mine.me ? { me: mine.me } : {}) } : {}) });
     if (metaDue) await readMeta(ctx, conn, mine?.me ?? null);
     return mine ? null : TASKS_UNREAD;
   },
+});
+
+/** How long what Capy says about an issue In flight lists (issueTruth) is trusted before an open panel reads it again, until its work has landed. */
+const TRUTH_FRESH = 2 * 60_000;
+
+/** The most issues one refresh reads for their pull requests and threads (freshTruth); the 10-minute check reads the rest. */
+const TRUTH_REFRESH_READS = 10;
+
+/**
+ * Reads where a Captain's issues that a live crew thread is on stand in Capy (readTruth) for the open panel, since a live
+ * thread keeps its issue listed until Capy says its work landed: at most TRUTH_REFRESH_READS of them, least recently
+ * read first, each one never read, or whose work hadn't landed when read over TRUTH_FRESH ago. So a merged pull request
+ * takes its issue off In flight within a couple of minutes rather than at the next 10-minute check, which reads the rest.
+ */
+async function freshTruth(ctx: ActionCtx, conn: CapyConn, issues: readonly { id: string; code: string }[], crews: Map<string, CrewThread[]>, captainIds: Set<string>, now: number): Promise<void> {
+  const stored = new Map((await ctx.runQuery(internal.reconcile.truthRows, {})).map((t) => [t.id, t]));
+  const due = [...new Map(issues.map((i) => [i.id, i])).values()]
+    .filter((i) => {
+      const t = stored.get(i.id);
+      return !t || (!(t.pr === 'merged' || t.pr === 'closed' || t.ended) && now - t.readAt > TRUTH_FRESH);
+    })
+    .sort((a, b) => (stored.get(a.id)?.readAt ?? 0) - (stored.get(b.id)?.readAt ?? 0))
+    .slice(0, TRUTH_REFRESH_READS);
+  if (!due.length) return;
+  const { rows } = await readTruth(conn, due, crews, captainIds, now);
+  if (rows.length) await ctx.runMutation(internal.reconcile.saveTruth, { rows });
+}
+
+/**
+ * The crew threads stored for Captains whose crew couldn't be read this time (`captains`), each checked on its own
+ * (GET /threads/{id}, at most UNREAD_READS), so one that was archived or finished meanwhile leaves rather than staying
+ * until the crew can be read again. A Captain all of whose stored threads were read counts as `read` (storeFlight's
+ * `checked`), so storeFlight drops the ones no longer in flight, and keeps its issues; each one dropped is logged as drift.
+ */
+async function unreadCrews(ctx: ActionCtx, conn: CapyConn, captains: string[], now: number): Promise<{ threads: FlightThread[]; read: string[] }> {
+  if (!captains.length) return { threads: [], read: [] };
+  const want = new Set(captains);
+  const all = (await ctx.runQuery(internal.capy.storedFlight, {})).filter((r) => want.has(r.captainId)), stored = all.slice(0, UNREAD_READS);
+  const failed = new Set(all.slice(UNREAD_READS).map((r) => r.captainId));
+  const got = await Promise.all(stored.map((r) => capy<CrewThread>(conn, `/threads/${encodeURIComponent(r.id)}`).then((t) => ({ r, t }), () => ({ r, t: null }))));
+  const threads: FlightThread[] = [];
+  for (const { r, t } of got) {
+    if (!t) failed.add(r.captainId);
+    else if (crewInFlight(t)) threads.push(...shownThreads([t], r.captainId, now));
+    else console.warn(`yoji in flight: crew of ${r.captainId} couldn't be read; ${r.id} is ${t.archived ? 'archived' : t.status} in Capy, so its row leaves`);
+  }
+  return { threads, read: captains.filter((c) => !failed.has(c)) };
+}
+
+/** The most stored crew threads one refresh checks on their own when their Captain's crew can't be read. */
+const UNREAD_READS = 20;
+
+/** The crew threads In flight has stored, and whose they are. */
+export const storedFlight = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<{ id: string; captainId: string }[]> => (await ctx.db.query('crewFlight').collect()).map(({ id, captainId }) => ({ id, captainId })),
 });
 
 /** A brief still unread after this long is asked for again. */
@@ -584,14 +699,29 @@ export const saveIssueDescriptions = internalMutation({
  * read by a refresh that began at `startedAt`.
  * Answers whether your name and the issue states are due a read: never read, older than META_EVERY, or `me` changed.
  */
+/**
+ * The crew threads assigned to a stored Captain's issue whose work has landed (its pull requests all merged or closed)
+ * or whose threads are all archived, from what Capy last said about it (issueTruth): one resting on its wake there is done.
+ */
+async function landedThreads(ctx: MutationCtx): Promise<Set<string>> {
+  const truths = await issueTruths(ctx);
+  const out = new Set<string>();
+  for (const i of await ctx.db.query('crewIssues').collect()) {
+    const t = truths.get(i.id);
+    if (t && (workLanded(t) || t.ended)) for (const id of i.threads) out.add(id);
+  }
+  return out;
+}
+
 export const storeFlight = internalMutation({
-  args: { threads: v.array(v.object({ id: v.string(), captainId: v.string(), title: v.string(), status: v.union(v.literal('working'), v.literal('waiting')), at: v.number(), queued: v.optional(v.boolean()) })), read: v.array(v.string()), crewIssues: v.optional(v.array(v.object({ id: v.string(), code: v.string(), title: v.string(), state: v.string(), at: v.number(), captainId: v.string(), threads: v.array(v.string()), prOpen: v.optional(v.boolean()), parent: v.optional(v.string()) }))), issues: v.optional(v.array(v.object({ id: v.string(), code: v.string(), title: v.string(), state: v.string(), at: v.number() }))), startedAt: v.optional(v.number()), me: v.optional(v.string()) },
-  handler: async (ctx, { threads, read, crewIssues, issues, startedAt, me }): Promise<boolean> => {
+  args: { threads: v.array(v.object({ id: v.string(), captainId: v.string(), title: v.string(), status: v.union(v.literal('working'), v.literal('waiting')), at: v.number(), queued: v.optional(v.boolean()) })), read: v.array(v.string()), checked: v.optional(v.array(v.string())), crewIssues: v.optional(v.array(v.object({ id: v.string(), code: v.string(), title: v.string(), state: v.string(), at: v.number(), captainId: v.string(), threads: v.array(v.string()), prOpen: v.optional(v.boolean()), parent: v.optional(v.string()) }))), issues: v.optional(v.array(v.object({ id: v.string(), code: v.string(), title: v.string(), state: v.string(), at: v.number() }))), startedAt: v.optional(v.number()), me: v.optional(v.string()) },
+  handler: async (ctx, { threads, read, checked = [], crewIssues, issues, startedAt, me }): Promise<boolean> => {
     if (issues) await storeIssues(ctx, issues, startedAt);
     if (crewIssues) await storeCrewIssues(ctx, crewIssues, read, startedAt);
     const meta = issues ? await ctx.db.query('capyIssueMeta').first() : null;
     const metaDue = !!issues && (!meta || Date.now() - meta.at > META_EVERY || (!!me && meta.me !== me) || !meta.states.length);
     const old = new Map((await ctx.db.query('crewFlight').collect()).map((r) => [r.id, r]));
+    const landedOn = await landedThreads(ctx);
     const now = Date.now(), brief: string[] = [], waits: string[] = [];
     for (const t of threads) {
       const r = old.get(t.id);
@@ -601,10 +731,11 @@ export const storeFlight = internalMutation({
       const parked = t.status === 'waiting' && !t.queued, asked = parked && r?.reasonAt !== t.at;
       if (asked) waits.push(t.id);
       const reason = parked && !asked ? { reason: r?.reason, reasonAt: r?.reasonAt } : { reason: undefined, reasonAt: asked ? t.at : undefined };
-      if (!r) await ctx.db.insert('crewFlight', { ...t, briefAt: now, ...(asked ? { reasonAt: t.at } : {}) });
-      else if (due || asked || r.title !== t.title || r.status !== t.status || r.at !== t.at || r.captainId !== t.captainId || r.queued !== t.queued || (!parked && (r.reason !== undefined || r.reasonAt !== undefined))) await ctx.db.patch(r._id, { ...t, queued: t.queued, ...reason, ...(due ? { briefAt: now } : {}) });
+      const landedAt = !parked ? undefined : landedOn.has(t.id) ? t.at : r?.landedAt !== undefined && t.at <= r.landedAt ? r.landedAt : undefined;
+      if (!r) await ctx.db.insert('crewFlight', { ...t, briefAt: now, ...(asked ? { reasonAt: t.at } : {}), ...(landedAt !== undefined ? { landedAt } : {}) });
+      else if (due || asked || r.title !== t.title || r.status !== t.status || r.at !== t.at || r.captainId !== t.captainId || r.queued !== t.queued || r.landedAt !== landedAt || (!parked && (r.reason !== undefined || r.reasonAt !== undefined))) await ctx.db.patch(r._id, { ...t, queued: t.queued, ...reason, landedAt, ...(due ? { briefAt: now } : {}) });
     }
-    const kept = new Set(read);
+    const kept = new Set([...read, ...checked]);
     for (const r of old.values()) {
       if (!kept.has(r.captainId) && (await ctx.db.query('captains').withIndex('by_captain', (q) => q.eq('id', r.captainId)).first())) continue;
       await ctx.db.delete(r._id);
@@ -706,7 +837,7 @@ export const subtasksToRead = internalQuery({
   args: {},
   handler: async (ctx): Promise<{ id: string; at: number }[]> => {
     const stored = new Map((await ctx.db.query('crewSubtasks').collect()).map((r) => [r.thread, r]));
-    return (await ctx.db.query('crewFlight').collect()).filter((t) => subtasksDue(stored.get(t.id), t.at)).map((t) => ({ id: t.id, at: t.at }));
+    return (await ctx.db.query('crewFlight').collect()).filter((t) => unsettled(t) && subtasksDue(stored.get(t.id), t.at)).map((t) => ({ id: t.id, at: t.at }));
   },
 });
 
@@ -837,10 +968,11 @@ const same = (a: object, b: object) => JSON.stringify(Object.entries(a).sort()) 
  * (saveAsks).
  */
 export const store = internalMutation({
-  args: { list: v.optional(v.array(captainFields)), asks: v.optional(v.array(askStateFields)), crews: v.optional(v.array(v.object({ captainId: v.string(), ids: v.array(v.string()) }))), client: v.optional(v.boolean()) },
-  handler: async (ctx, { list, asks = [], crews = [], client = false }): Promise<Captain[]> => {
+  args: { list: v.optional(v.array(captainFields)), asks: v.optional(v.array(askStateFields)), crews: v.optional(v.array(v.object({ captainId: v.string(), ids: v.array(v.string()) }))), reads: v.optional(v.array(captainReadFields)), client: v.optional(v.boolean()) },
+  handler: async (ctx, { list, asks = [], crews = [], reads = [], client = false }): Promise<Captain[]> => {
     await nextPoll(ctx, client);
     if (!list) return captainRows(ctx);
+    await saveReads(ctx, reads);
     let changed = await saveAsks(ctx, list, asks, crews);
     const stored = new Map((await ctx.db.query('captains').collect()).map((r) => [r.id, r]));
     for (const c of list) {
@@ -853,6 +985,7 @@ export const store = internalMutation({
     }
     for (const gone of stored.values()) {
       await ctx.db.delete(gone._id);
+      for (const r of await ctx.db.query('captainReads').withIndex('by_captain', (q) => q.eq('captainId', gone.id)).collect()) await ctx.db.delete(r._id);
       changed = true;
     }
     for (const r of await ctx.db.query('clearedCaptains').collect()) {
@@ -988,8 +1121,9 @@ export const seen = internalMutation({
  * seen), so every device's counters match at once instead of at the next poll. Only this Captain's rows change.
  */
 export const opened = internalMutation({
-  args: { captain: captainFields, asks: v.array(askStateFields), crew: v.optional(v.array(v.string())) },
-  handler: async (ctx, { captain: c, asks, crew }) => {
+  args: { captain: captainFields, asks: v.array(askStateFields), crew: v.optional(v.array(v.string())), reads: v.optional(v.array(captainReadFields)) },
+  handler: async (ctx, { captain: c, asks, crew, reads = [] }) => {
+    await saveReads(ctx, reads);
     const rows = (await ctx.db.query('askStates').collect()).filter((r) => r.threadId === c.id || r.captainId === c.id);
     const fresh = new Map(asks.map((a) => [a.threadId, a])), keep = new Set(crew ?? []);
     for (const r of rows) {
@@ -1077,6 +1211,22 @@ const drawable = (m: Item) => (m.source === 'user' || m.source === 'assistant') 
 const conversation = (m: Item) => drawable(m) && !(m.source === 'user' && m.sender?.id);
 /** A transcript row that put a form in front of you (clarify questions, environment variables, desktop or terminal). */
 const formRow = (m: Item) => m.source === 'tool' && !!m.tool && m.tool in FORM_TOOLS;
+/** A row that's for you: the Captain's own message, or a form it put in front of you. Agent messages and other tool rows aren't. */
+const forYou = (m: Item) => (m.source === 'assistant' && drawable(m)) || formRow(m);
+/** When the newest row on a page that's for you was written, else 0. */
+export const saidAt = (items: Item[]): number => Math.max(0, ...items.filter(forYou).map((m) => Date.parse(m.createdAt) || 0));
+
+/** The tool rows that carry a Captain's own summary of what it just did: its reports to other agents and its ends of turn. */
+const SUMMARY_TOOLS = new Set(['message_agent', 'end_turn']);
+/** The Captain's newest summary line on a page (newest first), for a chat with nothing for you in it. */
+export function latestWord(items: Item[]): { text: string; at: number } | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const m = items[i]!, text = m.source === 'tool' && m.tool && SUMMARY_TOOLS.has(m.tool) ? cleanCaptainText(m.text ?? '').trim() : '';
+    if (text) return { text, at: Date.parse(m.createdAt) || 0 };
+  }
+  return null;
+}
+
 /** What history keeps of a page: the rows the chat draws, and the form rows (a clarify card turns your next message into answers). */
 const kept = (items: Item[]) => items.filter((m) => drawable(m) || formRow(m));
 
@@ -1261,6 +1411,7 @@ export const view = capyAction({
       ask: form,
       waitingOn: all.filter(crewInFlight).map((t) => ({ id: t.id, title: t.title || 'Untitled thread' })),
       messages,
+      latest: quietChat(messages) ? latestWord(page.items) : null,
       before,
       dismissed,
     };
@@ -1345,8 +1496,10 @@ export const read = capyAction({
       await ctx.runMutation(internal.capy.seen, { id });
       return null;
     }
-    const listed = await withAsks(ctx, conn, [raw], crew ? new Map([[id, crew]]) : new Map(), id);
-    await ctx.runMutation(internal.capy.opened, { captain: listed.list[0]!, asks: listed.asks, ...(crew ? { crew: listed.crews[0]!.ids } : {}) });
+    const newest = Math.max(0, ...items.map((m) => Date.parse(m.createdAt) || 0));
+    const read = { captainId: id, readAt: newest, saidAt: saidAt(items), checkedAt: newest };
+    const listed = await withAsks(ctx, conn, [raw], crew ? new Map([[id, crew]]) : new Map(), id, read);
+    await ctx.runMutation(internal.capy.opened, { captain: { ...listed.list[0]!, unread: false }, asks: listed.asks, reads: listed.reads, ...(crew ? { crew: listed.crews[0]!.ids } : {}) });
     return null;
   },
 });

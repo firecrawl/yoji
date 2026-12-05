@@ -203,6 +203,7 @@ export default {
   'tasks.subtask.dateFor': 'サブタスク{n}の日付: {title}',
   'tasks.subtask.actionsFor': 'サブタスク{n}の操作',
   'tasks.detail.claude': 'Claudeで作成',
+  'tasks.detail.autoClosed': 'ローンチの翌日に自動で完了',
   'tasks.detail.description': 'タスクの説明',
   'tasks.detail.descriptionHint': '説明を追加…',
   'tasks.detail.properties': 'プロパティ',

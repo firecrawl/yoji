@@ -36,7 +36,6 @@
 /* A row whose thread splits its work into subtasks: a pie of the share done for its icon, then "4/11" and a chevron at
    its end that folds them; once every one is done its name goes quiet like a done row's, and the group folds on its own */
 .flight-prog{flex:none;display:flex;align-items:center;gap:6px;margin-right:-1px;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;cursor:pointer}
-.flight-row.complete .flight-t{color:var(--text-3)}
 /* Its subtasks: 24 px rows under it, each icon under the parent's name, queued ones softer and done ones quiet; past the cap a Show all row */
 .flight-sub{height:24px;margin-top:0;gap:7px;padding-left:34px;border-radius:6px}
 .flight-row+.flight-sub{margin-top:2px}

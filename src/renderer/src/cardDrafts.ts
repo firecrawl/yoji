@@ -8,21 +8,15 @@
 // lets go of focus. Cards that arrive meanwhile queue after it.
 import { useRef } from 'react';
 import { drafts } from './drafts';
+import { writingIn as writingWith } from './cards/focus';
+
+export { CARD_FIELD, focusedCard } from './cards/focus';
 
 /** One card's draft key: `scope` is the chat (capy:<id>, local:<connection>:<thread>), `card` the card in it. */
 export const cardDraftKey = (scope: string, card: string): string => `yoji.card.${scope}:${card}`;
 
-/** The attribute a card's reply field carries with its draft key, so a pane can tell which card holds focus. */
-export const CARD_FIELD = 'data-card-draft';
-
-/** The draft key of the card reply field that has focus; null when focus is anywhere else. */
-export function focusedCard(): string | null {
-  const el = typeof document === 'undefined' ? null : document.activeElement;
-  return el?.getAttribute(CARD_FIELD) ?? null;
-}
-
 /** Whether you're writing in that card: its field has focus, or its draft has text in it. */
-export const writingIn = (key: string): boolean => focusedCard() === key || !!drafts.get(key).text.trim();
+export const writingIn = (key: string): boolean => writingWith(drafts, key);
 
 /**
  * The cards to draw: every live one, plus each card drawn before that has gone from `live` while `busy` (you're

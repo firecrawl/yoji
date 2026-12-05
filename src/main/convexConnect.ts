@@ -16,7 +16,6 @@ import type { ConnectAnswer, ConnectResult, ConnectStep } from '../shared/bridge
 import { redact } from '../shared/deploySetup';
 import { t } from '../shared/i18n';
 import { deploymentForKey, kitDir, plainEnv } from './deploySetup';
-import { checkServer } from './session';
 
 /** The project yoji makes, or finds from an earlier connect, in the chosen team. */
 export const PROJECT = 'yoji';
@@ -102,9 +101,9 @@ function login(kit: string, home: string, prompt: (p: { url: string; code: strin
 
 /**
  * Connects a Convex account: the browser login, Convex's terms when the account hasn't accepted them, the team when it
- * has several, then the yoji project's development deployment and a deploy key for it. Answers where setup goes on: a
- * URL and key for a deployment yoji isn't on yet, only a URL for one that already has its owner (they sign in instead),
- * an error in words for the window (never with the token), or that it was cancelled.
+ * has several, then the yoji project's development deployment and a deploy key for it. Answers where setup goes on: the
+ * URL and key, which set yoji up on a new deployment or sign this device in as the owner of one that already has yoji
+ * (deploySetup.ts signInAsOwner), an error in words for the window (never with the token), or that it was cancelled.
  */
 export async function connectConvex(tell: (s: ConnectStep) => void, open: (url: string) => void, hosts: Hosts = CONVEX): Promise<ConnectResult> {
   if (current) return { error: t('shell.connect.err.busy') };
@@ -172,10 +171,6 @@ export async function connectConvex(tell: (s: ConnectStep) => void, open: (url: 
     const { deployKey } = await call<{ deployKey: string }>(`/v1/deployments/${name}/create_deploy_key`, { name: 'yoji setup', expiresAt: Date.now() + KEY_TTL });
     const where = await deploymentForKey(deployKey, hosts.api);
     if ('error' in where) return where;
-    if (existing) {
-      const c = await checkServer(where.url);
-      if (c.ok && c.hasOwner) return { url: where.url };
-    }
     return { url: where.url, key: deployKey };
   } catch (e) {
     if (e instanceof Stopped || stop.signal.aborted) return { cancelled: true };

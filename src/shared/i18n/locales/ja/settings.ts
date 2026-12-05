@@ -197,7 +197,7 @@ export default {
   'settings.devices.phoneRemoved': '{name}には今後通知が届きません',
   'settings.devices.thatPhone': 'その電話',
   'settings.devices.signedInList': 'サインイン中のデバイス',
-  'settings.devices.codeHint': 'サインイン中のデバイスの「設定 → デバイス → デバイスをペアリング」で表示されるペアリングコード。新しいサーバ、またはすべてのデバイスを失った場合は、セットアップが表示したクレームコード。',
+  'settings.devices.codeHint': 'yoji にサインイン済みのコンピュータかスマートフォンで「設定 → デバイス → デバイスをペアリング」を開き、表示されたサーバとコードを入力してください。ソースからサーバをセットアップした場合は、セットアップが表示したクレームコードを使います。',
   'settings.devices.thisMac': 'このMac',
   'settings.devices.thisPc': 'このPC',
   'settings.devices.thisComputer': 'このコンピュータ',

@@ -15,7 +15,9 @@ const bridge = vi.hoisted(() => ({
   getConfig: vi.fn(async () => ({ welcome: 'flow', convexUrl: 'https://quiet-otter-123.convex.cloud', account: { id: 'a1' } })),
 }));
 vi.mock('./platform', () => ({ bridge, inElectron: true }));
-vi.mock('./ConvexConnect', () => ({ ConvexConnect: () => createElement('button', { type: 'button', className: 'convex-connect' }, 'Connect with Convex') }));
+vi.mock('./ConvexConnect', () => ({
+  ConvexConnect: ({ idle }: { idle?: (start: () => void) => unknown }) => createElement('div', null, createElement('button', { type: 'button', className: 'convex-connect' }, 'Connect with Convex'), idle?.(() => undefined)),
+}));
 vi.mock('./DeploySetup', () => ({
   DeploySetup: ({ onStart, onSignedIn }: { onStart: () => void; onSignedIn: () => void }) =>
     createElement('button', { type: 'button', className: 'setup-done', onClick: () => (onStart(), onSignedIn()) }, 'Set up yoji'),
@@ -85,6 +87,7 @@ describe('first run', () => {
     root = createRoot(host);
     act(() => root!.render(createElement(FirstRun)));
     expect(host.querySelector('.fr-steps')?.getAttribute('aria-label')).toBe('Step 2 of 5');
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Use a server you already have')!.click());
     await act(async () => host.querySelector<HTMLFormElement>('form')!.requestSubmit());
     await act(async () => host.querySelector<HTMLButtonElement>('.setup-done')!.click());
     expect(host.querySelector('.fr-steps')?.getAttribute('aria-label')).toBe('Step 3 of 5');

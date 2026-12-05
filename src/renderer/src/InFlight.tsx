@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { FlightRoom } from '../../shared/bridge';
 import { faceInitial } from '../../shared/captains';
-import { flightCopyText, flightLink, flightSeek, flightCount, flightElapsed, flightGroups, keptOpen, rowIcon, shownSubtasks, subtaskProgress, subtasksOpen, type FlightGroup, type FlightRow, type FlightSubtask, type SubtaskStatus } from '../../shared/inFlight';
+import { flightCopyText, flightLink, flightSeek, flightCount, flightElapsed, flightGroups, keptOpen, rowIcon, shownSubtasks, showsPie, subtaskProgress, subtasksOpen, type FlightGroup, type FlightRow, type FlightSubtask, type SubtaskStatus } from '../../shared/inFlight';
 import { AgentAvatar, agentFor, useKnownChats, useNow } from './agentsUi';
 import { CaptainFace } from './Captains';
 import { I, ProgressPie, StatusIcon, SubtaskIcon } from './icons';
@@ -274,7 +274,7 @@ export function InFlight(): ReactElement {
                 <button
                   type="button"
                   key={r.key}
-                  className={`flight-row ${r.status}${r.wait && !prog ? ' two' : ''}${prog?.complete ? ' complete' : ''}${r.exit ? ' out' : r.enter ? ' enter' : ''}${menu?.row.key === r.key ? ' menu' : ''}`}
+                  className={`flight-row ${r.status}${r.wait && !prog ? ' two' : ''}${r.exit ? ' out' : r.enter ? ' enter' : ''}${menu?.row.key === r.key ? ' menu' : ''}`}
                   data-flip={r.key}
                   aria-hidden={r.exit ? true : undefined}
                   aria-expanded={prog ? isOpen : undefined}
@@ -294,7 +294,7 @@ export function InFlight(): ReactElement {
                     setMenu({ x: e.clientX, y: e.clientY, row: r });
                   } : undefined}
                 >
-                  {prog ? <ProgressPie done={prog.done} total={prog.total} /> : <StatusIcon s={rowIcon(r)} />}
+                  {prog && showsPie(prog) ? <ProgressPie done={prog.done} total={prog.total} /> : <StatusIcon s={rowIcon(r)} />}
                   {r.wait && !prog ? (
                     <span className="flight-tx">
                       <span className="flight-t">{r.title}</span>

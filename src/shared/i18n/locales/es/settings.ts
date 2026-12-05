@@ -196,7 +196,7 @@ export default {
   'settings.devices.phoneRemoved': '{name} ya no recibe notificaciones',
   'settings.devices.thatPhone': 'Ese teléfono',
   'settings.devices.signedInList': 'Dispositivos con sesión iniciada',
-  'settings.devices.codeHint': 'Un código de vinculación de Ajustes → Dispositivos → Vincular un dispositivo en un dispositivo con sesión iniciada. En un servidor nuevo, o si perdiste todos tus dispositivos, el código de reclamación que imprimió el setup.',
+  'settings.devices.codeHint': 'En un ordenador o teléfono que ya tenga la sesión iniciada en yoji, abre Ajustes → Dispositivos → Vincular un dispositivo y escribe el servidor y el código que muestra. ¿Configuraste el servidor desde el código fuente? Usa el código de reclamación que imprimió el setup.',
   'settings.devices.thisMac': 'Este Mac',
   'settings.devices.thisPc': 'Este PC',
   'settings.devices.thisComputer': 'Este ordenador',

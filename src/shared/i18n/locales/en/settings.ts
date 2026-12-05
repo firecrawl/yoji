@@ -193,7 +193,7 @@ export default {
   'settings.devices.phoneRemoved': '{name} no longer gets notifications',
   'settings.devices.thatPhone': 'That phone',
   'settings.devices.signedInList': 'Signed-in devices',
-  'settings.devices.codeHint': 'A pairing code from Settings → Devices → Pair a device on a device that’s signed in. On a new server, or with every device lost, the claim code setup printed.',
+  'settings.devices.codeHint': 'On a computer or phone that’s already signed in to yoji, open Settings → Devices → Pair a device, and type the server and code it shows. Set the server up from source? Use the claim code setup printed.',
   'settings.devices.thisMac': 'This Mac',
   'settings.devices.thisPc': 'This PC',
   'settings.devices.thisComputer': 'This computer',

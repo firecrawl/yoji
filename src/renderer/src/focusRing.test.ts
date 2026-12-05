@@ -68,7 +68,7 @@ describe('focus rings after a click', () => {
   });
 
   it('gates every focus ring in the renderer on keyboard use, so a hotkey after a click draws none', () => {
-    const dirs = [join(process.cwd(), 'src/renderer/src'), join(process.cwd(), 'src/renderer/src/layers')];
+    const dirs = [join(process.cwd(), 'src/renderer/src'), join(process.cwd(), 'src/renderer/src/layers'), join(process.cwd(), 'src/renderer/src/cards')];
     const css = dirs.flatMap((d) => readdirSync(d).filter((f) => f.endsWith('.css')).map((f) => readFileSync(join(d, f), 'utf8'))).join('\n');
     const rings = [...css.matchAll(/([^{}]*:focus-visible[^{}]*)\{([^{}]*)\}/g)].filter(([, , decl]) => /var\(--focus-ring|outline:\s*2px/.test(decl));
     expect(rings.length).toBeGreaterThan(20);

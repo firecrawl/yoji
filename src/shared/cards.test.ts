@@ -118,15 +118,15 @@ describe('the decided line', () => {
 
   it('is two quiet lines on a quiet pill, the title under the status word (no card surface, at most 48 px on Mac), and never echoes the reply', () => {
     const read = (p: string) => readFileSync(resolve(__dirname, '../..', p), 'utf8');
-    const settled = /\.cap-card\.settled\{([^}]*)\}/.exec(read('src/renderer/src/Agents.css'))?.[1] ?? '';
+    const settled = /\.cap-card\.settled\{([^}]*)\}/.exec(read('src/renderer/src/cards/cards.css'))?.[1] ?? '';
     expect(settled).toContain('background:none');
     expect(settled).toContain('box-shadow:none');
     expect(settled).toContain('border-color:transparent');
     expect(settled).toContain('grid-template-columns:16px minmax(0,auto)');
-    expect(read('src/renderer/src/Agents.css')).toContain('.cap-card.settled>.cap-card-what{grid-column:2}');
+    expect(read('src/renderer/src/cards/cards.css')).toContain('.cap-card.settled>.cap-card-what{grid-column:2}');
     const [top, bottom] = (/padding:(\d+)px \d+px (\d+)px/.exec(settled) ?? []).slice(1).map(Number);
     expect(top! + bottom! + 2 * Number(/line-height:(\d+)px/.exec(settled)?.[1]) + 2).toBeLessThanOrEqual(48);
-    const mac = read('src/renderer/src/Captains.tsx');
+    const mac = read('src/renderer/src/cards/index.tsx');
     expect(mac).not.toMatch(/<code>\{card\.reply\}<\/code>/);
     expect(mac).not.toContain('cap-card-id');
   });
@@ -156,7 +156,7 @@ describe('a decided card’s details', () => {
 describe('cards are drawn from the design system', () => {
   const read = (p: string) => readFileSync(resolve(__dirname, '../..', p), 'utf8');
   it('uses the card surface, hairline, card shadow and the one card radius on Mac, which the phone app shares', () => {
-    const rule = /\.cap-card\{([^}]*)\}/.exec(read('src/renderer/src/Agents.css'))?.[1] ?? '';
+    const rule = /\.cap-card\{([^}]*)\}/.exec(read('src/renderer/src/cards/cards.css'))?.[1] ?? '';
     expect(rule).toContain('background:var(--card)');
     expect(rule).toContain('border:1px solid var(--b1)');
     expect(rule).toContain('box-shadow:inset 0 1px 0 var(--hl),var(--sh-card)');
@@ -443,3 +443,59 @@ describe('closing a card with yoji:close, as a Captain writes it', () => {
   });
 });
 
+
+describe('a typed message is read without its HTML comments', () => {
+  const msg = (id: string, o: Partial<CaptainMessage>): CaptainMessage => ({ id, mine: false, text: '', at: 0, ...o });
+  const mine = (id: string, text: string, at = 2) => msg(id, { mine: true, text, at });
+  const editor = { repo: 'lumen/site', number: 512, title: 'Editor context panel with document outline', sha: 'b7c41e09aa', summary: 'Shows the open document outline and the current selection beside the editor.' };
+  const twin = { ...editor, number: 513, title: 'Release notes for the spring launch', sha: 'c1d2e3f4a5', summary: 'Writes the release notes page.' };
+  const context = '<!-- app:context {"app":"editor","document":"launch.md","selection":"outline panel","question":"hold or wait?"} -->';
+  const asked = (...prs: object[]) => msg('c', { text: 'Ship or hold?', at: 1, ...decisionCards(prs.map(ship).join('\n'), []) });
+  const ships = (chat: CaptainMessage[]) => settleCards(chat, 'Halcyon').flatMap((m) => (m.ships ?? []).map((s) => [s.number, s.state]));
+
+  it('leaves the card open when only the hidden context shares words with it', () => {
+    expect(ships([asked(editor), mine('y', `Make the statement land a beat earlier\n\n${context}`)])).toEqual([[512, 'open']]);
+    expect(ships([asked(editor), mine('y', `${context}\nMake the statement land a beat earlier`)])).toEqual([[512, 'open']]);
+  });
+
+  it('still folds the card on feedback that is about it, with or without a marker, and quotes only what you typed', () => {
+    const feedback = 'The document outline should sit on the left of the editor';
+    expect(ships([asked(editor), mine('y', feedback)])).toEqual([[512, 'answered']]);
+    const [m] = settleCards([asked(editor), mine('y', `${feedback}\n${context}`)]);
+    expect(m!.ships![0]).toMatchObject({ state: 'answered', said: feedback });
+  });
+
+  it('still approves "ship it on owner/repo#N" and a batch approval with a comment after it', () => {
+    expect(ships([asked(editor, twin), mine('y', `ship it on lumen/site#512 ${context}`)])).toEqual([[512, 'approved'], [513, 'open']]);
+    expect(ships([asked(editor, twin), mine('y', `${context}ship it on lumen/site#513`)])).toEqual([[512, 'open'], [513, 'approved']]);
+    expect(ships([asked(editor, twin), mine('y', `ship all ${context}`)])).toEqual([[512, 'approved'], [513, 'approved']]);
+    expect(ships([asked(editor, twin), mine('y', `I approve all of the cards\n${context}`)])).toEqual([[512, 'approved'], [513, 'approved']]);
+    expect(ships([asked(editor), mine('y', `lgtm, ship it ${context}`)])).toEqual([[512, 'approved']]);
+  });
+
+  it('reads the decision options and the server rows the same way', () => {
+    const pick = { id: 'outline-side', title: 'Pick the outline side', options: [{ label: 'Left', reply: 'outline-side: left' }, { label: 'Right', reply: 'outline-side: right' }] };
+    const cards = decisionCards(`${ship(editor)}\n${ask(pick)}`, [`${context}\nship it on lumen/site#512`, `outline-side: right ${context}`]);
+    expect([cards.ships[0]!.state, cards.asks[0]!.state, cards.asks[0]!.chosen]).toEqual(['approved', 'chosen', 'Right']);
+    const open = decisionCards(ask(pick), []).asks[0]!;
+    expect(askCard(open, [send(`${context}outline-side: left`)])).toMatchObject({ phase: 'sending', label: 'Left' });
+    expect(shipCard(decisionCards(ship(editor), []).ships[0]!, [send(`${context}\nno on lumen/site#512`)])).toMatchObject({ phase: 'sending', label: 'Deny' });
+  });
+
+  it('counts a message that is only a comment as empty: it answers nothing and leaves your next message first', () => {
+    expect(ships([asked(editor), mine('y', context)])).toEqual([[512, 'open']]);
+    expect(ships([asked(editor), mine('y1', context, 2), mine('y2', 'The document outline should sit on the left of the editor', 3)])).toEqual([[512, 'answered']]);
+    expect(decidedAt([asked(editor), mine('y1', context, 2), mine('y2', 'ship all', 3)], 0, (t) => t === 'ship all')).toBe(3);
+  });
+
+  it('leaves a Captain’s own yoji:ship, yoji:ask and yoji:close markers as they were', () => {
+    const pick = { id: 'outline-side', title: 'Pick the outline side' };
+    const text = `Two asks.\n${context}\n${ship(editor)}\n${ask(pick)}`;
+    const cards = decisionCards(text, []);
+    expect([cards.ships.map((s) => [s.number, s.sha, s.state]), cards.asks.map((a) => [a.key, a.state])]).toEqual([[[512, 'b7c41e0', 'open']], [['outline-side', 'open']]]);
+    const close = `Closed.\n${context}\n<!-- yoji:close {"repo":"lumen/site","number":512} -->\n<!-- yoji:close {"id":"outline-side"} -->`;
+    expect(closeMarkers(close).closes).toEqual([{ repo: 'lumen/site', number: 512 }, { id: 'outline-side' }]);
+    const m = settleCards([msg('c', { text: 'Two asks.', at: 1, ...cards }), msg('n', { text: cleanCaptainText(close), at: 2, closes: closeMarkers(close).closes })], 'Halcyon')[0]!;
+    expect([m.ships![0]!.state, m.asks![0]!.state]).toEqual(['closed', 'closed']);
+  });
+});

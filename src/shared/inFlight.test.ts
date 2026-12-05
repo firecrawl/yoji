@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { groupChats, LIVE_LIMIT, type Chat } from './agents';
 import type { InboxItem } from './integrations';
 import type { Captain } from './captains';
-import { briefLine, CREW_IDLE, crewActive, crewListed, prState, taskActive, DONE_MS, EXIT_MS, FLIGHT_STATUS, GONE_KEPT, flightCopyText, flightCount, flightElapsed, flightGroups, issueIcon, hiddenRow, listedState, nextLeave, rowIcon, threadShown, waitCall, waitReason, WAIT_SHOWN, withLeaving, type CrewIssue, type FlightHide, type FlightIssue, type FlightThread, type IssueState } from './inFlight';
+import { briefLine, CREW_IDLE, crewActive, showsPie, subtaskProgress, crewListed, prState, taskActive, DONE_MS, EXIT_MS, FLIGHT_STATUS, GONE_KEPT, flightCopyText, flightCount, flightElapsed, flightGroups, issueIcon, hiddenRow, listedState, nextLeave, rowIcon, threadShown, waitCall, waitReason, WAIT_SHOWN, withLeaving, type CrewIssue, type FlightHide, type FlightIssue, type FlightThread, type IssueState } from './inFlight';
 import { CANVAS, CANVAS_NAME } from './canvasAgent';
 
 const captain = (id: string, name: string): Captain => ({ id, name, color: '#5AAB6B', avatar: { emoji: '⚙️' }, status: 'waiting', needsYou: false, crewNeedsYou: 0, crewCount: 2, unread: false, lastActivityAt: 0 });
@@ -449,9 +449,21 @@ describe('In flight follows what Capy says, not the state an agent last wrote', 
     expect(keys([{ ...stale, pr: undefined }], [thread('t_wait', 'cap1', 'waiting', NOW - HOUR)])).toEqual(['merged']);
   });
 
-  it('keeps a landed issue while a thread on it is still working or queued', () => {
-    expect(keys([work('merged', 'In progress', ['t_a'], { pr: 'merged' })], [thread('t_a', 'cap1', 'working', NOW)])).toEqual(['merged']);
-    expect(keys([work('merged', 'In progress', ['t_q'], { pr: 'closed' })], [{ ...thread('t_q', 'cap1', 'waiting', NOW), queued: true }])).toEqual(['merged']);
+  it('drops a landed issue even while a thread on it is still working or queued, which shows as its own row instead', () => {
+    expect(keys([work('merged', 'In progress', ['t_a'], { pr: 'merged' })], [thread('t_a', 'cap1', 'working', NOW)])).toEqual(['t_a']);
+    expect(keys([work('merged', 'In progress', ['t_q'], { pr: 'closed' })], [{ ...thread('t_q', 'cap1', 'waiting', NOW), queued: true }])).toEqual(['t_q']);
+  });
+
+  it('draws a live row whose subtasks all finished with its own status, not the done check, and the pie only while some still move', () => {
+    expect([showsPie(subtaskProgress([{ status: 'done' }])), showsPie(subtaskProgress([{ status: 'done' }, { status: 'running' }])), showsPie(null)]).toEqual([false, true, false]);
+  });
+
+  it('never shows a merged issue handed to a working rollout thread as its own row with that thread’s finished subtask', () => {
+    const rollout: FlightThread = { ...thread('t_roll', 'cap1', 'working', NOW), title: 'yoji rollout', subtasks: [{ id: 's1', title: 'Build', status: 'done', at: NOW - HOUR }] };
+    const p0 = work('p0', 'In progress', ['t_roll'], { title: 'P0 yoji: ship asks need Open in Capy again', pr: 'merged' });
+    const rows = flightGroups(caps, [rollout], [], NOW, [], 'Mara', [p0]).flatMap((g) => g.rows);
+    expect(rows.map((r) => [r.key, r.title, r.subtasks?.length ?? 0])).toEqual([['t_roll', 'yoji rollout', 1]]);
+    expect(keys([{ ...p0, pr: 'open' }], [rollout])).toEqual(['p0']);
   });
 
   it('drops an In progress issue once every thread on it is at rest with its report delivered, and keeps it until Capy has said so', () => {
@@ -476,7 +488,7 @@ describe('In flight follows what Capy says, not the state an agent last wrote', 
     expect([task('a', 'In progress'), task('b', 'In progress', { pr: 'open' }), task('c', 'In progress', { pr: 'closed' }), task('d', 'Waiting', { ended: true }), task('e', 'In progress', { rest: true }), task('f', 'Needs you', { pr: 'merged', ended: true })].map(taskActive)).toEqual([true, true, false, false, true, true]);
   });
 
-  it('says whether a crew issue is active from its pull requests and threads, busy before landed before live', () => {
+  it('says whether a crew issue is active from its pull requests and threads, landed before busy before live', () => {
     const live = new Set(['t_wait', 't_work']), busy = new Set(['t_work']);
     expect([
       crewActive(work('a', 'In progress', ['t_work'], { pr: 'merged' }), live, NOW, busy),
@@ -485,7 +497,7 @@ describe('In flight follows what Capy says, not the state an agent last wrote', 
       crewActive(work('d', 'Waiting', ['t_wait']), live, NOW, busy),
       crewActive(work('e', 'In progress', [], { rest: true }), live, NOW, busy),
       crewActive(work('f', 'In progress', []), live, NOW, busy),
-    ]).toEqual([true, false, true, true, false, true]);
+    ]).toEqual([false, false, false, true, false, true]);
   });
 });
 

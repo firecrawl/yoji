@@ -152,6 +152,11 @@ describe('planCalls', () => {
     ]);
   });
 
+  it('flags the task for a launch itself, and only when asked', () => {
+    const p = planCalls(world(), [{ tool: 'createTask', args: { title: 'Launch: Orbit 2.0', day: '2026-11-12', launch: true } }, { tool: 'createTask', args: { title: 'Orbit 2.0 launch: visual', day: '2026-11-11', launch: 'yes' } }]);
+    expect(p.items.map((i) => i.kind === 'op' && i.op.kind === 'createTask' && i.op.task.launch)).toEqual([true, undefined]);
+  });
+
   it('holds plans, new projects, bulk edits and deletes for Apply', () => {
     const w = world();
     const plan = planCalls(w, [{ tool: 'createProject', args: { name: 'Launches' } }, { tool: 'createTask', args: { title: 'Orbit 2.0 launch', project: 'Launches', day: '2026-11-12', subtasks: [{ text: 'Brief', date: '2026-10-29' }, { text: 'Teaser', date: '2026-11-07' }] } }]);

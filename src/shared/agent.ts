@@ -11,6 +11,7 @@ import { alwaysAsks, outbound, safeName, type SourceGuard } from './toolTrust';
 import { PREFIX, SNAME, STATUSES, type ChecklistItem, type Status, type TaskFields, type TaskOwner } from './types';
 import { CANVAS, CANVAS_NAME } from './canvasAgent';
 import { fieldsInMarkup, jsonObjects, toolCallsInText } from './toolCallText';
+import { isLaunchTask } from './launchTasks';
 
 /* ---------- what the tools see ---------- */
 
@@ -116,7 +117,7 @@ export const TOOLS: ToolSpec[] = [
   { name: 'listProjects', access: 'read', group: 'yoji', doc: 'listProjects {}. Projects with open and done counts and when each was last active.' },
   { name: 'listLabels', access: 'read', group: 'yoji', doc: 'listLabels {}. The labels tasks can have, and the owners already used.' },
   { name: 'listPlaybooks', access: 'read', group: 'yoji', doc: 'listPlaybooks {}. Saved plan shapes: steps with day offsets from the target date.' },
-  { name: 'createTask', access: 'write', group: 'yoji', doc: 'createTask {title, notes?, status?, priority?: 0-4, labels?, project?, owner?, day?: date, length?: minutes, subtasks?: [{text, date?}]}.' },
+  { name: 'createTask', access: 'write', group: 'yoji', doc: 'createTask {title, notes?, status?, priority?: 0-4, labels?, project?, owner?, day?: date, length?: minutes, subtasks?: [{text, date?}], launch?: true}. launch: true marks the task for a launch itself; yoji closes it the day after its date.' },
   { name: 'updateTask', access: 'write', group: 'yoji', doc: 'updateTask {task, title?, notes?, priority?, labels?, addLabels?, removeLabels?, project?: name|null, owner?: name|null}.' },
   { name: 'setStatus', access: 'write', group: 'yoji', doc: 'setStatus {tasks: [task], status}. Prefer "canceled" to deleting.' },
   { name: 'schedule', access: 'write', group: 'yoji', doc: 'schedule {task, day: date|null}. Moves the task (and its own calendar block) to a day, or null to unschedule. Use scheduleAt when {me} names a time.' },
@@ -386,7 +387,7 @@ export function runRead(w: World, call: AgentCall): { text: string; found: strin
     return {
       text: [
         line(w, t),
-        `created ${dkey(new Date(t.createdAt))} · length ${t.length}m${s ? ` · session ${s.day} ${Math.floor(s.start / 60)}:${String(s.start % 60).padStart(2, '0')}` : ''}${t.link ? ` · link ${t.link}` : ''}`,
+        `created ${dkey(new Date(t.createdAt))} · length ${t.length}m${s ? ` · session ${s.day} ${Math.floor(s.start / 60)}:${String(s.start % 60).padStart(2, '0')}` : ''}${t.link ? ` · link ${t.link}` : ''}${isLaunchTask(t) ? ' · launch task' : ''}${t.status === 'done' && t.autoClosed ? ' · closed automatically the day after launch' : ''}`,
         t.notes ? `Notes: ${clip(t.notes, 1500)}` : 'Notes: none',
         subs.length ? `Subtasks:\n${subs.join('\n')}` : 'Subtasks: none',
       ].join('\n'),
@@ -581,7 +582,7 @@ export function planCalls(w: World, calls: AgentCall[], skip: string[] = []): Pl
       const all = a.subtasks === undefined ? [] : subtasksOf(a.subtasks), subs = kept(key, all);
       const op: Op = {
         kind: 'createTask',
-        task: { title: clip(title, MAX_TITLE), status: a.status === undefined ? 'todo' : statusOf(a.status), priority, tags: a.labels === undefined ? [] : labelsOf(w, a.labels), length, notes: clip(str(a.notes) ?? '', MAX_NOTES), link: '', ...(project ? { project } : {}), ...(owner ? { owner } : {}) },
+        task: { title: clip(title, MAX_TITLE), status: a.status === undefined ? 'todo' : statusOf(a.status), priority, tags: a.labels === undefined ? [] : labelsOf(w, a.labels), length, notes: clip(str(a.notes) ?? '', MAX_NOTES), link: '', ...(project ? { project } : {}), ...(owner ? { owner } : {}), ...(a.launch === true ? { launch: true } : {}) },
         ...(isDate(a.day) ? { day: a.day } : {}),
       };
       plan.items.push({ kind: 'op', op, key, ...(subs.length ? { checklist: subs } : {}) });
@@ -905,7 +906,7 @@ How to work:
 - yoji decides how a write lands. One task with a field or two applies at once with an Undo card. Anything bigger (more than 3 tasks, several new tasks, a new project, more than 3 new subtasks) and every delete is shown to ${me} as a proposal they apply. Set "propose": true yourself for plans, breakdowns and templates, so they can untick lines first.
 - Never delete unless it's an exact duplicate, a task created by mistake moments ago, or ${me} asks. Prefer status "canceled". Put deletes in their own step.
 - Breaking a task down: read it, then propose 3 to 7 concrete subtasks (addSubtasks) with dates that land before its day. Ask a question first only if the goal is unclear. Talk it through like a collaborator: say briefly why this order.
-- Launches and other repeated work: check listPlaybooks and follow a matching playbook. Otherwise read their finished work (findTasks with state "done" and a word like "launch", then getTask on the 2 to 4 closest), work out the subtasks they shared and how many days before or after the main date each landed, and say what you found in a sentence ("Your last 3 launches each had a teaser 5 days out"). Propose the plan, then offer to save its shape with savePlaybook.
+- Launches and other repeated work: check listPlaybooks and follow a matching playbook. Otherwise read their finished work (findTasks with state "done" and a word like "launch", then getTask on the 2 to 4 closest), work out the subtasks they shared and how many days before or after the main date each landed, and say what you found in a sentence ("Your last 3 launches each had a teaser 5 days out"). Propose the plan, then offer to save its shape with savePlaybook. The task for each launch itself is titled "Launch: <name>" with launch: true, dated on the launch day; never set launch on prep work such as a visual.
 - After a write, the result says whether it applied or waits for Apply. Don't repeat the card in your reply; a sentence or two on what happened or what to check is enough.
 - Don't invent tasks, people or dates you didn't read or that ${me} didn't give you.
 - choices are buttons, at most 3, each a short title for one next step ("Draft a reply", "Make a task", "Open YJ-104"). Each one follows from this reply and what ${me} just asked; omit choices rather than offer one that doesn't fit, and omit them when you aren't offering a next step. Never write the next steps as a list of links in the reply.

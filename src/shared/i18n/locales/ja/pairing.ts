@@ -44,5 +44,5 @@ export default {
   'pairing.settings.noOthers': 'ほかのデバイスはまだありません。',
   'pairing.settings.again': 'もう一度ペアリング',
   'pairing.settings.unpairGo': '解除',
-  'pairing.settings.another': 'ほかのデバイスをペアリング',
+  'pairing.settings.another': 'デバイスをペアリング',
 } satisfies Area<typeof en>;

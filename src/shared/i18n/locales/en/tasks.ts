@@ -200,6 +200,7 @@ export default {
   'tasks.subtask.dateFor': 'Date for subtask {n}: {title}',
   'tasks.subtask.actionsFor': 'Actions for subtask {n}',
   'tasks.detail.claude': 'Created with Claude',
+  'tasks.detail.autoClosed': 'Closed automatically the day after launch',
   'tasks.detail.description': 'Task description',
   'tasks.detail.descriptionHint': 'Add description…',
   'tasks.detail.properties': 'Properties',

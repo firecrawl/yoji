@@ -583,6 +583,8 @@ export default {
   'agents.form.recommended': 'Recommended',
   'agents.form.chose': 'Sent: {label}',
   'agents.run.label': { one: '{count} agent message · {names}', other: '{count} agent messages · {names}' },
+  'agents.quiet.none': 'Nothing for you here. The Captain is working with its crew.',
+  'agents.quiet.latest': 'Latest from {name}',
   'agents.decided.shipped': 'Shipped',
   'agents.decided.closed': 'Closed',
   'agents.decided.answered': 'Answered',

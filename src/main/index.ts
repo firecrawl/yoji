@@ -25,7 +25,7 @@ function applyLanguage(pref: LanguagePref = 'system'): void {
 import { connectData, currentModel, dataClient } from './data';
 import { account, authToken, cancelSignIn, checkServer, finishSignIn, forgetSession, loadSession, onSessionChange, sessionUnreadable, signIn, signOut } from './session';
 import { answerConnect, cancelConnect, connectConvex } from './convexConnect';
-import { deploymentForKey, setUpDeployment } from './deploySetup';
+import { deploymentForKey, setUpDeployment, signInAsOwner } from './deploySetup';
 import { pairDevice } from './pairing';
 import { handledSet } from '../shared/attention';
 import type { Counts, InboxItem } from '../shared/integrations';
@@ -412,6 +412,11 @@ ipcHandle('connect:cancel', () => cancelConnect());
 ipcHandle('setup:keyDeployment', (_e, key: string) => deploymentForKey(String(key ?? '')));
 ipcHandle('setup:deploy', (e, input: { url: string; key: string }) =>
   setUpDeployment({ url: String(input?.url ?? ''), key: String(input?.key ?? '') }, (step) => {
+    if (!e.sender.isDestroyed()) e.sender.send('setup:step', step);
+  }),
+);
+ipcHandle('setup:owner', (e, input: { url: string; key: string }) =>
+  signInAsOwner({ url: String(input?.url ?? ''), key: String(input?.key ?? '') }, (step) => {
     if (!e.sender.isDestroyed()) e.sender.send('setup:step', step);
   }),
 );

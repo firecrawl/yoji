@@ -6,7 +6,7 @@
 // yoji draws a card for each one, and tapping an option sends its reply as your message in the Captain's chat. Without
 // options the card offers Approve ("go on <id or title>") and Deny ("no on <id or title>"). The format is written up in
 // the PR that added it and in the Captain drive's handoffs/ask-card-format.md.
-import { shipMarkers, shipRows, type ShipRow } from './ship';
+import { shipMarkers, shipRows, typedText, type ShipRow } from './ship';
 
 /**
  * A picture on a decision card: `src` is an https URL or a Capy Drive file as `drive://<location>/<path>`, `alt` says
@@ -169,8 +169,9 @@ export function askDecision(text: string, a: Pick<Ask, 'ref' | 'options'>): stri
  * something else, an answer to a sibling, or Capy no longer saying the Captain needs you doesn't close it.
  */
 export function askRows(text: string, yours: readonly string[]): AskRow[] {
+  const typed = yours.map(typedText).filter(Boolean);
   return askMarkers(text).map((a): AskRow => {
-    const chosen = yours.map((t) => askDecision(t, a)).find((x) => x !== null);
+    const chosen = typed.map((t) => askDecision(t, a)).find((x) => x !== null);
     return chosen != null ? { ...a, state: 'chosen', chosen } : { ...a, state: 'open' };
   });
 }

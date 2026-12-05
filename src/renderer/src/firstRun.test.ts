@@ -19,6 +19,8 @@ const bridge = {
   deploymentForKey: vi.fn(async (_key: string): Promise<{ url: string } | { error: string }> => ({ url: 'https://happy-capybara-123.convex.cloud' })),
   checkServer: vi.fn(async (_url: string): Promise<ServerCheck> => ({ ok: false, error: 'That’s a Convex deployment, but yoji isn’t on it yet.', noYoji: true })),
   setUpDeployment: vi.fn(() => new Promise<string | null>(() => undefined)),
+  signInAsOwner: vi.fn(async (_input: { url: string; key: string }): Promise<string | null> => null),
+  signIn: vi.fn(async (_input: { url?: string; code: string }): Promise<string | null> => null),
 };
 vi.mock('./config', () => ({ setConfig: () => undefined, useConfig: () => cfg }));
 vi.mock('./platform', () => ({ bridge }));
@@ -32,7 +34,7 @@ vi.mock('./ProviderMark', () => ({ ProviderMark: () => null }));
 vi.mock('./store', () => ({ openSettings: () => undefined, toast: () => undefined }));
 vi.mock('./Tabs', () => ({ openTab: () => undefined }));
 vi.mock('./AboutYou', () => ({ AboutYou: () => null }));
-vi.mock('./ClaimWait', () => ({ ClaimWaiting: () => null, useSignIn: () => ({ wait: null, run: async () => null }) }));
+vi.mock('./ClaimWait', () => ({ ClaimWaiting: () => null, useSignIn: () => ({ wait: null, run: async (fn: () => Promise<string | null>) => fn() }) }));
 
 const { FirstRun } = await import('./FirstRun');
 
@@ -64,7 +66,7 @@ async function paste(el: HTMLElement, value: string) {
 }
 const advanced = async (el: HTMLElement) => {
   await click(button(el, 'Get started'));
-  await click(button(el, 'Use a deployment you already have'));
+  await click(button(el, 'Use a server you already have'));
 };
 const connect = async (el: HTMLElement) => act(async () => el.querySelector<HTMLFormElement>('.fr-form')!.requestSubmit());
 
@@ -73,7 +75,7 @@ describe('first run’s progress', () => {
     const el = await open({ convexUrl: '' });
     expect(say(el)).toContain('Step 1 of 5 · Welcome');
     await click(button(el, 'Get started'));
-    expect(say(el)).toContain('Step 2 of 5 · Server');
+    expect(say(el)).toContain('Step 2 of 5 · Sign in');
   });
 
   it('goes on at About you when the window reopens after setup signed it in, not back to the server form', async () => {
@@ -108,7 +110,7 @@ describe('Connect with Convex', () => {
     expect(bridge.setUpDeployment).toHaveBeenCalledWith({ url: 'https://happy-capybara-123.convex.cloud', key: KEY });
     expect(say(el)).toContain('Found happy-capybara-123. Setting yoji up on it.');
     expect(el.querySelector('.fr-setup input')).toBeNull();
-    expect(say(el)).not.toContain('Use a deployment you already have');
+    expect(say(el)).not.toContain('Use a server you already have');
   });
 
   it('cancels from the browser step and comes back to the button', async () => {
@@ -131,6 +133,67 @@ describe('Connect with Convex', () => {
     expect(el.querySelector('[role=alert]')?.textContent).toMatch(/Couldn’t reach Convex/);
     expect(el.querySelector('.fr-form input.set-in')).toBeTruthy();
     expect(button(el, 'Try again')).toBeTruthy();
+  });
+});
+
+describe('signing in on a computer with no other device, or one that kept a server', () => {
+  const KEPT = 'https://quiet-heron-512.ca-central-1.convex.cloud';
+
+  it('opens a reinstall that kept its server on Welcome and two plain ways in, with no server field or claim code', async () => {
+    const el = await open({ convexUrl: KEPT, account: null });
+    expect(say(el)).toContain('Welcome to yoji');
+    await click(button(el, 'Get started'));
+    expect(say(el)).toContain('Set up yoji on this computer');
+    expect(button(el, 'Connect with Convex')).toBeTruthy();
+    expect(button(el, 'Pair')).toBeTruthy();
+    expect(el.querySelector('input')).toBeNull();
+    expect(say(el)).not.toMatch(/claim|deployment\b|convex\.cloud|XXXX/i);
+  });
+
+  it('says where a pairing code comes from, keeps the kept server, and pairs straight to About you', async () => {
+    const el = await open({ convexUrl: KEPT, account: null });
+    await click(button(el, 'Get started'));
+    await click(button(el, 'Pair'));
+    expect(say(el)).toContain('On a computer or phone that’s already signed in to yoji, open Settings → Devices → Pair a device.');
+    const [server, code] = el.querySelectorAll<HTMLInputElement>('.fr-form input.set-in');
+    expect(server.value).toBe('quiet-heron-512.ca-central-1');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(code, 'K7QM-4XRP');
+      code.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await connect(el);
+    expect(bridge.signIn).toHaveBeenCalledWith({ url: KEPT, code: 'K7QM-4XRP' });
+    expect(say(el)).toContain('Step 4 of 5 · About you');
+  });
+
+  it('sends someone with no other device back to Connect with Convex from the pairing page', async () => {
+    const el = await open({ convexUrl: '' });
+    await click(button(el, 'Get started'));
+    await click(button(el, 'Pair'));
+    expect(say(el)).toContain('No other device signed in?');
+    await click(button(el, 'Connect with Convex instead'));
+    expect(button(el, 'Connect with Convex')).toBeTruthy();
+  });
+
+  it('signs in as the owner when Connect with Convex finds a yoji that already has one, with no code to type', async () => {
+    bridge.checkServer.mockResolvedValueOnce({ ok: true, url: 'https://happy-capybara-123.convex.cloud', hasOwner: true, claimNeedsCode: true });
+    const el = await open({ convexUrl: '' });
+    await click(button(el, 'Get started'));
+    await click(button(el, 'Connect with Convex'));
+    expect(bridge.signInAsOwner).toHaveBeenCalledWith({ url: 'https://happy-capybara-123.convex.cloud', key: KEY });
+    expect(bridge.setUpDeployment).not.toHaveBeenCalled();
+    expect(say(el)).toContain('yoji is set up');
+    expect(say(el)).not.toContain('XXXX-XXXX');
+  });
+
+  it('keeps the reason on screen when signing in as the owner fails', async () => {
+    bridge.checkServer.mockResolvedValueOnce({ ok: true, url: 'https://happy-capybara-123.convex.cloud', hasOwner: true, claimNeedsCode: true });
+    bridge.signInAsOwner.mockResolvedValueOnce('Convex didn’t accept that key.');
+    const el = await open({ convexUrl: '' });
+    await click(button(el, 'Get started'));
+    await click(button(el, 'Connect with Convex'));
+    expect(el.querySelector('[role=alert]')?.textContent).toBe('Convex didn’t accept that key.');
+    expect(sessionStorage.length).toBe(0);
   });
 });
 

@@ -46,6 +46,7 @@ import { SendLine } from './SendLine';
 import { sendIcon } from './Captains';
 import './Inbox.css';
 import './Agents.css';
+import './cards/cards.css';
 import './AgentsBeta.css';
 import './AgentPanel.css';
 import { keyText, primaryDown } from './platform';

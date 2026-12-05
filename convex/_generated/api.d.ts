@@ -39,6 +39,7 @@ import type * as inbox from "../inbox.js";
 import type * as inboxSource from "../inboxSource.js";
 import type * as integrations from "../integrations.js";
 import type * as integrationsSchema from "../integrationsSchema.js";
+import type * as launchClose from "../launchClose.js";
 import type * as lib from "../lib.js";
 import type * as mirror from "../mirror.js";
 import type * as models from "../models.js";
@@ -116,6 +117,7 @@ declare const fullApi: ApiFromModules<{
   inboxSource: typeof inboxSource;
   integrations: typeof integrations;
   integrationsSchema: typeof integrationsSchema;
+  launchClose: typeof launchClose;
   lib: typeof lib;
   mirror: typeof mirror;
   models: typeof models;

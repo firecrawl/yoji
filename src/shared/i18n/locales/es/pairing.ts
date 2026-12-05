@@ -44,5 +44,5 @@ export default {
   'pairing.settings.noOthers': 'Todavía no hay otros dispositivos.',
   'pairing.settings.again': 'Vincular de nuevo',
   'pairing.settings.unpairGo': 'Desvincular',
-  'pairing.settings.another': 'Vincular otro dispositivo',
+  'pairing.settings.another': 'Vincular un dispositivo',
 } satisfies Area<typeof en>;
