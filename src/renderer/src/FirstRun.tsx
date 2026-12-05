@@ -4,7 +4,8 @@
 // device that's signed in, plus a folded way for a deployment you already have; the account, created on a new server and
 // signed in to on one that has an owner, or, when yoji set the server up or signed in itself, a confirmation that it did; your name and email (AboutYou.tsx); then the tools of
 // your day, with launch at login, off until you turn it on. The last two are optional. A relaunch comes back to the sign-in
-// step, or to About you once an account is signed in. Enter continues and Esc goes back. Capy isn't asked for here: only Captains need it, so the starter Captain in Agents explains and connects it the
+// step, or to About you once an account is signed in. Enter continues and Esc goes back. Every page has Server and sign-in in
+// the footer's corner (SignInSheet), so no page can trap anyone, and a server with an owner takes a pairing code or its deploy key. Capy isn't asked for here: only Captains need it, so the starter Captain in Agents explains and connects it the
 // first time you go to use one. setupGate's showsFirstRun decides when it shows, and finishing it turns on the
 // getting-started checklist on Tasks (GettingStarted, below).
 import { createContext, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
@@ -13,7 +14,7 @@ import type { ServerCheck } from '../../shared/bridge';
 import type { Provider } from '../../shared/integrations';
 import { deploymentName, deploymentUrl, deploymentUrlProblem } from '../../shared/accounts';
 import { typedServer } from '../../shared/pairing';
-import { DASHBOARD_SETTINGS, readPastedServer } from '../../shared/deploySetup';
+import { DASHBOARD_SETTINGS, cloudName, readPastedServer } from '../../shared/deploySetup';
 import { showsChecklist } from '../../shared/setupGate';
 import { goPage, openQuick } from './actions';
 import { Blossom } from './Blossom';
@@ -54,6 +55,8 @@ export function FirstRun(): ReactElement {
   const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
   const [server, setServer] = useState<ServerCheck | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [entry, setEntry] = useState<{ way?: Way; n: number }>({ n: 0 });
+  const [sheet, setSheet] = useState(false);
   const move = (next: number) => {
     setDir(next < step ? 'back' : 'fwd');
     setStep(next);
@@ -68,8 +71,27 @@ export function FirstRun(): ReactElement {
     openTab({ kind: 'tasks' });
   };
   const back = step === 1 || (step === 2 && !setUp) || step === 4 ? () => move(step - 1) : undefined;
-  const keys = useRef({ step, back, go, finish });
-  keys.current = { step, back, go, finish };
+  const reroute = (way: Way) => {
+    setSheet(false);
+    sessionStorage.removeItem(SET_UP);
+    setServer(null);
+    setEntry((e) => ({ way, n: e.n + 1 }));
+    go(1);
+  };
+  const startOver = () => {
+    setSheet(false);
+    sessionStorage.removeItem(SET_UP);
+    setServer(null);
+    setEntry((e) => ({ n: e.n + 1 }));
+    move(0);
+  };
+  const toSettings = async () => {
+    setSheet(false);
+    await finish();
+    openSettings('devices');
+  };
+  const keys = useRef({ step, back, go, finish, sheet });
+  keys.current = { step, back, go, finish, sheet };
   // On the document, and added before the app's own shortcuts (keyboard.ts, installed by App after this mounts), so
   // Enter and Esc work wherever focus is and no app shortcut runs behind this screen. Fields and buttons keep Enter.
   useEffect(() => {
@@ -77,10 +99,13 @@ export function FirstRun(): ReactElement {
       e.stopImmediatePropagation();
       if (e.defaultPrevented || e.isComposing) return;
       const now = keys.current;
-      if (e.key === 'Escape' && now.back) {
+      if (e.key === 'Escape' && now.sheet) {
+        e.preventDefault();
+        setSheet(false);
+      } else if (e.key === 'Escape' && now.back) {
         e.preventDefault();
         now.back();
-      } else if (e.key === 'Enter' && now.step === 4 && !(e.target instanceof Element && e.target.closest('input, button, textarea, a'))) {
+      } else if (e.key === 'Enter' && now.step === 4 && !now.sheet && !(e.target instanceof Element && e.target.closest('input, button, textarea, a'))) {
         e.preventDefault();
         void now.finish();
       }
@@ -111,6 +136,8 @@ export function FirstRun(): ReactElement {
               <SetUpDone url={cfg?.convexUrl ?? ''} onNext={() => go(3)} />
             ) : step === 1 || (step === 2 && !server?.ok) ? (
               <Server
+                key={entry.n}
+                initialWay={entry.way}
                 check={server}
                 onCheck={setServer}
                 onNext={() => go(2)}
@@ -139,8 +166,14 @@ export function FirstRun(): ReactElement {
           ))}
           <span className="fr-sr">{t('shell.fr.stepNamed', { n: step + 1, total: STEPS.length, name: t(STEPS[step]) })}</span>
         </div>
-        <div className="fr-back" />
+        <div className="fr-back fr-more">
+          <button type="button" className="btn ghost fr-backbtn" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}>
+            {I.gear}
+            {t('shell.fr.more')}
+          </button>
+        </div>
       </footer>
+      {sheet ? <SignInSheet signedIn={!!cfg?.account} url={cfg?.convexUrl || (server?.ok ? server.url : '')} onWay={reroute} onStartOver={startOver} onSettings={() => void toSettings()} onClose={() => setSheet(false)} /> : null}
     </div>
   );
 }
@@ -180,6 +213,50 @@ export function Foot({ back, backLabel, children }: { back?: () => void; backLab
   );
 }
 
+/**
+ * Server and sign-in, from the corner of every first-run page, so no page can trap anyone: what this computer is on,
+ * each way to sign in, and starting over. Once signed in it opens Settings instead, finishing the flow on the way.
+ */
+function SignInSheet({ signedIn, url, onWay, onStartOver, onSettings, onClose }: { signedIn: boolean; url: string; onWay: (way: Way) => void; onStartOver: () => void; onSettings: () => void; onClose: () => void }): ReactElement {
+  const t = useT();
+  const item = (label: string, note: string, run: () => void, first = false) => (
+    <button type="button" className="fr-sheet-item" autoFocus={first} onClick={run}>
+      <b>{label}</b>
+      <span>{note}</span>
+    </button>
+  );
+  return (
+    <div className="fr-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="fr-sheet" role="dialog" aria-modal="true" aria-label={t('shell.fr.more')}>
+        <header>
+          <b>{t('shell.fr.more')}</b>
+          <button type="button" className="ib" aria-label={t('shell.dismiss')} title={t('shell.dismiss')} onClick={onClose}>
+            {I.x}
+          </button>
+        </header>
+        <dl className="fr-sheet-facts">
+          <dt>{t('settings.pair.server')}</dt>
+          <dd>{url ? deploymentName(url) : t('shell.fr.sheet.noServer')}</dd>
+          <dt>{t('shell.fr.sheet.computer')}</dt>
+          <dd>{t(signedIn ? 'shell.fr.sheet.signedIn' : 'shell.fr.sheet.notSignedIn')}</dd>
+        </dl>
+        <div className="fr-sheet-items">
+          {signedIn ? (
+            item(t('shell.fr.sheet.settings'), t('shell.fr.sheet.settings.note'), onSettings, true)
+          ) : (
+            <>
+              {item(t('shell.fr.sheet.pair'), t('shell.fr.sheet.pair.note'), () => onWay('pair'), true)}
+              {item(t('shell.fr.sheet.own'), t('shell.fr.sheet.own.note'), () => onWay('own'))}
+              {item(t('shell.connect.go'), t('shell.fr.start.new.note'), () => onWay('start'))}
+            </>
+          )}
+          {signedIn ? null : item(t('shell.fr.sheet.startOver'), t('shell.fr.sheet.startOver.note'), onStartOver)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** A status line under a field: working, fine or why not, with `commands` set as code. */
 export function Status({ kind, children }: { kind: 'busy' | 'ok' | 'bad'; children: string }): ReactElement {
   return (
@@ -206,11 +283,11 @@ const DEVICES = (
   </svg>
 );
 
-function Server({ check, onCheck, onNext, onSignedIn, onPaired, back }: { check: ServerCheck | null; onCheck: (c: ServerCheck | null) => void; onNext: () => void; onSignedIn: () => void; onPaired: () => void; back?: () => void }): ReactElement {
+function Server({ initialWay, check, onCheck, onNext, onSignedIn, onPaired, back }: { initialWay?: Way; check: ServerCheck | null; onCheck: (c: ServerCheck | null) => void; onNext: () => void; onSignedIn: () => void; onPaired: () => void; back?: () => void }): ReactElement {
   const cfg = useConfig();
   const dev = (import.meta.env.DEV && (import.meta.env.VITE_CONVEX_URL as string | undefined)) || '';
   const [url, setUrl] = useState(() => (check?.ok ? check.url : cfg?.convexUrl || dev));
-  const [way, setWay] = useState<Way>(() => (check || dev ? 'own' : 'start'));
+  const [way, setWay] = useState<Way>(() => initialWay ?? (check || dev ? 'own' : 'start'));
   const [failed, setFailed] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
@@ -259,7 +336,7 @@ function Server({ check, onCheck, onNext, onSignedIn, onPaired, back }: { check:
     if ('error' in found) return onCheck({ ok: false, error: found.error });
     await use({ url: found.url, key: pasted.key });
   };
-  if (way === 'pair') return <Pair onPaired={onPaired} onConnect={() => setWay('start')} back={() => setWay('start')} />;
+  if (way === 'pair') return <Pair onPaired={onPaired} onConnect={() => setWay('start')} onOwn={() => setWay('own')} back={() => setWay('start')} />;
   const setup = !busy && check && !check.ok && check.noYoji;
   const away = connecting || settingUp;
   const toStart = () => {
@@ -390,7 +467,7 @@ function Server({ check, onCheck, onNext, onSignedIn, onPaired, back }: { check:
  * shows (Settings → Devices → Pair a device on a computer, the same on the phone). A claim code works here too, for
  * someone who set a server up from source. Anyone with no other device goes back to Connect with Convex.
  */
-function Pair({ onPaired, onConnect, back }: { onPaired: () => void; onConnect: () => void; back: () => void }): ReactElement {
+function Pair({ onPaired, onConnect, onOwn, back }: { onPaired: () => void; onConnect: () => void; onOwn: () => void; back: () => void }): ReactElement {
   const cfg = useConfig();
   const [server, setServer] = useState(() => (cfg?.convexUrl ? deploymentName(cfg.convexUrl) : ''));
   const [code, setCode] = useState('');
@@ -446,10 +523,18 @@ function Pair({ onPaired, onConnect, back }: { onPaired: () => void; onConnect: 
         {error ? <Status kind="bad">{error}</Status> : null}
       </div>
       <p className="fr-note">
-        {t('shell.fr.pair.none')}{' '}
-        <button type="button" className="fr-inline" onClick={onConnect}>
-          {t('shell.connect.instead')}
-        </button>
+        {rich(t('shell.fr.pair.none'), {
+          key: (
+            <button key="key" type="button" className="fr-inline" onClick={onOwn}>
+              {t('shell.fr.pair.useKey')}
+            </button>
+          ),
+          convex: (
+            <button key="convex" type="button" className="fr-inline" onClick={onConnect}>
+              {t('shell.fr.pair.useConvex')}
+            </button>
+          ),
+        })}
       </p>
       <Foot back={back}>
         <button className="btn pri" type="submit" disabled={!ready || busy}>
@@ -482,20 +567,36 @@ function SetUpDone({ url, onNext }: { url: string; onNext: () => void }): ReactE
   );
 }
 
+/** How a computer shows it's the owner of a server that has one: a pairing code from a signed-in device, or the deployment's deploy key. */
+type Proof = 'code' | 'key';
+
+/** The Convex dashboard's settings page for one deployment, where its deploy keys are made. */
+export const dashboardFor = (name: string): string => `https://dashboard.convex.dev/d/${name}/settings`;
+
+/**
+ * The account step. On a new server it creates the owner account. On one that has an owner it signs this computer in,
+ * with whichever proof the person has: a pairing code from a device that's signed in, or a deploy key for the deployment
+ * (signInAsOwner, the key used once and never kept). A deploy key typed where the code goes counts too.
+ */
 function Account({ server, onNext, back }: { server: Extract<ServerCheck, { ok: true }>; onNext: () => void; back?: () => void }): ReactElement {
   const owned = server.hasOwner;
-  const [name, setName] = useState('');
+  const cloud = cloudName(server.url);
+  const name = cloud ?? deploymentName(server.url);
+  const [proof, setProof] = useState<Proof>('code');
+  const [who, setWho] = useState('');
   const [code, setCode] = useState('');
+  const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { wait, run } = useSignIn();
   const t = useT();
-  const ready = !!code.trim() || (!owned && !server.claimNeedsCode);
+  const byKey = owned && (proof === 'key' || code.includes('|'));
+  const ready = byKey ? !!(proof === 'key' ? key : code).trim() : !!code.trim() || (!owned && !server.claimNeedsCode);
   const submit = async () => {
     if (!ready || busy) return;
     setBusy(true);
     setError(null);
-    const why = await run(() => bridge.signIn({ url: server.url, code, ...(owned || !name.trim() ? {} : { name }) }));
+    const why = byKey ? await bridge.signInAsOwner({ url: server.url, key: (proof === 'key' ? key : code).trim() }) : await run(() => bridge.signIn({ url: server.url, code, ...(owned || !who.trim() ? {} : { name: who }) }));
     setBusy(false);
     if (why !== null) return setError(why || null);
     setConfig(await bridge.getConfig());
@@ -503,6 +604,10 @@ function Account({ server, onNext, back }: { server: Extract<ServerCheck, { ok: 
   };
   const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => {
     set(e.target.value);
+    setError(null);
+  };
+  const pick = (next: Proof) => {
+    setProof(next);
     setError(null);
   };
   if (wait) {
@@ -520,7 +625,16 @@ function Account({ server, onNext, back }: { server: Extract<ServerCheck, { ok: 
         void submit();
       }}
     >
-      <Head eyebrow={t('shell.fr.yourAccount')} title={owned ? t('settings.devices.signIn') : t('settings.devices.create')} lead={owned ? t('shell.fr.account.owned') : t('shell.fr.account.new')} />
+      <Head eyebrow={t('shell.fr.yourAccount')} title={owned ? t('settings.devices.signIn') : t('settings.devices.create')} lead={owned ? t('shell.fr.account.owned', { name }) : t('shell.fr.account.new')} />
+      {owned ? (
+        <div className="seg fr-proof" role="radiogroup" aria-label={t('shell.fr.account.proof')}>
+          {(['code', 'key'] as const).map((p) => (
+            <button key={p} type="button" role="radio" aria-checked={proof === p} className={proof === p ? 'on' : ''} onClick={() => pick(p)}>
+              {t(p === 'code' ? 'shell.fr.account.byCode' : 'shell.fr.account.byKey')}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="fr-fields">
         {owned ? null : (
           <label className="fr-field">
@@ -528,21 +642,52 @@ function Account({ server, onNext, back }: { server: Extract<ServerCheck, { ok: 
               {t('settings.profile.name')}
               <em>{t('shell.optional')}</em>
             </span>
-            <input className="set-in" autoFocus value={name} autoComplete="name" placeholder={t('settings.profile.yourName')} onChange={edit(setName)} />
+            <input className="set-in" autoFocus value={who} autoComplete="name" placeholder={t('settings.profile.yourName')} onChange={edit(setWho)} />
           </label>
         )}
-        {owned || server.claimNeedsCode ? (
+        {owned && proof === 'key' ? (
+          <>
+            <div className="fr-help">
+              {cloud ? (
+                <ol className="fr-steps-list">
+                  <li>
+                    <span>{t('shell.fr.account.key1', { name })}</span>
+                    <a className="btn" href={dashboardFor(name)} target="_blank" rel="noreferrer">
+                      {t('shell.fr.server.openConvex')}
+                    </a>
+                  </li>
+                  <li>{t('shell.fr.account.key2')}</li>
+                  <li>{t('shell.fr.account.key3')}</li>
+                </ol>
+              ) : (
+                <span>{t('shell.fr.account.keySelfHosted')}</span>
+              )}
+            </div>
+            <label className="fr-field">
+              <span>{t(cloud ? 'shell.fr.account.keyLabel' : 'shell.fr.account.adminKeyLabel')}</span>
+              <input className={`set-in ${error ? 'bad' : ''}`} autoFocus type="password" value={key} spellCheck={false} autoComplete="off" onChange={edit(setKey)} />
+            </label>
+          </>
+        ) : owned || server.claimNeedsCode ? (
           <label className="fr-field">
             <span>
               {t('settings.devices.code')}
               <em>{owned ? t('shell.fr.account.codeOwned') : t('shell.fr.account.claim')}</em>
             </span>
-            <input className={`set-in code ${error ? 'bad' : ''}`} autoFocus={owned} value={code} spellCheck={false} autoCapitalize="characters" autoComplete="one-time-code" placeholder={owned ? 'XXXX-XXXX' : t('shell.fr.account.claim')} onChange={edit(setCode)} />
+            <input className={`set-in code ${error ? 'bad' : ''}`} autoFocus={owned} type={code.includes('|') ? 'password' : 'text'} value={code} spellCheck={false} autoCapitalize="characters" autoComplete="one-time-code" placeholder={owned ? 'XXXX-XXXX' : t('shell.fr.account.claim')} onChange={edit(setCode)} />
           </label>
         ) : null}
-        {error ? <Status kind="bad">{error}</Status> : null}
+        {busy && byKey ? <Status kind="busy">{t('shell.fr.account.keySigningIn', { name })}</Status> : error ? <Status kind="bad">{error}</Status> : null}
       </div>
-      <Foot back={back}>
+      {owned && proof === 'code' ? (
+        <p className="fr-note">
+          {t('shell.fr.account.codeWhere', { name })} {t('shell.fr.account.noDevice')}{' '}
+          <button type="button" className="fr-inline" onClick={() => pick('key')}>
+            {t('shell.fr.account.useKey')}
+          </button>
+        </p>
+      ) : null}
+      <Foot back={busy ? undefined : back}>
         <button className="btn pri" type="submit" disabled={!ready || busy}>
           {busy ? (owned ? t('settings.devices.signingIn') : t('settings.devices.creating')) : owned ? t('settings.devices.signIn') : t('settings.devices.createAccount')}
         </button>

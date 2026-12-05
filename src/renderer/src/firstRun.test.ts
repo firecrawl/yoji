@@ -171,8 +171,16 @@ describe('signing in on a computer with no other device, or one that kept a serv
     await click(button(el, 'Get started'));
     await click(button(el, 'Pair'));
     expect(say(el)).toContain('No other device signed in?');
-    await click(button(el, 'Connect with Convex instead'));
+    await click(button(el, 'connect with Convex'));
     expect(button(el, 'Connect with Convex')).toBeTruthy();
+  });
+
+  it('offers a deploy key from the pairing page to someone with no other device', async () => {
+    const el = await open({ convexUrl: '' });
+    await click(button(el, 'Get started'));
+    await click(button(el, 'Pair'));
+    await click(button(el, 'Sign in with your deployment’s deploy key'));
+    expect(say(el)).toContain('Use your own deployment');
   });
 
   it('signs in as the owner when Connect with Convex finds a yoji that already has one, with no code to type', async () => {
