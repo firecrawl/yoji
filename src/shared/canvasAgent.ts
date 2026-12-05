@@ -6,8 +6,10 @@
 import stored from '@private/agent';
 
 type Stored = typeof stored;
-export type CanvasId = Stored extends { id: infer I extends string } ? I : 'mcp';
-export const CANVAS = ((stored as { id?: string }).id ?? 'mcp') as CanvasId;
+/** The id a build without private/ uses, and so the backend this app carries (scripts/backendKit.mjs). */
+export const NEUTRAL_CANVAS = 'mcp';
+export type CanvasId = Stored extends { id: infer I extends string } ? I : typeof NEUTRAL_CANVAS;
+export const CANVAS = ((stored as { id?: string }).id ?? NEUTRAL_CANVAS) as CanvasId;
 /** Its env vars' prefix: its OAuth client id is read from <prefix>_CLIENT_ID. */
 export const CANVAS_ENV = CANVAS.toUpperCase();
 /** What Settings, Agents and the Inbox call it. */

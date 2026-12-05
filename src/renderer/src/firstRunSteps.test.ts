@@ -11,7 +11,7 @@ import type { ConfigState } from '../../shared/bridge';
 const URL_ = 'https://quiet-otter-123.convex.cloud';
 const bridge = vi.hoisted(() => ({
   saveConfig: vi.fn(async (patch: object) => patch),
-  checkServer: vi.fn(),
+  checkServer: vi.fn(async (_url: string): Promise<unknown> => ({ ok: false, error: 'Couldn’t reach quiet-otter-123.convex.cloud.' })),
   getConfig: vi.fn(async () => ({ welcome: 'flow', convexUrl: 'https://quiet-otter-123.convex.cloud', account: { id: 'a1' } })),
 }));
 vi.mock('./platform', () => ({ bridge, inElectron: true }));
@@ -46,6 +46,7 @@ afterEach(() => {
 
 describe('first run', () => {
   it('goes from your name and email to Your day, five steps with no Capy key', () => {
+    sessionStorage.setItem('yoji.firstRun.inFlow', '1');
     setConfig({ welcome: 'flow', convexUrl: URL_, account: { id: 'a1' } } as unknown as ConfigState);
     const host = document.body.appendChild(document.createElement('div'));
     root = createRoot(host);
@@ -59,6 +60,7 @@ describe('first run', () => {
   });
 
   it('offers launch at login on Your day, off until you turn it on', async () => {
+    sessionStorage.setItem('yoji.firstRun.inFlow', '1');
     setConfig({ welcome: 'flow', convexUrl: URL_, account: { id: 'a1' }, launchAtLogin: false } as unknown as ConfigState);
     const host = document.body.appendChild(document.createElement('div'));
     root = createRoot(host);
@@ -71,13 +73,13 @@ describe('first run', () => {
     expect(bridge.saveConfig).toHaveBeenCalledWith({ launchAtLogin: true });
   });
 
-  it('comes back to the server step after a relaunch there, not to Welcome', () => {
+  it('comes back to Welcome and its two ways in after a relaunch on the sign-in step, never to a half-filled form', () => {
     setConfig({ welcome: 'flow', convexUrl: '' } as unknown as ConfigState);
     const host = document.body.appendChild(document.createElement('div'));
     root = createRoot(host);
     act(() => root!.render(createElement(FirstRun)));
-    expect(host.querySelector('.fr-steps')?.getAttribute('aria-label')).toBe('Step 2 of 5');
-    expect(host.querySelector('.convex-connect')).not.toBeNull();
+    expect(host.querySelector('.fr-steps')?.getAttribute('aria-label')).toBe('Step 1 of 5');
+    expect([...host.querySelectorAll('.fr-actions button')].map((b) => b.textContent)).toEqual(['Get started', 'I already use yoji']);
   });
 
   it('confirms that yoji set the server up and signed in, then goes on to step 4, one step at a time', async () => {
@@ -86,8 +88,14 @@ describe('first run', () => {
     const host = document.body.appendChild(document.createElement('div'));
     root = createRoot(host);
     act(() => root!.render(createElement(FirstRun)));
-    expect(host.querySelector('.fr-steps')?.getAttribute('aria-label')).toBe('Step 2 of 5');
-    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Use a server you already have')!.click());
+    expect(host.querySelector('.fr-steps')?.getAttribute('aria-label')).toBe('Step 1 of 5');
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'I already use yoji')!.click());
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Other ways to sign in')!.click());
+    await act(async () => {
+      const input = host.querySelector<HTMLInputElement>('.fr-form input.set-in')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, URL_);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     await act(async () => host.querySelector<HTMLFormElement>('form')!.requestSubmit());
     await act(async () => host.querySelector<HTMLButtonElement>('.setup-done')!.click());
     expect(host.querySelector('.fr-steps')?.getAttribute('aria-label')).toBe('Step 3 of 5');
@@ -96,12 +104,13 @@ describe('first run', () => {
     expect(host.textContent).not.toContain('Back');
     await act(async () => host.querySelector<HTMLFormElement>('form')!.requestSubmit());
     expect(host.querySelector('.fr-steps')?.getAttribute('aria-label')).toBe('Step 4 of 5');
-    expect(sessionStorage.length).toBe(0);
+    expect(sessionStorage.getItem('yoji.firstRun.setUp')).toBeNull();
   });
 
-  it('still confirms the setup when signing in reloaded the page, and not after a relaunch', () => {
+  it('still confirms the setup when signing in reloaded the page, and after a relaunch says Welcome back instead', () => {
     setConfig({ welcome: 'flow', convexUrl: URL_, account: { id: 'a1' } } as unknown as ConfigState);
     sessionStorage.setItem('yoji.firstRun.setUp', '1');
+    sessionStorage.setItem('yoji.firstRun.inFlow', '1');
     const host = document.body.appendChild(document.createElement('div'));
     root = createRoot(host);
     act(() => root!.render(createElement(FirstRun)));
@@ -111,6 +120,7 @@ describe('first run', () => {
     sessionStorage.clear();
     root = createRoot(host);
     act(() => root!.render(createElement(FirstRun)));
-    expect(host.querySelector('.fr-steps')?.getAttribute('aria-label')).toBe('Step 4 of 5');
+    expect(host.querySelector('.fr-steps')?.getAttribute('aria-label')).toBe('Step 1 of 5');
+    expect(host.querySelector('h1')?.textContent).toBe('Welcome back');
   });
 });

@@ -26,7 +26,8 @@ export type ConnectAnswer = { accept: boolean } | { team: string };
 /** Where Connect with Convex left off: a deployment (with a key when yoji still has to be set up on it), why not, or cancelled. */
 export type ConnectResult = { url: string; key?: string } | { error: string } | { cancelled: true };
 
-export type ServerCheck = { ok: true; url: string; hasOwner: boolean; claimNeedsCode: boolean } | { ok: false; error: string; noYoji?: true };
+/** A deployment as first run checks it. `outdated`: it runs an older yoji backend than this app (shared/backend.ts). */
+export type ServerCheck = { ok: true; url: string; hasOwner: boolean; claimNeedsCode: boolean; outdated: boolean } | { ok: false; error: string; noYoji?: true };
 
 /**
  * A claim code's sign-in waiting for the owner's yes in the setup terminal (shared/claim.ts), as a window sees it: the
@@ -182,8 +183,9 @@ export interface YojiBridge {
    */
   setUpDeployment(input: { url: string; key: string }): Promise<string | null>;
   /**
-   * Signs this computer in as the owner of a deployment yoji is already on, with a deploy key for it, pushing nothing.
-   * The key is used once and never saved. Answers null once signed in, or why not.
+   * Signs this computer in as the owner of a deployment yoji is already on, with a deploy key for it. A deployment on an
+   * older backend than this app is updated to this app's first, with the same steps setUpDeployment takes. The key is
+   * used once and never saved. Answers null once signed in, or why not.
    */
   signInAsOwner(input: { url: string; key: string }): Promise<string | null>;
   /** The URL of the Convex Cloud deployment a deploy key is for, from Convex's API, or why not. The key isn't kept. */

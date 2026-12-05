@@ -8,7 +8,7 @@
 // Before yoji accounts, a computer kept a shared access key here: accessKeyEnc and accessKeyPlain in settings.json,
 // and userData/access-key. Nothing accepts it any more, so loading the settings deletes all three.
 import { app, safeStorage, type Rectangle } from 'electron';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DEFAULT_THEME, type Theme, type Welcome, type YojiConfig } from '../shared/bridge';
 import { isTheme } from '../shared/theme';
@@ -125,7 +125,24 @@ export const isFirstRun = (): boolean => firstRun;
 
 function write(): void {
   mkdirSync(dirname(file()), { recursive: true });
-  writeFileSync(file(), JSON.stringify(stored, null, 2));
+  writeWhole(file(), JSON.stringify(stored, null, 2));
+}
+
+/**
+ * Writes a file whole or not at all: to a file beside it, then renamed over it. A yoji killed mid-write (an installer
+ * closing it to upgrade, a crash, a power cut) keeps the last good copy, where a plain write could leave an empty
+ * settings.json or session.json that reads as never set up or signed out. A rename the disk refuses (an antivirus
+ * holding the file on Windows) falls back to writing in place.
+ */
+export function writeWhole(path: string, data: string, mode?: number): void {
+  const next = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(next, data, mode === undefined ? undefined : { mode });
+    renameSync(next, path);
+  } catch {
+    rmSync(next, { force: true });
+    writeFileSync(path, data, mode === undefined ? undefined : { mode });
+  }
 }
 
 export function settings(): YojiConfig {

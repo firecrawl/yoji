@@ -8,7 +8,7 @@ import { deploymentName } from '../../shared/accounts';
 import type { ServerCheck } from '../../shared/bridge';
 import { cloudName, dashboardUrl, SETUP_STEPS, type SetupStep } from '../../shared/deploySetup';
 import { useT } from '../../shared/i18n/react';
-import { Head } from './FirstRun';
+import { Head, Status } from './FirstRun';
 import { bridge } from './platform';
 
 /** The commands the command-line way runs, in order. They stay in English: they're what you type. */
@@ -136,10 +136,7 @@ export function DeploySetup({ url, initialKey, onStart, onBusy, onSignedIn, onFo
         </label>
       )}
       {error ? (
-        <div className="fr-status bad" role="alert">
-          <i />
-          <span>{error}</span>
-        </div>
+        <Status kind="bad">{error}</Status>
       ) : cloud ? (
         <p className="fr-note">{t('shell.setup.note')}</p>
       ) : null}

@@ -42,6 +42,10 @@ const server = {
   refresh: 'rotate' as 'rotate' | 'ended' | 'offline',
   /** Which yoji the deployment runs, for the first-run server check: today's, one from before account:status, none, or it can't be reached. */
   yoji: 'current' as 'current' | 'older' | 'none' | 'offline',
+  /** The backend version account:status reports (shared/backend.ts), or undefined for one from before it reported one. */
+  version: 1 as number | undefined,
+  /** Whether a backend from before versions has account:setDetails, the newest function first run calls. */
+  setDetails: true,
   /** What claim:request answers, one read each; the last one stays. */
   answers: ['waiting'] as RequestState[],
   n: 0,
@@ -65,11 +69,13 @@ vi.mock('convex/browser', () => ({
       if (server.yoji === 'none' || (server.yoji === 'older' && fn === 'account:status')) throw new Error(`[Request ID: 1] Server Error\nCould not find public function for '${fn}'. Did you forget to run \`npx convex dev\`?`);
       if (fn === 'data:snapshot') throw new Error(SIGN_IN);
       if (fn === 'claim:request') return server.answers.length > 1 ? server.answers.shift() : server.answers[0];
-      return { hasOwner: server.hasOwner, signedIn: false, claimNeedsCode: false };
+      return { hasOwner: server.hasOwner, signedIn: false, claimNeedsCode: false, ...(server.version === undefined ? {} : { version: server.version }) };
     }
     async mutation(ref: never, args: Record<string, unknown>) {
       const fn = getFunctionName(ref);
       server.calls.push({ fn, args, auth: this.auth });
+      if (fn === 'account:setDetails' && !server.setDetails) throw new Error(`[CONVEX M(${fn})] [Request ID: 3] Server Error\nCould not find public function for '${fn}'. Did you forget to run \`npx convex dev\`?`);
+      if (fn === 'account:setDetails' && 'versionCheck' in args) throw new Error('[Request ID: 4] Server Error\nArgumentValidationError: Object contains extra field `versionCheck` that is not in the validator.');
       if (fn !== 'pairing:start') return null;
       if (server.pairing === 'refused') throw Object.assign(new Error('[CONVEX M(pairing:start)] Uncaught ConvexError'), { data: PAIR_REFUSED });
       if (server.pairing === 'older' && 'refreshToken' in args) throw new Error('[Request ID: 2] Server Error\nArgumentValidationError: Object contains extra field `refreshToken` that is not in the validator.');
@@ -136,7 +142,7 @@ beforeEach(() => {
   Object.defineProperty(process, 'resourcesPath', { value: resources, configurable: true });
   encryption = { available: true, fails: false, backend: 'gnome_libsecret' };
   runOn('darwin');
-  Object.assign(server, { hasOwner: true, calls: [], refresh: 'rotate', yoji: 'current', answers: ['waiting'], n: 0, pairing: 'code' });
+  Object.assign(server, { hasOwner: true, calls: [], refresh: 'rotate', yoji: 'current', version: 1, setDetails: true, answers: ['waiting'], n: 0, pairing: 'code' });
   tokenExp = Math.floor(Date.now() / 1000) + 3600;
   writeFileSync(settingsFile(), JSON.stringify({ convexUrl: URL_ }));
 });
@@ -479,7 +485,7 @@ describe('first run and the getting-started checklist', () => {
 
     app.config.saveSettings({ welcome: 'flow' });
     server.hasOwner = false;
-    expect(await app.session.checkServer(` ${URL_}/ `)).toEqual({ ok: true, url: URL_, hasOwner: false, claimNeedsCode: false });
+    expect(await app.session.checkServer(` ${URL_}/ `)).toEqual({ ok: true, url: URL_, hasOwner: false, claimNeedsCode: false, outdated: false });
     expect(await app.session.signIn({ url: URL_, code: 'c-setup', name: ' Ada Lovelace ' })).toBeNull();
     expect(server.calls.find((c) => c.fn === 'auth:signIn')?.args).toEqual({ provider: 'code', params: { code: 'c-setup', name: 'Ada Lovelace', ...FROM } });
     expect(server.calls.at(-1)).toMatchObject({ fn: 'prefs:set', args: { name: 'profileName', value: 'Ada Lovelace' }, auth: jwt(1) });
@@ -510,7 +516,7 @@ describe('first run and the getting-started checklist', () => {
   it('tells apart an unreachable server, a Convex deployment without yoji and an older yoji', async () => {
     const { checkServer } = (await relaunch()).session;
     expect(await checkServer('yourdeployment')).toMatchObject({ ok: false, error: expect.stringMatching(/full URL/) });
-    expect(await checkServer(' Happy-Otter-123 ')).toEqual({ ok: true, url: 'https://happy-otter-123.convex.cloud', hasOwner: true, claimNeedsCode: false });
+    expect(await checkServer(' Happy-Otter-123 ')).toEqual({ ok: true, url: 'https://happy-otter-123.convex.cloud', hasOwner: true, claimNeedsCode: false, outdated: false });
     expect(await checkServer('https://quiet-otter-512.convex.site')).toMatchObject({ ok: false, error: expect.stringMatching(/ends in \.convex\.cloud/) });
     expect(await checkServer('ftp://example.com')).toMatchObject({ ok: false, error: expect.stringMatching(/full URL/) });
     server.yoji = 'offline';
@@ -520,8 +526,26 @@ describe('first run and the getting-started checklist', () => {
     server.yoji = 'older';
     expect(await checkServer(URL_)).toMatchObject({ ok: false, error: expect.stringMatching(/older yoji/) });
     server.yoji = 'current';
-    expect(await checkServer(URL_)).toEqual({ ok: true, url: URL_, hasOwner: true, claimNeedsCode: false });
+    expect(await checkServer(URL_)).toEqual({ ok: true, url: URL_, hasOwner: true, claimNeedsCode: false, outdated: false });
     expect(server.calls.every((c) => c.auth === null)).toBe(true);
+  });
+
+  it('tells a backend older than this app by its version, or by the newest first-run function on one from before versions, writing nothing', async () => {
+    const { checkServer } = (await relaunch()).session;
+    server.version = 0;
+    expect(await checkServer(URL_)).toMatchObject({ ok: true, outdated: true });
+    server.version = undefined;
+    server.setDetails = false;
+    expect(await checkServer(URL_)).toMatchObject({ ok: true, outdated: true });
+    server.setDetails = true;
+    expect(await checkServer(URL_)).toMatchObject({ ok: true, outdated: false });
+    const probes = server.calls.filter((c) => c.fn === 'account:setDetails');
+    expect(probes).toHaveLength(2);
+    expect(probes.every((c) => JSON.stringify(c.args) === '{"versionCheck":true}' && c.auth === null)).toBe(true);
+    server.version = 1;
+    server.calls = [];
+    expect(await checkServer(URL_)).toMatchObject({ ok: true, outdated: false });
+    expect(server.calls.map((c) => c.fn)).toEqual(['account:status']);
   });
 
   it('asks for https before it talks to a backend on another computer', async () => {
@@ -711,6 +735,33 @@ describe('sign-ins on Windows and Linux', () => {
     const app = await relaunch(false);
     expect(app.state()).toMatchObject({ account: 'example', sessionUnreadable: false });
     expect(JSON.parse(readFileSync(sessionFile(), 'utf8')).enc).toBe(Buffer.from('sealed:refresh-1').toString('base64'));
+  });
+
+  it('keeps the sign-in through an upgrade or a reinstall that kept app data, on Windows, Mac and Linux, and never opens first run again', async () => {
+    for (const os of ['win32', 'darwin', 'linux'] as const) {
+      runOn(os);
+      rmSync(sessionFile(), { force: true });
+      rmSync(plainSession(), { force: true });
+      const first = await relaunch(os === 'darwin');
+      expect(await first.session.signIn({ url: URL_, code: CODE })).toBeNull();
+      first.config.saveSettings({ welcome: 'checklist' });
+      if (os === 'win32') saveLocalState();
+      const after = await relaunch(os === 'darwin');
+      expect({ os, ...after.state() }).toMatchObject({ os, convexUrl: URL_, account: 'example', sessionUnreadable: false });
+      expect({ os, firstRun: after.firstRun(), setup: after.onSetup() }).toEqual({ os, firstRun: false, setup: false });
+    }
+  });
+
+  it('writes settings and the sign-in whole, so an installer killing yoji mid-write leaves the last good copy', async () => {
+    const app = await relaunch();
+    await app.session.signIn({ url: URL_, code: CODE });
+    app.config.saveSettings({ welcome: 'checklist' });
+    expect(readdirSync(userData).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    writeFileSync(`${sessionFile()}.999.tmp`, '{"url":"htt');
+    writeFileSync(`${settingsFile()}.999.tmp`, '');
+    const again = await relaunch();
+    expect(again.state()).toMatchObject({ convexUrl: URL_, account: 'example', welcome: 'checklist' });
+    expect(again.firstRun()).toBe(false);
   });
 
   it('keeps a parked account’s file on Windows until Local State holds the key and a launch reads the sealed copy', async () => {

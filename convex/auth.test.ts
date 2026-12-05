@@ -1,5 +1,6 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
+import { BACKEND_VERSION } from '../src/shared/backend';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -76,14 +77,14 @@ afterEach(() => {
 describe('the claim code', () => {
   it('creates the owner on the first device and signs it in, with no email or password', async () => {
     const t = await deployment(CLAIM);
-    expect(await t.query(api.account.status, {})).toEqual({ hasOwner: false, signedIn: false, claimNeedsCode: true });
+    expect(await t.query(api.account.status, {})).toEqual({ hasOwner: false, signedIn: false, claimNeedsCode: true, version: BACKEND_VERSION });
     await refused(t, SIGN_IN);
     await expect(signIn(t, '')).rejects.toThrow(/claim code/);
     await expect(signIn(t, 'claim-123')).rejects.toThrow(/claim code/);
     expect(await count(t, 'users')).toBe(0);
 
     const { as } = await signIn(t, ` ${CLAIM} `, { name: 'Ada Lovelace' });
-    expect(await as.query(api.account.status, {})).toEqual({ hasOwner: true, signedIn: true, claimNeedsCode: true });
+    expect(await as.query(api.account.status, {})).toEqual({ hasOwner: true, signedIn: true, claimNeedsCode: true, version: BACKEND_VERSION });
     expect(await t.query(api.account.status, {})).toMatchObject({ hasOwner: true, signedIn: false });
     await uses(as);
     const users = await t.run((ctx) => ctx.db.query('users').collect());
@@ -123,7 +124,7 @@ describe('the claim code', () => {
   it('ignores a plain YOJI_CLAIM_CODE an older yoji left on the deployment: it claims nothing, owner or not', async () => {
     const t = await deployment();
     vi.stubEnv('YOJI_CLAIM_CODE', 'legacy-claim');
-    expect(await t.query(api.account.status, {})).toEqual({ hasOwner: false, signedIn: false, claimNeedsCode: true });
+    expect(await t.query(api.account.status, {})).toEqual({ hasOwner: false, signedIn: false, claimNeedsCode: true, version: BACKEND_VERSION });
     await expect(signIn(t, 'legacy-claim')).rejects.toThrow(/--new-claim-code/);
     await t.run(async (ctx) => {
       const userId = await ctx.db.insert('users', { email: 'owner@example.com' });
@@ -135,11 +136,11 @@ describe('the claim code', () => {
 
   it('can’t be claimed without a claim code on the deployment, and answers as if one were minted', async () => {
     const t = await deployment();
-    expect(await t.query(api.account.status, {})).toEqual({ hasOwner: false, signedIn: false, claimNeedsCode: true });
+    expect(await t.query(api.account.status, {})).toEqual({ hasOwner: false, signedIn: false, claimNeedsCode: true, version: BACKEND_VERSION });
     const none = await signIn(t, 'anything').catch((e: Error) => e.message);
     await expect(signIn(t, '')).rejects.toThrow(/--new-claim-code/);
     await mint(t, 'claim-1234');
-    expect(await t.query(api.account.status, {})).toEqual({ hasOwner: false, signedIn: false, claimNeedsCode: true });
+    expect(await t.query(api.account.status, {})).toEqual({ hasOwner: false, signedIn: false, claimNeedsCode: true, version: BACKEND_VERSION });
     expect(await signIn(t, 'anything').catch((e: Error) => e.message)).toBe(none);
     expect(await count(t, 'owner')).toBe(0);
   });
@@ -431,7 +432,7 @@ describe('confirming a claim in the setup terminal', () => {
 
   it('an unconfirmed claim makes no owner, user or session, however often the device asks', async () => {
     const { t, state } = await confirmable();
-    expect(await t.query(api.account.status, {})).toEqual({ hasOwner: false, signedIn: false, claimNeedsCode: true });
+    expect(await t.query(api.account.status, {})).toEqual({ hasOwner: false, signedIn: false, claimNeedsCode: true, version: BACKEND_VERSION });
     const wait = await waits(t, CLAIM, MAC);
     expect(wait).toMatchObject({ kind: 'confirm', check: expect.stringMatching(/^\d{4}$/) });
     expect(wait.until - Date.now()).toBeGreaterThan(CONFIRM_TTL - 5000);
@@ -652,6 +653,21 @@ describe('the owner’s name and email', () => {
     expect(await as.query(api.account.me, {})).toMatchObject({ email: 'mara@example.com', name: 'Mara Quinn' });
     const user = await t.run(async (ctx) => ctx.db.get((await ctx.db.query('owner').first())!.userId));
     expect([user?.name, user?.email]).toEqual(['Mara Quinn', 'mara@example.com']);
+  });
+
+  it('a returning owner saves the email an older yoji already holds for them, even where another account row has it too', async () => {
+    const t = await deployment(CLAIM);
+    const { as } = await signIn(t, CLAIM, { name: 'Mara Quinn' });
+    const email = 'mara.quinn@example.com';
+    await t.run(async (ctx) => {
+      const owner = (await ctx.db.query('owner').first())!;
+      await ctx.db.patch(owner.userId, { email });
+      await ctx.db.insert('users', { name: 'Mara', email });
+    });
+    expect(await as.query(api.account.me, {})).toMatchObject({ email, name: 'Mara Quinn' });
+    expect(await as.mutation(api.account.setDetails, { name: 'Mara Quinn', email })).toBeNull();
+    expect(await as.mutation(api.account.setDetails, { name: 'Mara Quinn', email: ' Mara.Quinn@Example.com ' })).toBeNull();
+    expect(await as.query(api.account.me, {})).toMatchObject({ email, name: 'Mara Quinn' });
   });
 
   it('refuses anything that isn’t an email, and changes nothing when it does', async () => {

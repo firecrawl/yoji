@@ -14,11 +14,11 @@
 // session, so nothing it stored moves.
 import { app } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { activate, activeAccount, deploymentUrl, deploymentUrlProblem, emailAddress, NO_ACCOUNTS, parseAccounts, removeAccount, updateAccount, upsertAccount, type Accounts } from '../shared/accounts';
 import type { SignInResult } from '../shared/bridge';
-import { saveSettings, seal, sealKept, sealing, settings, unseal } from './config';
+import { saveSettings, seal, sealKept, sealing, settings, unseal, writeWhole } from './config';
 import { t } from '../shared/i18n';
 import { adoptSession, commitSignIn, currentSession, endSession, forgetSession, obtainApproved, obtainSignIn, signOut, type Obtained } from './session';
 
@@ -41,7 +41,7 @@ const secretFile = (id: string) => join(app.getPath('userData'), 'accounts', `${
 
 function write(): void {
   mkdirSync(dirname(file()), { recursive: true });
-  writeFileSync(file(), JSON.stringify(stored, null, 2));
+  writeWhole(file(), JSON.stringify(stored, null, 2));
 }
 
 /**
@@ -164,7 +164,7 @@ function writeParked(id: string, parked: Parked): void {
   if (enc && sealKept()) rmSync(secretFile(id), { force: true });
   else {
     mkdirSync(dirname(secretFile(id)), { recursive: true });
-    writeFileSync(secretFile(id), json, { mode: 0o600 });
+    writeWhole(secretFile(id), json, 0o600);
     chmodSync(secretFile(id), 0o600);
   }
 }

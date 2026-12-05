@@ -9,6 +9,7 @@ import { connect } from './data';
 import { bridge } from './platform';
 import { t, type Translate } from '../../shared/i18n';
 import { refusedSignIn } from '../../shared/pairing';
+import { plainError } from '../../shared/plainError';
 import en from '../../shared/i18n/locales/en/shell';
 import { useT } from '../../shared/i18n/react';
 
@@ -73,7 +74,7 @@ export function ServerForm({ head, intro, error, initial, submit, done, onCancel
         <input className="set-in" autoFocus={!!initial.url} value={code} spellCheck={false} autoCapitalize="characters" autoComplete="one-time-code" placeholder="XXXX-XXXX" onChange={(e) => setCode(e.target.value)} />
       </label>
       <p className="setup-hint">{t('settings.devices.codeHint')}</p>
-      {shown ? <div className="set-err">{shown}</div> : null}
+      {shown ? <div className="set-err">{plainError(shown)}</div> : null}
       <div className="setup-foot">
         {onCancel ? (
           <button type="button" className="btn ghost setup-go" onClick={onCancel}>

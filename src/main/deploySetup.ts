@@ -2,7 +2,9 @@
 // Node, git or terminal: the same steps as pnpm run setup (scripts/setup.mjs), run from here.
 //
 // 1. Pushes the backend this build carries (resources/backend, written by scripts/backendKit.mjs) with its own Convex
-//    CLI, in a utility process: Electron's Node child, which works with the RunAsNode fuse off (scripts/fuses.mjs).
+//    CLI, in a utility process: Electron's Node child, which works with the RunAsNode fuse off (scripts/fuses.mjs). A
+//    deployment whose rows are stored under another canvas agent id (src/shared/canvasAgent.ts) gets a copy of the kit
+//    that carries that id, so what it holds validates as it is (agentKit).
 // 2. Sets YOJI_ENCRYPTION_KEY and FILE_PROXY_SECRET where they're missing, and drops a plain YOJI_CLAIM_CODE.
 // 3. Sets Convex Auth's signing keys unless the deployment has them, as scripts/authKeys.mjs does.
 // 4. Mints a claim code (convex/claim.ts) and spends it on this device's sign-in at once, so it lands signed in as the
@@ -19,12 +21,13 @@
 // the deployment and, for a Convex Cloud key, Convex's own API that tells the CLI where the deployment is.
 import { app, utilityProcess } from 'electron';
 import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deploymentUrl, deploymentUrlProblem } from '../shared/accounts';
+import { NEUTRAL_CANVAS } from '../shared/canvasAgent';
 import { cloudName, redact, setupTarget, type SetupStep, type SetupTarget } from '../shared/deploySetup';
 import { t } from '../shared/i18n';
-import { signIn } from './session';
+import { checkServer, signIn } from './session';
 
 /** The deployment secrets pnpm run setup creates (scripts/setup.mjs SECRETS), made the same way. */
 export const SECRETS = [
@@ -70,6 +73,7 @@ export function plainEnv(base: NodeJS.ProcessEnv = process.env): Record<string, 
 
 /** The words for a step that failed, from what the CLI or the deployment said (already redacted). */
 export function failure(text: string): string {
+  if (/Schema validation failed|does not match the schema/i.test(text)) return t('shell.setup.err.schema');
   if (/permission|forbidden|not authorized to|does not have access/i.test(text)) return t('shell.setup.err.permission');
   if (/\b401\b|\b403\b|unauthori[sz]ed|BadAdminKey|BadDeployKey|InvalidDeployKey|invalid (?:deploy|admin) key|new key which you can find/i.test(text)) return t('shell.setup.err.key');
   if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|network|socket hang up|timed out/i.test(text)) return t('shell.setup.err.network');
@@ -159,20 +163,8 @@ export async function setUpDeployment(input: { url: string; key: string }, step:
   running = true;
   const clean = (e: unknown) => failure(redact(e instanceof Error ? e.message : String(e), target.key));
   try {
-    step('push');
-    const said = await push(target, kit);
+    const said = await install(target, kit, step);
     if (said !== null) return failure(redact(said, target.key));
-
-    step('secrets');
-    const vars = (await run(target, 'query', '_system/cli/queryEnvironmentVariables', {})) as { name: string }[];
-    const names = new Set(vars.map((v) => v.name));
-    const changes: { name: string; value: string | null }[] = SECRETS.filter((s) => !names.has(s.name)).map((s) => ({ name: s.name, value: s.make() }));
-    if (names.has(LEGACY_CLAIM_VAR)) changes.push({ name: LEGACY_CLAIM_VAR, value: null });
-    if (changes.length) await setEnv(target, changes);
-
-    step('keys');
-    if (!names.has('JWT_PRIVATE_KEY')) await setEnv(target, Object.entries(authKeys()).map(([name, value]) => ({ name, value })));
-
     return await claimAndSignIn(target, step);
   } catch (e) {
     return clean(e);
@@ -182,10 +174,80 @@ export async function setUpDeployment(input: { url: string; key: string }, step:
 }
 
 /**
+ * Steps 1 to 3: pushes the backend this build carries, then adds the secrets and sign-in keys the deployment is missing,
+ * leaving any it has. Answers null, or what the CLI said when the push failed (with the key in it). Throws what the
+ * deployment said otherwise.
+ */
+async function install(target: SetupTarget, kit: string, step: (s: SetupStep) => void): Promise<string | null> {
+  step('push');
+  const id = storedCanvas(await deployedTables(target));
+  const said = await push(target, id && id !== NEUTRAL_CANVAS ? agentKit(kit, id, join(app.getPath('userData'), 'backend-kit')) : kit);
+  if (said !== null) return said;
+
+  step('secrets');
+  const vars = (await run(target, 'query', '_system/cli/queryEnvironmentVariables', {})) as { name: string }[];
+  const names = new Set(vars.map((v) => v.name));
+  const changes: { name: string; value: string | null }[] = SECRETS.filter((s) => !names.has(s.name)).map((s) => ({ name: s.name, value: s.make() }));
+  if (names.has(LEGACY_CLAIM_VAR)) changes.push({ name: LEGACY_CLAIM_VAR, value: null });
+  if (changes.length) await setEnv(target, changes);
+
+  step('keys');
+  if (!names.has('JWT_PRIVATE_KEY')) await setEnv(target, Object.entries(authKeys()).map(([name, value]) => ({ name, value })));
+  return null;
+}
+
+/** The tables the deployment's schema has now, or none when it has no schema or won't say. */
+async function deployedTables(target: SetupTarget): Promise<string[]> {
+  try {
+    const r = (await run(target, 'query', '_system/frontend/getSchemas', {})) as { active?: string | null } | null;
+    const schema = r?.active ? (JSON.parse(r.active) as { tables?: { tableName?: unknown }[] }) : null;
+    return (schema?.tables ?? []).map((t) => t.tableName).filter((n): n is string => typeof n === 'string');
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The canvas agent id a deployment stores its rows under, from its schema's tables: the prefix of its <id>Outbox and
+ * <id>Landed tables (convex/integrationsSchema.ts). A deployment set up from a checkout with private/, or from code older
+ * than that seam, has its own id there, and a push of the neutral kit is refused once it holds a row for that agent.
+ */
+export function storedCanvas(tables: string[]): string | null {
+  const names = new Set(tables);
+  for (const name of names) {
+    const id = /^([a-z][a-z0-9]{0,31})Outbox$/.exec(name)?.[1];
+    if (id && names.has(`${id}Landed`)) return id;
+  }
+  return null;
+}
+
+/**
+ * A copy of the kit at `out` whose canvas agent is `id`, as the deployment stores it, with the kit's own packages linked
+ * in rather than copied. Only that id changes: every other `@private/<name>` still resolves to noOverlay.ts.
+ */
+export function agentKit(kit: string, id: string, out: string): string {
+  rmSync(out, { recursive: true, force: true });
+  for (const part of ['convex', 'src', 'package.json', 'tsconfig.json']) cpSync(join(kit, part), join(out, part), { recursive: true });
+  symlinkSync(join(kit, 'node_modules'), join(out, 'node_modules'), 'junction');
+  mkdirSync(join(out, 'private'));
+  writeFileSync(join(out, 'private', 'agent.ts'), `export default ${JSON.stringify({ id, name: id[0].toUpperCase() + id.slice(1) })} as const;\n`);
+  for (const [file, up] of [['tsconfig.json', '.'], [join('convex', 'tsconfig.json'), '..']]) {
+    const config = JSON.parse(readFileSync(join(out, file), 'utf8')) as { compilerOptions?: Record<string, unknown> };
+    config.compilerOptions = { ...config.compilerOptions, paths: { '@private/agent': [`${up}/private/agent.ts`], '@private/*': [`${up}/src/shared/noOverlay.ts`] } };
+    writeFileSync(join(out, file), `${JSON.stringify(config, null, 2)}\n`);
+  }
+  return out;
+}
+
+/**
  * Signs this device in as the owner of a deployment yoji is already on, with a deploy key for it: step 4 of setup alone,
- * with nothing pushed. Connect with Convex finds an earlier yoji project this way, so a person whose other devices are
- * gone, or who never had another, gets in with their Convex sign-in instead of a pairing code they can't get. The key
- * proves the same admin access a claim code does (see the top of this file). Answers null once signed in, or why not.
+ * when the deployment runs this app's backend or a newer one. Connect with Convex finds an earlier yoji project this
+ * way, so a person whose other devices are gone, or who never had another, gets in with their Convex sign-in instead of
+ * a pairing code they can't get. The key proves the same admin access a claim code does (see the top of this file).
+ *
+ * A deployment on an older backend (session.ts checkServer) is updated first, with steps 1 to 3, because the app would
+ * otherwise call functions it doesn't have: the key that may sign in as its owner may push to it too, and it's theirs.
+ * Answers null once signed in, or why not.
  */
 export async function signInAsOwner(input: { url: string; key: string }, step: (s: SetupStep) => void): Promise<string | null> {
   const target = setupTarget(deploymentUrl(input.url), input.key);
@@ -193,6 +255,13 @@ export async function signInAsOwner(input: { url: string; key: string }, step: (
   if (running) return t('shell.setup.err.busy');
   running = true;
   try {
+    const check = await checkServer(target.url);
+    if (check.ok && check.outdated) {
+      const kit = kitDir();
+      if (!existsSync(join(kit, 'node_modules', 'convex', 'package.json'))) return t('shell.setup.err.noKit');
+      const said = await install(target, kit, step);
+      if (said !== null) return failure(redact(said, target.key));
+    }
     return await claimAndSignIn(target, step);
   } catch (e) {
     return failure(redact(e instanceof Error ? e.message : String(e), target.key));

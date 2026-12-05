@@ -12,17 +12,19 @@
 import { ConvexHttpClient } from 'convex/browser';
 import { app, safeStorage } from 'electron';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { api } from '../../convex/_generated/api';
+import { makeFunctionReference } from 'convex/server';
 import { deploymentName, deploymentUrl, deploymentUrlProblem } from '../shared/accounts';
+import { BACKEND_VERSION, NEWEST_FIRST_RUN_CALL } from '../shared/backend';
 import { startPairing, type PairingCode } from '../shared/pairing';
 import type { ServerCheck, SignInResult, SignInWait } from '../shared/bridge';
 import { claimWait, requestOutcome, untilAnswered, type ClaimWait } from '../shared/claim';
 import { t } from '../shared/i18n';
 import { NAME_MAX, PROFILE_PREFS } from '../shared/profile';
-import { saveSettings, seal, sealKept, sealing, settings, unseal } from './config';
+import { saveSettings, seal, sealKept, sealing, settings, unseal, writeWhole } from './config';
 
 interface Saved {
   /** The deployment the session belongs to; another Convex URL means signed out. */
@@ -102,10 +104,10 @@ function keep(next: Saved, nextRefresh: string): void {
   mkdirSync(dirname(file()), { recursive: true });
   if (enc && sealKept()) rmSync(plainFile(), { force: true });
   else {
-    writeFileSync(plainFile(), nextRefresh, { mode: 0o600 });
+    writeWhole(plainFile(), nextRefresh, 0o600);
     chmodSync(plainFile(), 0o600);
   }
-  writeFileSync(file(), JSON.stringify(saved, null, 2));
+  writeWhole(file(), JSON.stringify(saved, null, 2));
 }
 
 /** Forgets this Mac's session locally; `announce` false when the caller reconnects and broadcasts itself. */
@@ -190,6 +192,19 @@ export function signInError(e: unknown): string {
 const missing = (e: unknown): boolean => /Could not find public function/.test(e instanceof Error ? e.message : String(e));
 
 /**
+ * Whether the deployment runs an older backend than this app (shared/backend.ts): by the version account:status reports,
+ * or, on one from before it reported one, by whether it has the newest function first run calls. That check sends an
+ * argument the function doesn't take, so Convex refuses it before any of its code runs, and nothing is written.
+ */
+async function olderBackend(client: ConvexHttpClient, version: number | undefined): Promise<boolean> {
+  if (typeof version === 'number') return version < BACKEND_VERSION;
+  return client.mutation(makeFunctionReference<'mutation'>(NEWEST_FIRST_RUN_CALL), { versionCheck: true }).then(
+    () => false,
+    (e: unknown) => missing(e),
+  );
+}
+
+/**
  * The first-run server step. Asks the deployment for account:status, which needs no sign-in; a deployment without it
  * is told apart by data:snapshot, which every yoji has had: there, an older yoji; missing too, a Convex deployment
  * without yoji. Anything else never answered as Convex, so it's unreachable from here.
@@ -203,8 +218,8 @@ export async function checkServer(input: string): Promise<ServerCheck> {
   try {
     const client = new ConvexHttpClient(url);
     try {
-      const { hasOwner, claimNeedsCode } = await client.query(api.account.status, {});
-      return { ok: true, url, hasOwner, claimNeedsCode: claimNeedsCode === true };
+      const status: { hasOwner: boolean; claimNeedsCode?: boolean; version?: number } = await client.query(api.account.status, {});
+      return { ok: true, url, hasOwner: status.hasOwner, claimNeedsCode: status.claimNeedsCode === true, outdated: await olderBackend(client, status.version) };
     } catch (e) {
       if (!missing(e)) throw e;
       const older = await client.query(api.data.snapshot, {}).then(

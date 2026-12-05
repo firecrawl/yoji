@@ -7,6 +7,7 @@ import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { internalMutation, query, type MutationCtx } from './_generated/server';
 import { emailAddress } from '../src/shared/accounts';
+import { BACKEND_VERSION } from '../src/shared/backend';
 import { NAME_MAX, PROFILE_PREFS } from '../src/shared/profile';
 import { devOpen, isOwner, userMutation, userQuery } from './lib';
 import { forgetSession } from './push';
@@ -14,7 +15,7 @@ import { forgetSession } from './push';
 /** Reads no data and needs no sign-in. */
 export const status = query({
   args: {},
-  handler: async (ctx): Promise<{ hasOwner: boolean; signedIn: boolean; claimNeedsCode: boolean }> => ({
+  handler: async (ctx): Promise<{ hasOwner: boolean; signedIn: boolean; claimNeedsCode: boolean; version: number }> => ({
     /** An owner account exists, so the screen offers sign-in rather than creating the account. */
     hasOwner: !!(await ctx.db.query('owner').first()),
     /** The caller is signed in as the owner. */
@@ -24,6 +25,8 @@ export const status = query({
      * deployment with none minted, so the answer never says whether a claim code exists.
      */
     claimNeedsCode: !!(await ctx.db.query('claims').first()) || !devOpen(),
+    /** The backend version this deployment runs (src/shared/backend.ts), so an app can tell it's older before calling anything. */
+    version: BACKEND_VERSION,
   }),
 });
 
