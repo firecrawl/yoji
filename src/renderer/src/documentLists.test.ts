@@ -15,20 +15,24 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-/** An outline as a document: two spaces a level, "-" bullet, "1." number, "[ ]"/"[x]" to-do, else a paragraph; "_" is an empty line. */
+/**
+ * An outline as a document: two spaces a level, "-" bullet, "1." number, "[ ]"/"[x]" to-do, else a paragraph; "_" is an empty
+ * line. A number other than 1 on a new numbered list is where it starts.
+ */
 function build(outline: string): Json {
   const root: Json[] = [], levels: { list: Json; owner: Json[] }[] = [];
   const para = (text: string): Json => (text === '_' ? { type: 'paragraph' } : { type: 'paragraph', content: [{ type: 'text', text }] });
   for (const line of outline.split('\n')) {
-    const depth = (line.length - line.trimStart().length) / 2, m = /^(-|1\.|\[( |x)\]) (.*)$/.exec(line.trim());
+    const depth = (line.length - line.trimStart().length) / 2, m = /^(-|\d+\.|\[( |x)\]) (.*)$/.exec(line.trim());
     if (!m) { root.push(para(line.trim())); levels.length = 0; continue; }
-    const type = m[1] === '-' ? 'bulletList' : m[1] === '1.' ? 'orderedList' : 'taskList';
+    const type = m[1] === '-' ? 'bulletList' : m[1].endsWith('.') ? 'orderedList' : 'taskList';
     const item = type === 'taskList' ? { type: 'taskItem', attrs: { checked: m[2] === 'x' }, content: [para(m[3])] } : { type: 'listItem', content: [para(m[3])] };
     levels.length = Math.min(levels.length, depth + 1);
     let level = levels[depth];
     if (!level || (level.list.type !== type)) {
       const owner = depth ? ((levels[depth - 1].list.content as Json[]).at(-1)!.content as Json[]) : root;
-      level = { list: { type, content: [] }, owner };
+      const start = type === 'orderedList' ? Number.parseInt(m[1], 10) : 1;
+      level = { list: { type, ...(start !== 1 ? { attrs: { start } } : {}), content: [] }, owner };
       owner.push(level.list);
       levels[depth] = level;
     }
@@ -37,14 +41,14 @@ function build(outline: string): Json {
   return { type: 'doc', content: root };
 }
 
-/** The document back as an outline, numbering ordered lists; a line that isn't an item's first is "+ text". */
+/** The document back as an outline, numbering ordered lists from their start; a line that isn't an item's first is "+ text". */
 function outline(doc: PMNode): string {
   const out: string[] = [];
   const walk = (node: PMNode, depth: number) => {
     if (node.isTextblock) return void out.push(`${'  '.repeat(depth)}${node.textContent || '_'}`);
     if (!['bulletList', 'orderedList', 'taskList'].includes(node.type.name)) return node.forEach((child) => walk(child, depth));
     node.forEach((item, _offset, i) => item.forEach((child, _o, j) => {
-      const mark = node.type.name === 'orderedList' ? `${i + 1}.` : node.type.name === 'taskList' ? (item.attrs.checked ? '[x]' : '[ ]') : '-';
+      const mark = node.type.name === 'orderedList' ? `${(node.attrs.start as number) + i}.` : node.type.name === 'taskList' ? (item.attrs.checked ? '[x]' : '[ ]') : '-';
       if (j === 0) out.push(`${'  '.repeat(depth)}${mark} ${child.textContent || '_'}`);
       else if (child.isTextblock) out.push(`${'  '.repeat(depth + 1)}+ ${child.textContent || '_'}`);
       else walk(child, depth + 1);
@@ -282,6 +286,128 @@ describe('Tab and Shift-Tab', () => {
     expect(outline(editor.state.doc)).toBe(lines('- Plan', '- Venue'));
     place(mount('Just text'), 'Just text');
     expect(canOutdent(editors.at(-1)!.state)).toBe(false);
+  });
+});
+
+/** The top-level blocks, a list with its item count, so two lists side by side never pass for one. */
+const blocks = (editor: Editor) => {
+  const out: string[] = [];
+  editor.state.doc.forEach((node) => out.push(node.type.name.endsWith('List') ? `${node.type.name}(${node.childCount})` : node.type.name));
+  return out.join(' ');
+};
+
+describe('Tab on the first item of a list', () => {
+  /** Goals shaped like a real doc: each goal is its own numbered list, the second starting at 2, with its bullets as separate lists beside it. */
+  const goals = lines(
+    'Goals',
+    '1. Goal 1: Ship more launch films',
+    '- Today: one a day',
+    '- Target: ten a week',
+    '- How: the post factory',
+    '2. Goal 2: Make design self-serve and fast',
+    '- Outcome: more requests done by others',
+    '- First step: three templates live',
+    'Guardrail',
+  );
+
+  it('nests bullets that sit beside a numbered list under its last goal, one press at a time, and undo restores the exact structure', () => {
+    const editor = mount(goals);
+    const original = editor.state.doc.toJSON();
+    expect(blocks(editor)).toBe('paragraph orderedList(1) bulletList(3) orderedList(1) bulletList(2) paragraph');
+    const steps: [line: string, outline: string, blocks: string][] = [
+      ['Today: one a day', lines('Goals', '1. Goal 1: Ship more launch films', '  - Today: one a day', '- Target: ten a week', '- How: the post factory', '2. Goal 2: Make design self-serve and fast', '- Outcome: more requests done by others', '- First step: three templates live', 'Guardrail'), 'paragraph orderedList(1) bulletList(2) orderedList(1) bulletList(2) paragraph'],
+      ['Target: ten a week', lines('Goals', '1. Goal 1: Ship more launch films', '  - Today: one a day', '  - Target: ten a week', '- How: the post factory', '2. Goal 2: Make design self-serve and fast', '- Outcome: more requests done by others', '- First step: three templates live', 'Guardrail'), 'paragraph orderedList(1) bulletList(1) orderedList(1) bulletList(2) paragraph'],
+      ['How: the post factory', lines('Goals', '1. Goal 1: Ship more launch films', '  - Today: one a day', '  - Target: ten a week', '  - How: the post factory', '2. Goal 2: Make design self-serve and fast', '- Outcome: more requests done by others', '- First step: three templates live', 'Guardrail'), 'paragraph orderedList(2) bulletList(2) paragraph'],
+      ['Outcome: more requests done by others', lines('Goals', '1. Goal 1: Ship more launch films', '  - Today: one a day', '  - Target: ten a week', '  - How: the post factory', '2. Goal 2: Make design self-serve and fast', '  - Outcome: more requests done by others', '- First step: three templates live', 'Guardrail'), 'paragraph orderedList(2) bulletList(1) paragraph'],
+      ['First step: three templates live', lines('Goals', '1. Goal 1: Ship more launch films', '  - Today: one a day', '  - Target: ten a week', '  - How: the post factory', '2. Goal 2: Make design self-serve and fast', '  - Outcome: more requests done by others', '  - First step: three templates live', 'Guardrail'), 'paragraph orderedList(2) paragraph'],
+    ];
+    const seen = [original];
+    for (const [line, after, shape] of steps) {
+      place(editor, line);
+      expect(press(editor, 'Tab'), line).toBe(true);
+      expect(outline(editor.state.doc), `after Tab on ${line}`).toBe(after);
+      expect(blocks(editor), `blocks after Tab on ${line}`).toBe(shape);
+      expect(caretLine(editor)).toBe(`${line}@0`);
+      seen.push(editor.state.doc.toJSON());
+    }
+    for (let i = seen.length - 2; i >= 0; i--) {
+      expect(editor.commands.undo()).toBe(true);
+      expect(editor.state.doc.toJSON(), `undo to step ${i}`).toEqual(seen[i]);
+    }
+    for (let i = 1; i < seen.length; i++) {
+      expect(editor.commands.redo()).toBe(true);
+      expect(editor.state.doc.toJSON(), `redo to step ${i}`).toEqual(seen[i]);
+    }
+  });
+
+  it('nests a whole selected bullet list under the goal above in one step, the goals become one numbered list, and an item outdented and indented again rejoins its bullets', () => {
+    const editor = mount(goals);
+    place(editor, 'Today: one a day', { to: 'How: the post factory' });
+    keys(editor, [['Tab', lines('Goals', '1. Goal 1: Ship more launch films', '  - Today: one a day', '  - Target: ten a week', '  - How: the post factory', '2. Goal 2: Make design self-serve and fast', '- Outcome: more requests done by others', '- First step: three templates live', 'Guardrail')]]);
+    expect(blocks(editor)).toBe('paragraph orderedList(2) bulletList(2) paragraph');
+    place(editor, 'Outcome: more requests done by others', { to: 'First step: three templates live' });
+    expect(press(editor, 'Tab')).toBe(true);
+    expect(blocks(editor)).toBe('paragraph orderedList(2) paragraph');
+    place(editor, 'Target: ten a week');
+    keys(editor, [
+      ['Shift-Tab', lines('Goals', '1. Goal 1: Ship more launch films', '  - Today: one a day', '2. Target: ten a week', '  - How: the post factory', '3. Goal 2: Make design self-serve and fast', '  - Outcome: more requests done by others', '  - First step: three templates live', 'Guardrail')],
+      ['Tab', lines('Goals', '1. Goal 1: Ship more launch films', '  - Today: one a day', '  - Target: ten a week', '    - How: the post factory', '2. Goal 2: Make design self-serve and fast', '  - Outcome: more requests done by others', '  - First step: three templates live', 'Guardrail')],
+    ]);
+  });
+
+  it('stays put, still in the editor, when no list sits right above', () => {
+    const editor = mount(goals);
+    place(editor, 'Goal 1: Ship more launch films');
+    keys(editor, [['Tab', outline(editor.state.doc)], ['Shift-Tab', outline(editor.state.doc)]]);
+    expect(canIndent(editor.state)).toBe(false);
+  });
+
+  it('nests a numbered goal under the bullet above it, and the bullet lists around it join', () => {
+    const editor = mount(goals);
+    place(editor, 'Goal 2: Make design self-serve and fast');
+    keys(editor, [['Tab', lines('Goals', '1. Goal 1: Ship more launch films', '- Today: one a day', '- Target: ten a week', '- How: the post factory', '  1. Goal 2: Make design self-serve and fast', '- Outcome: more requests done by others', '- First step: three templates live', 'Guardrail')]]);
+    expect(blocks(editor)).toBe('paragraph orderedList(1) bulletList(5) paragraph');
+  });
+
+  it('joins a numbered list that starts at 2 onto the one above, so the items after it number on', () => {
+    const editor = mount(lines('1. Plan', '2. Venue', '- note', '1. Budget'));
+    place(editor, 'note');
+    keys(editor, [['Tab', lines('1. Plan', '2. Venue', '  - note', '3. Budget')]]);
+    expect(blocks(editor)).toBe('orderedList(3) paragraph');
+    const split = mount(lines('1. Plan', '- note', '2. Venue', '3. Budget'));
+    place(split, 'Venue');
+    keys(split, [['Tab', lines('1. Plan', '- note', '  1. Venue', '2. Budget')]]);
+  });
+
+  it('works across every kind of list and at any depth', () => {
+    const numbered = mount(lines('- Plan', '1. Venue', '1. Budget'));
+    place(numbered, 'Venue');
+    keys(numbered, [['Tab', lines('- Plan', '  1. Venue', '1. Budget')], ['Tab', lines('- Plan', '  1. Venue', '1. Budget')], ['Shift-Tab', lines('- Plan', '- Venue', '1. Budget')]]);
+    const todo = mount(lines('1. Plan', '[ ] Venue', '[x] Budget'));
+    place(todo, 'Budget');
+    keys(todo, [['Tab', lines('1. Plan', '[ ] Venue', '  [x] Budget')]]);
+    place(todo, 'Venue');
+    keys(todo, [['Tab', lines('1. Plan', '  [ ] Venue', '    [x] Budget')]]);
+    const joins = mount(lines('1. Plan', '  - Venue', '1. Budget'));
+    place(joins, 'Budget');
+    keys(joins, [['Tab', lines('1. Plan', '  - Venue', '  - Budget')], ['Shift-Tab', lines('1. Plan', '  - Venue', '2. Budget')]]);
+    const ticks = mount(lines('- Plan', '  [x] Venue', '- Music'));
+    place(ticks, 'Music');
+    keys(ticks, [['Tab', lines('- Plan', '  [x] Venue', '  [ ] Music')]]);
+    const nested = mount(lines('- Plan', '  - Venue', '  1. Book hall', '  1. Catering'));
+    place(nested, 'Book hall');
+    keys(nested, [['Tab', lines('- Plan', '  - Venue', '    1. Book hall', '  1. Catering')]]);
+  });
+
+  it('backs the toolbar’s indent button, which turns on for a first item with a list above', () => {
+    const editor = mount(goals);
+    place(editor, 'Today: one a day');
+    expect([canIndent(editor.state), canOutdent(editor.state)]).toEqual([true, false]);
+    expect(editor.chain().focus().indentList().run()).toBe(true);
+    expect(blocks(editor)).toBe('paragraph orderedList(1) bulletList(2) orderedList(1) bulletList(2) paragraph');
+    expect([canIndent(editor.state), canOutdent(editor.state)]).toEqual([false, true]);
+    expect(editor.chain().focus().outdentList().run()).toBe(true);
+    expect(outline(editor.state.doc)).toBe(lines('Goals', '1. Goal 1: Ship more launch films', '2. Today: one a day', '- Target: ten a week', '- How: the post factory', '2. Goal 2: Make design self-serve and fast', '- Outcome: more requests done by others', '- First step: three templates live', 'Guardrail'));
   });
 });
 

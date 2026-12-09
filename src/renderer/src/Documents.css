@@ -91,6 +91,7 @@
 .docs-prose li+li{margin-top:3px}
 .docs-prose li::marker{color:var(--text-3)}
 .docs-prose li>*+*{margin-top:3px}
+.docs-prose :is(ul,ol)+:is(ul,ol){margin-top:3px}
 .docs-prose ul[data-type=taskList]{padding-left:2px;list-style:none}
 .docs-prose ul[data-type=taskList] li{display:flex;gap:10px;padding:0;align-items:flex-start}
 .docs-prose ul[data-type=taskList] :is(ul:not([data-type=taskList]),ol){list-style:revert}

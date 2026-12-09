@@ -114,17 +114,39 @@ function unwrapItem(tr: Transform, item: Item): boolean {
   return true;
 }
 
-/** Indents a run of sibling items into the item above them, as its last children. False when there's no item above. */
-function sinkItems(tr: Transform, run: Item[]): boolean {
-  const first = run[0], last = run[run.length - 1];
-  if (first.index === 0) return false;
-  const { list } = first, above = list.child(first.index - 1);
-  const abovePos = first.pos - above.nodeSize, moving = run.map((item) => item.node);
+/**
+ * The item above with the moving items added as its last children. When it already ends in a sub list they join that
+ * list and take its kind, so an item outdented and indented again lands back among its old siblings.
+ */
+function withChildren(above: PMNode, list: PMNode, moving: PMNode[]): PMNode {
   const end = above.lastChild;
-  const content = end && isList(end) && end.type === list.type
-    ? [...children(above, 0, above.childCount - 1), end.type.create(end.attrs, end.content.append(Fragment.from(moving)))]
+  const content = end && isList(end)
+    ? [...children(above, 0, above.childCount - 1), end.type.create(end.attrs, end.content.append(Fragment.from(moving.map((item) => asItem(item, itemType(end), children(item))))))]
     : [...children(above), list.type.create(null, moving)];
-  tr.replaceWith(abovePos, last.pos + last.node.nodeSize, above.type.createChecked(above.attrs, content, above.marks));
+  return above.type.createChecked(above.attrs, content, above.marks);
+}
+
+/**
+ * Indents a run of sibling items into the item above them, as its last children. A run that starts its list goes under the
+ * last item of the list right above, of any kind; the lists then left side by side join when they're the same kind, so a
+ * numbered list split by a bullet list numbers on. False when there's no item above.
+ */
+function sinkItems(tr: Transform, run: Item[]): boolean {
+  const first = run[0], last = run[run.length - 1], { list } = first, moving = run.map((item) => item.node);
+  if (first.index > 0) {
+    const above = list.child(first.index - 1);
+    tr.replaceWith(first.pos - above.nodeSize, last.pos + last.node.nodeSize, withChildren(above, list, moving));
+    return true;
+  }
+  const $list = tr.doc.resolve(first.listPos), container = $list.parent, i = $list.index();
+  const prev = i > 0 ? container.child(i - 1) : null;
+  if (!prev || !isList(prev) || !prev.lastChild) return false;
+  const rest = children(list, last.index + 1), next = rest.length ? null : container.maybeChild(i + 1);
+  const joined = prev.type.create(prev.attrs, prev.content.replaceChild(prev.childCount - 1, withChildren(prev.lastChild, list, moving)));
+  const nodes = joinLists([joined, ...(rest.length ? [list.type.create(list.attrs, rest)] : []), ...(next && isList(next) ? [next] : [])]);
+  const from = first.listPos - prev.nodeSize, to = first.listPos + list.nodeSize + (next && isList(next) ? next.nodeSize : 0);
+  if (!container.canReplace(i - 1, i + (next && isList(next) ? 2 : 1), Fragment.from(nodes))) return false;
+  tr.replaceWith(from, to, nodes);
   return true;
 }
 
