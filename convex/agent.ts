@@ -13,13 +13,13 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from './_generated/server';
 import { generate, type ChatTurn } from './ai';
-import { agentApplied, agentCard, agentContext, sourceLink } from './agentSchema';
+import { agentApplied, agentCard, agentContext, readBase, sourceLink } from './agentSchema';
 import { loadGuidance } from './agentGuidance';
 import { appliedInstructions, guidancePrompt, READ_SKILL, readSkill, readSkillSpec, slashSkill, type Applied } from '../src/shared/agentGuidance';
 import { ownSlack, threadLines } from './inbox';
 import { accessToken } from './integrations';
 import { slack } from './providers';
-import { convexOverlay } from './overlay';
+import { convexExtensions } from './extensions';
 import { compact } from './providers/shared';
 import { runOp, userAction, userMutation, userQuery, type UndoEntry } from './lib';
 import { profileName, userLanguage, userZone } from './prefs';
@@ -34,7 +34,7 @@ import { agentStepsOnly, STEP_HINT, toolCallsOnly, withoutAgentSteps, withoutToo
 import { WEB_NAMES } from '../src/shared/webSearch';
 import { asRead, endStalled, stalled, startTurn, UNFINISHED } from './turns';
 import { nudgePush } from './push';
-import { isDocRead, isDocWrite, readBase, runDocCalls, type ReadBase } from './agentDocuments';
+import { isDocRead, isDocWrite, runDocCalls, type ReadBase } from './agentDocuments';
 import { fetchFile, findFiles, readFile, type FoundFile } from './agentFiles';
 
 /** A model the composer picked: a connected provider's id, or the house model's, and the model on it. */
@@ -51,7 +51,7 @@ type PlaybookDoc = WithoutSystemFields<Doc<'playbooks'>>;
  */
 const withNote = (msgs: ChatTurn[], note: string): ChatTurn[] => [{ ...msgs[0]!, content: `${msgs[0]!.content}\n\n${note}` }, ...msgs.slice(1)];
 
-/** Per turn: model steps, tool calls, and wall time. ai_generate takes 50 messages, so history is kept short too. */
+/** Per turn: model steps, tool calls, and wall time. The house model takes 50 messages, so history is kept short too. */
 const MAX_STEPS = 8, MAX_CALLS = 30, MAX_MS = 150_000, HISTORY = 16;
 /** The most of one source tool's answer the model sees. */
 const SOURCE_CHARS = 4000;
@@ -187,7 +187,7 @@ export const messages = userQuery({
     const read = await Promise.all(rows.map(async (m) => asRead(m, await stalled(ctx, m))));
     return Promise.all(read.map(async ({ cards, files, runId: _runId, ...m }) => ({
       ...m,
-      cards: cards.map(({ undo, playbooks, links, calls, ...c }) => ({ ...c, undoable: !!(undo?.length || playbooks?.length || links?.length) })),
+      cards: cards.map(({ undo, playbooks, links, calls, bases, ...c }) => ({ ...c, undoable: !!(undo?.length || playbooks?.length || links?.length) })),
       ...(files ? { files: await Promise.all(files.map(async ({ storageId, ...f }) => ({ ...f, url: await ctx.storage.getUrl(storageId) }))) } : {}),
     })));
   },
@@ -240,7 +240,7 @@ export const applyCard = userMutation({
     const { m, i } = await cardOf(ctx, messageId, cardId), card = m.cards[i];
     if (card.state !== 'proposed') throw new ConvexError('That proposal was already handled');
     try {
-      const done = await applyCalls(ctx, card.calls, skip, card.id);
+      const done = await applyCalls(ctx, card.calls, skip, card.id, card.bases);
       await ctx.db.patch(m._id, { cards: withCard(m, i, { ...done, ...(card.after === undefined ? {} : { after: card.after }), appliedAt: Date.now() }) });
       return { ok: true as const };
     } catch (e) {
@@ -521,12 +521,16 @@ export const commit = internalMutation({
   },
 });
 
-/** Checks Documents writes without making them, for a proposal card (every delete waits for Delete on its card). */
+/**
+ * Checks Documents writes without making them, for a proposal card (every delete waits for Delete on its card), against
+ * the versions the agent read, which its block numbers refer to. Answers the bases the card keeps for Apply.
+ */
 export const planDocs = internalMutation({
-  args: { calls: v.array(v.object({ tool: v.string(), args: v.any() })) },
-  handler: async (ctx, { calls }) => {
+  args: { calls: v.array(v.object({ tool: v.string(), args: v.any() })), bases: v.optional(v.array(readBase)) },
+  handler: async (ctx, { calls, bases = [] }) => {
     try {
-      return { lines: (await runDocCalls(ctx, calls, [], true)).lines };
+      const { lines } = await runDocCalls(ctx, calls, bases, true);
+      return { lines, bases: bases.filter((b) => lines.some((l) => l.doc === b.id)) };
     } catch (e) {
       if (e instanceof CallError) return { error: e.message };
       throw e;
@@ -623,9 +627,9 @@ async function readMine(ctx: ActionCtx, c: AgentCall, f: TurnFiles): Promise<{ t
   return { text: r.text, step: r.step };
 }
 
-/** One built-in docs tool on the agent connection's token, the same way the overlay's model is reached. */
+/** One built-in docs tool on the agent connection's token, the same way the extensions' model is reached. */
 async function readDocs(ctx: ActionCtx, world: World, c: AgentCall): Promise<{ text: string; docs: DocRef[]; step: string }> {
-  const d = convexOverlay.docs!, conn = await ctx.runQuery(internal.ai.canvasConnection, {});
+  const d = convexExtensions.docs!, conn = await ctx.runQuery(internal.ai.canvasConnection, {});
   if (!conn) throw new CallError(`${d.name} needs the agent connection`);
   try {
     return await d.run(await accessToken(ctx, conn), c);
@@ -649,7 +653,7 @@ async function readOne(ctx: ActionCtx, world: World, c: AgentCall, docs: DocRef[
       throw e;
     }
   }
-  if (convexOverlay.docs?.tools.some((t) => t.name === c.tool)) {
+  if (convexExtensions.docs?.tools.some((t) => t.name === c.tool)) {
     const res = await readDocs(ctx, world, c);
     for (const d of res.docs) if (!docs.some((x) => x.key === d.key)) docs.push(d);
     if (c.tool === 'readDoc') read.push(...res.docs.map((d) => d.key));
@@ -793,6 +797,12 @@ export const handoffSent = internalMutation({
   },
 });
 
+/** A Documents write the checks refused, as the model reads it; logged too, since nothing else keeps it. */
+const refused = (error?: string): string => {
+  console.warn(`yoji Agent Documents write refused: ${error}`);
+  return `Error: ${error}. Nothing was changed.`;
+};
+
 /**
  * A step of Documents changes. Deletes always wait for Delete on a proposal card, as do changes the model marked to
  * propose or that follow text from outside yoji; anything else applies at once with an Undo card. A file a Captain
@@ -817,13 +827,13 @@ async function docStep(ctx: ActionCtx, batch: AgentCall[], { messageId, cardId, 
     }
   }
   if (deletes || propose) {
-    const planned = await ctx.runMutation(internal.agent.planDocs, { calls });
-    if ('error' in planned) return `Error: ${planned.error}. Nothing was changed.`;
-    await ctx.runMutation(internal.agent.progress, { messageId, card: { id: cardId(), kind: deletes ? 'delete' : 'edit', state: 'proposed', lines: planned.lines, calls } });
+    const planned = await ctx.runMutation(internal.agent.planDocs, { calls, bases: [...files.bases.values()] });
+    if ('error' in planned) return refused(planned.error);
+    await ctx.runMutation(internal.agent.progress, { messageId, card: { id: cardId(), kind: deletes ? 'delete' : 'edit', state: 'proposed', lines: planned.lines, calls, ...(planned.bases.length ? { bases: planned.bases } : {}) } });
     return `Shown to ${me} as a proposal of ${planned.lines.length} line(s), not applied. They press ${deletes ? 'Delete' : 'Apply'} on the card themselves, so don't ask them to confirm in words.`;
   }
   const done = await ctx.runMutation(internal.agent.commit, { messageId, calls, cardId: cardId(), bases: [...files.bases.values()] });
-  if ('error' in done) return `Error: ${done.error}. Nothing was changed.`;
+  if ('error' in done) return refused(done.error);
   for (const l of done.lines) {
     if (!l.doc) continue;
     files.bases.delete(l.doc);
@@ -850,7 +860,7 @@ export const run = internalAction({
       return ctx.runMutation(internal.agent.finish, { messageId, text, status, ...(extra.choices?.length ? { choices: extra.choices } : {}), ...(sources.length ? { sources } : {}), ...(applied.instructions.length || applied.skills.length ? { applied } : {}) });
     };
     if (!ask || ask.role !== 'user') return void (await end('There was no message to answer.', 'error'));
-    const { sources } = t.tools, specs = sourceSpecs(sources, convexOverlay.guard), d = t.tools.docs ? convexOverlay.docs : undefined;
+    const { sources } = t.tools, specs = sourceSpecs(sources, convexExtensions.guard), d = t.tools.docs ? convexExtensions.docs : undefined;
     const skills = t.guidance.skills;
     const specOf = (name: string): ToolSpec | undefined => (name === READ_SKILL && skills.length ? readSkillSpec : undefined) ?? specs.find((s) => s.name === name) ?? d?.tools.find((s) => s.name === name) ?? [toolSpec(name)].find((s) => s && (t.slack || s.group !== 'slack') && (!!t.captains || (s.group !== 'captain' && s.group !== 'files')));
     const promptDocs = d && { tools: d.tools, intro: d.intro, section: d.section(!!t.captains) };

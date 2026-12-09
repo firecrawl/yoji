@@ -1,4 +1,4 @@
-// The version a release of yoji ships as, shared by the sync (ossSync.mjs), which writes it into the sync pull request's
+// The version a release of yoji ships as, shared by the sync, which writes it into the sync pull request's
 // package.json, and pnpm release:tag (releaseAuto.mjs), which tags a merged sync with it.
 // Versions are plain major.minor.patch; release tags are v<version>.
 
@@ -24,8 +24,8 @@ export function latestReleased(tags) {
 }
 
 /**
- * The version the next release ships as: the latest released version with its patch raised by one, unless the private
- * package.json already asks for a higher one (a minor or major release is a change to package.json there). With nothing
+ * The version the next release ships as: the latest released version with its patch raised by one, unless
+ * package.json already asks for a higher one (a minor or major release is a change to package.json). With nothing
  * released yet, it's package.json's version.
  */
 export function nextVersion(packageVersion, tags) {
@@ -38,7 +38,7 @@ export function nextVersion(packageVersion, tags) {
 }
 
 /**
- * The version a sync writes into the export's package.json. A sync that releases takes nextVersion. A no release sync
+ * The version a sync writes into the sync pull request's package.json. A sync that releases takes nextVersion. A no release sync
  * keeps public main's version, so main never names a version that has no release; the next sync that releases still
  * takes the latest tag with its patch raised by one. With no public main yet, it's package.json's version.
  */

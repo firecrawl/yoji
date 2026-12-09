@@ -12,8 +12,8 @@ import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 // (agentChats.model), and the background model drafts run on: kept on the deployment, and dropped back to the next
 // level while a pick's key is gone.
 
-const overlay = vi.hoisted(() => ({ calls: [] as string[], efforts: [] as (string | undefined)[] }));
-vi.mock('@private/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', efforts: ['low', 'medium', 'high', 'xhigh'], generate: async (token: string, _m: unknown, o: { effort?: string }) => (overlay.calls.push(token), overlay.efforts.push(o.effort), { text: '{"reply": "From the brain."}', claude: true, finish: 'stop', cost: null }) } } }));
+const extensions = vi.hoisted(() => ({ calls: [] as string[], efforts: [] as (string | undefined)[] }));
+vi.mock('@extensions/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', efforts: ['low', 'medium', 'high', 'xhigh'], generate: async (token: string, _m: unknown, o: { effort?: string }) => (extensions.calls.push(token), extensions.efforts.push(o.effort), { text: '{"reply": "From the brain."}', claude: true, finish: 'stop', cost: null }) } } }));
 
 const modules = import.meta.glob('./**/*.ts');
 const ENC = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)));
@@ -24,8 +24,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 beforeEach(() => {
   calls = [];
-  overlay.calls = [];
-  overlay.efforts = [];
+  extensions.calls = [];
+  extensions.efforts = [];
   vi.stubEnv('YOJI_ENCRYPTION_KEY', ENC);
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const c = { url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined };
@@ -125,7 +125,7 @@ describe('yoji Agent model', () => {
     await t.mutation(api.models.setAgentModel, { provider: 'brain', model: 'ignored' });
     expect(await t.query(api.models.agentModel, {})).toEqual({ pick: { provider: 'brain', kind: 'house', name: 'Brain', model: 'house' }, missing: false });
     expect(await ask(t, 'hi brain')).toMatchObject({ text: 'From the brain.' });
-    expect(overlay.calls).toEqual(['agent-token']);
+    expect(extensions.calls).toEqual(['agent-token']);
     expect(sentTo()).toEqual([]);
     await t.run((ctx) => ctx.db.patch(conn, { signedOut: true }));
     expect((await t.query(api.models.agentModel, {})).missing).toBe(true);
@@ -258,7 +258,7 @@ describe('Plain chat effort', () => {
     await t.run((ctx) => ctx.db.insert('connections', { provider: CANVAS, agent: canvasAgent(), accountId: 'u1', label: CANVAS_NAME, status: 'active', accessToken, createdAt: 1 }));
     expect((await t.query(api.models.status, {})).house).toEqual({ id: 'brain', name: 'Brain', model: 'house', efforts: ['low', 'medium', 'high', 'xhigh'] });
     await plainAsk(t, 'Hi', { model: { provider: 'brain', model: 'house' }, reasoning: 'high' });
-    expect(overlay.efforts).toEqual(['high']);
+    expect(extensions.efforts).toEqual(['high']);
   });
 
   it('refuses an effort for a chat that isn’t a plain one', async () => {

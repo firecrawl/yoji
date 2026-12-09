@@ -1,5 +1,5 @@
 // Yoji Post draws the working state from copies of the apps' animation constants; this fails if the Mac changes its
-// matrix or shimmer so the held frame would stop matching what's on screen (private/parity/postWorking.test.ts: phone).
+// matrix or shimmer so the held frame would stop matching what's on screen (the phone app's own parity tests cover the phone).
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';

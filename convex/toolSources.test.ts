@@ -10,7 +10,7 @@ import { sealedBefore } from './sealed.fixture';
 import { canvasAgent, promptDocs } from './canvasAgent.fixture';
 import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 
-vi.mock('@private/convex', async () => {
+vi.mock('@extensions/convex', async () => {
   const f = await import('./canvasAgent.fixture');
   return { default: { agent: f.testAgent, docs: f.testDocs } };
 });

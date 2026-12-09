@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
 // The house model lists what its gateway serves right now: the pickers read its catalog, keep the answer for
-// HOUSE_CATALOG_TTL, and fall back to the last answer (or the overlay's own list) when a read fails. Each family shows
+// HOUSE_CATALOG_TTL, and fall back to the last answer (or the extensions' own list) when a read fails. Each family shows
 // only its newest generation, and a pick saved under an older one (openai/gpt-6.1-sol, or the alias sol) runs on it.
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,7 +16,7 @@ const brain = vi.hoisted(() => ({
   reads: 0,
   catalog: [] as { id: string; label: string; alias?: string; efforts?: string[] }[] | Error,
 }));
-vi.mock('@private/convex', () => ({
+vi.mock('@extensions/convex', () => ({
   default: {
     model: {
       id: 'brain',
@@ -98,7 +98,7 @@ describe('The house model’s live catalog', () => {
     expect(brain.reads).toBe(2);
   });
 
-  it('keeps the last catalog when a read fails, and the overlay’s own list before any read answers', async () => {
+  it('keeps the last catalog when a read fails, and the extensions’s own list before any read answers', async () => {
     vi.useFakeTimers();
     const t = await signedIn();
     brain.catalog = new Error('gateway down');

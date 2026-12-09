@@ -11,25 +11,25 @@ const { releaseProblem } = require('./sign.cjs');
 
 const TEAM = 'RELEASE123';
 const IDENTITY = `Developer ID Application: Example Inc (${TEAM})`;
-const PRIVATE = { appId: 'com.example.private', signIdentity: 'Developer ID Application: A Person (PRIVATE999)' };
+const OWN = { appId: 'com.example.own', signIdentity: 'Developer ID Application: A Person (OWNTEAM999)' };
 
 describe('buildConfig', () => {
   it('ships releases as the release id, signed only by the release identity and team', () => {
-    expect(buildConfig({ YOJI_RELEASE: '1', YOJI_SIGN_IDENTITY: IDENTITY, YOJI_TEAM_ID: TEAM }, PRIVATE)).toEqual({
+    expect(buildConfig({ YOJI_RELEASE: '1', YOJI_SIGN_IDENTITY: IDENTITY, YOJI_TEAM_ID: TEAM }, OWN)).toEqual({
       release: true,
       appId: RELEASE_APP_ID,
       signIdentity: IDENTITY,
       teamId: TEAM,
     });
-    expect(buildConfig({ YOJI_RELEASE: '1' }, PRIVATE).signIdentity).toBe('');
+    expect(buildConfig({ YOJI_RELEASE: '1' }, OWN).signIdentity).toBe('');
   });
 
   it('refuses another app id for a release', () => {
-    expect(() => buildConfig({ YOJI_RELEASE: '1', YOJI_APP_ID: 'com.example.private' }, {})).toThrow(/Releases ship as/);
+    expect(() => buildConfig({ YOJI_RELEASE: '1', YOJI_APP_ID: 'com.example.own' }, {})).toThrow(/Releases ship as/);
   });
 
   it('keeps private and local builds as they are', () => {
-    expect(buildConfig({}, PRIVATE)).toEqual({ release: false, appId: PRIVATE.appId, signIdentity: PRIVATE.signIdentity, teamId: '' });
+    expect(buildConfig({}, OWN)).toEqual({ release: false, appId: OWN.appId, signIdentity: OWN.signIdentity, teamId: '' });
     expect(buildConfig({ YOJI_TEAM_ID: TEAM }, {})).toEqual({ release: false, appId: 'dev.yoji.app', signIdentity: '', teamId: '' });
   });
 
@@ -40,16 +40,16 @@ describe('buildConfig', () => {
 });
 
 describe('releaseProblem', () => {
-  const ok = { appId: RELEASE_APP_ID, identity: IDENTITY, teamId: TEAM, privateBuild: PRIVATE };
+  const ok = { appId: RELEASE_APP_ID, identity: IDENTITY, teamId: TEAM, ownBuild: OWN };
 
   it('accepts the release identity on YOJI_TEAM_ID', () => {
     expect(releaseProblem(ok)).toBeNull();
-    expect(releaseProblem({ ...ok, privateBuild: {} })).toBeNull();
+    expect(releaseProblem({ ...ok, ownBuild: {} })).toBeNull();
   });
 
   it('refuses any other app id', () => {
     expect(releaseProblem({ ...ok, appId: 'dev.yoji.app' })).toMatch(/Releases ship as/);
-    expect(releaseProblem({ ...ok, appId: PRIVATE.appId })).toMatch(/Releases ship as/);
+    expect(releaseProblem({ ...ok, appId: OWN.appId })).toMatch(/Releases ship as/);
   });
 
   it('refuses a missing or malformed team', () => {
@@ -66,8 +66,8 @@ describe('releaseProblem', () => {
     expect(releaseProblem({ ...ok, identity: 'Developer ID Application: Other Inc (OTHER12345)' })).toMatch(/isn't on team/);
   });
 
-  it("refuses the private build's team even when YOJI_TEAM_ID names it", () => {
-    expect(releaseProblem({ ...ok, identity: PRIVATE.signIdentity, teamId: 'PRIVATE999' })).toMatch(/private builds/);
+  it("refuses the team of this checkout's own build even when YOJI_TEAM_ID names it", () => {
+    expect(releaseProblem({ ...ok, identity: OWN.signIdentity, teamId: 'OWNTEAM999' })).toMatch(/own builds/);
   });
 });
 
@@ -304,7 +304,7 @@ describe.skipIf(process.platform === 'win32')('release-mac.sh, the release keych
   const sh = readFileSync(join(import.meta.dirname, 'release-mac.sh'), 'utf8');
   const block = sh.slice(sh.indexOf('secrets=('), sh.indexOf('\n}\n', sh.indexOf('read_secrets() {')) + 3);
   const PASSWORD = 'a1'.repeat(32);
-  const P8 = '-----BEGIN PRIVATE KEY-----\nnot a real key\n-----END PRIVATE KEY-----\n';
+  const P8 = '-----BEGIN OWN KEY-----\nnot a real key\n-----END OWN KEY-----\n';
   const dirs: string[] = [];
   afterEach(() => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });

@@ -21,7 +21,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { notarize } = require('@electron/notarize');
 const { lstatSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { RELEASE_APP_ID, privateBuild, release, signIdentity, teamId } = require('./buildConfig.cjs');
+const { RELEASE_APP_ID, ownBuild, release, signIdentity, teamId } = require('./buildConfig.cjs');
 
 const MACHO_MAGIC = new Set([0xfeedfacf, 0xcefaedfe, 0xcafebabe, 0xbebafeca]);
 
@@ -72,12 +72,12 @@ exports.fusesFor = fusesFor;
 const teamIn = (identity) => /\(([A-Z0-9]{10})\)$/.exec(identity || '')?.[1] || '';
 
 /** Why a release build can't be signed with this app id, identity and team, or null when it can. */
-function releaseProblem({ appId, identity, teamId, privateBuild }) {
+function releaseProblem({ appId, identity, teamId, ownBuild }) {
   if (appId !== RELEASE_APP_ID) return `Releases ship as ${RELEASE_APP_ID}, and this app is ${appId || 'unnamed'}.`;
   if (!/^[A-Z0-9]{10}$/.test(teamId)) return 'Set YOJI_TEAM_ID to the 10-character Apple team id that signs releases.';
   if (!identity.startsWith('Developer ID Application: ')) return 'YOJI_SIGN_IDENTITY must be a Developer ID Application identity.';
   if (teamIn(identity) !== teamId) return `YOJI_SIGN_IDENTITY "${identity}" isn't on team YOJI_TEAM_ID (${teamId}).`;
-  if (teamIn(privateBuild.signIdentity) === teamId) return `Team ${teamId} signs this repo's private builds (private/build.json). Releases need their own team.`;
+  if (teamIn(ownBuild.signIdentity) === teamId) return `Team ${teamId} signs this checkout's own builds (extensions/build.json). Releases need their own team.`;
   return null;
 }
 exports.releaseProblem = releaseProblem;
@@ -91,7 +91,7 @@ async function signRelease(app) {
   if (!release) throw new Error('node scripts/sign.cjs <app> signs official releases only, with YOJI_RELEASE=1.');
   if (!app) throw new Error('usage: node scripts/sign.cjs <path to yoji.app>');
   const appId = execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim();
-  const problem = releaseProblem({ appId, identity: signIdentity, teamId, privateBuild });
+  const problem = releaseProblem({ appId, identity: signIdentity, teamId, ownBuild });
   if (problem) throw new Error(problem);
   if (!hasIdentity(signIdentity)) throw new Error(`"${signIdentity}" isn't in the keychain.`);
   const notary = notaryKey();

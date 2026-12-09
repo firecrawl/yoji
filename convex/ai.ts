@@ -1,6 +1,6 @@
 // Task drafts written by a model from an Inbox item or a document excerpt: a short title and a few lines of what's
 // needed, instead of the text copied verbatim. Runs on the model connected in Settings › Chats (convex/models.ts), or
-// on the overlay's model (convex/overlay.ts) with the agent connection's own token when none is active; with neither,
+// on the extensions' model (convex/extensions.ts) with the agent connection's own token when none is active; with neither,
 // returns null and the app falls back to its plain draft.
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -10,7 +10,7 @@ import { accessToken } from './integrations';
 import { userAction } from './lib';
 import { isLang, LANGUAGE_ENGLISH } from '../src/shared/i18n';
 import { HOUSE, openEndpoint } from './models';
-import { convexOverlay } from './overlay';
+import { convexExtensions } from './extensions';
 import { slack } from './providers';
 import * as models from './providers/models';
 import type { ChatTurn, GenerateOptions, Generated, ToolKit } from './providers/models';
@@ -40,7 +40,7 @@ If the passage is a note or a fact rather than an action, the task is to act on 
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-/** The agent connection whose token the overlay's model runs on, or null when the agent isn't connected. */
+/** The agent connection whose token the extensions' model runs on, or null when the agent isn't connected. */
 export const canvasConnection = internalQuery({
   args: {},
   handler: async (ctx): Promise<Doc<'connections'> | null> =>
@@ -51,7 +51,7 @@ export type { ChatTurn };
 
 /**
  * One reply from the active model provider: its text, whether a Claude model wrote it, and its cost when known. With
- * no provider active it is the overlay's model on the agent connection's token, and null without either. `use: 'agent'`
+ * no provider active it is the extensions' model on the agent connection's token, and null without either. `use: 'agent'`
  * runs on yoji Agent's model for that chat (its own pick, else Settings › Chats' default); everything else, task drafts
  * and Captain summaries, on Settings › Chats' default too. `tools` (a plain chat's web tools) run as the provider's own
  * tool calls, or on the text protocol (models.textTools) for the house model and a server that refuses tool calls.
@@ -70,7 +70,7 @@ export async function generate(ctx: ActionCtx, messages: ChatTurn[], options: Ge
       return (await models.textTools((m) => models.generate(e, m, options), messages, tools))!;
     }
   }
-  const fallback = convexOverlay.model;
+  const fallback = convexExtensions.model;
   const c = fallback && (await ctx.runQuery(internal.ai.canvasConnection, {}));
   if (!c) return null;
   const token = await accessToken(ctx, c), opts = house ? { ...options, model: house.model } : options;

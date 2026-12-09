@@ -12,7 +12,7 @@ import schema from './schema';
 import { sealedBefore } from './sealed.fixture';
 import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 
-vi.mock('@private/convex', () => ({
+vi.mock('@extensions/convex', () => ({
   default: {
     guard: {
       guards: (url: string, agent: boolean) => url.startsWith('https://brain.example/') || (agent && !url.startsWith('https://web.example.com/')),

@@ -23,7 +23,7 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "paths": {
-      "@private/*": ["./private/*", "./src/shared/noOverlay.ts"]
+      "@extensions/*": ["./extensions/*", "./src/shared/noExtensions.ts"]
     }
   },
   "include": [
@@ -31,7 +31,7 @@
     "src/preload/*.d.ts",
     "src/shared/**/*",
     "convex/**/*.ts",
-    "private/**/*.ts"
+    "extensions/**/*.ts"
   ],
   "exclude": [
     "**/*.test.ts"

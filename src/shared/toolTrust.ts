@@ -40,7 +40,7 @@ const carries = (t: TrustTool, strings: boolean): boolean => t.readOnly !== true
 export const outbound = (t: TrustTool): boolean => carries(t, true);
 
 /**
- * What a deployment's overlay holds tool sources to (convex/overlay.ts `guard`). A server it guards (`guards`, told
+ * What a deployment's extensions holds tool sources to (convex/extensions.ts `guard`). A server it guards (`guards`, told
  * whether the deployment has an agent connection so it can fail closed) runs only its `reads` without asking, and a
  * call `refuses` names is refused with that reason. A tool `asks` names asks first on any server.
  */

@@ -4,7 +4,7 @@ import { draftTitle, handoffChip, type AgentCard } from './agentClient';
 import { promptDocs } from '../../convex/canvasAgent.fixture';
 import { CANVAS_NAME } from './canvasAgent';
 
-vi.mock('@private/overlay', () => ({ default: { handoff: { router: 'Juniper' } } }));
+vi.mock('@extensions/app', () => ({ default: { handoff: { router: 'Juniper' } } }));
 
 const T = (num: number, o: Partial<WTask> = {}): WTask => ({
   _id: `t${num}`, num, title: `Task ${num}`, notes: '', status: 'todo', priority: 0, tags: [], length: 60, link: '', checklist: [], createdAt: 1, updatedAt: 1, ...o,
@@ -64,7 +64,7 @@ describe('handToCaptain: who it goes to', () => {
   });
 });
 
-describe('handToCaptain without a routing Captain (a build without the overlay)', () => {
+describe('handToCaptain without a routing Captain (a build without the extensions)', () => {
   it('sends only to a Captain named in the request', () => {
     expect(planHandoff(world(), call({ ask: 'x', captain: 'Bramble' }), captains, '', '').captain).toEqual({ id: 'cap_bramble', name: 'Bramble' });
     expect(err(() => planHandoff(world(), call({ ask: 'x' }), captains, '', ''))).toBe('no Captain routes hand-offs, so name the Captain to hand it to. Their Captains in yoji: Juniper Desk, Bramble, Atlas Studio, Atlas Research.');

@@ -2,7 +2,7 @@
 // tools when it's connected, then call the ones the user allowed. Each call opens its own session: initialize, then
 // one request, with the user's bearer token when they gave one.
 import { fetchText, MB } from '../net';
-import { convexOverlay } from '../overlay';
+import { convexExtensions } from '../extensions';
 import { ProviderError } from './shared';
 
 const PROTOCOL = '2025-06-18';
@@ -80,10 +80,10 @@ export function listTools(s: McpServer): Promise<McpTool[]> {
 
 /**
  * Calls one tool and returns its text content; a tool error becomes a ProviderError with the tool's own words. A call
- * the overlay's guard refuses on a server it guards (`guarded`) is refused before anything is sent.
+ * the extensions' guard refuses on a server it guards (`guarded`) is refused before anything is sent.
  */
 export async function callTool(s: McpServer, name: string, args: Record<string, unknown>, guarded = false): Promise<string> {
-  const refused = guarded ? convexOverlay.guard?.refuses(name, args) : null;
+  const refused = guarded ? convexExtensions.guard?.refuses(name, args) : null;
   if (refused) throw new ProviderError(refused, 403);
   return session(s, async (request) => {
     const r = await request('tools/call', { name, arguments: args });

@@ -50,7 +50,6 @@ Plain chats in Agents › Chats can search the web and read pages on every model
 - An Anthropic or OpenAI key, or an OpenAI-compatible server, gets the tools through its own tool calling. The house model, and a server that refuses tool calls, get them as a text protocol instead.
 - One reply makes at most 10 Firecrawl requests, over at most 5 rounds of calls. After that, the model has to answer with what it found.
 - Without a key, the model says its answer may be out of date and tells you where to add a key.
-- A build can also provide web search itself, through its overlay (`web` in convex/overlay.ts), on the agent connection's token. It's used only while no key is set, and Settings › Chats shows it as "Provided by your workspace" with no key field. If the workspace refuses, chats say they can't search yet and try again an hour later. An open-source build has no such overlay, so it searches only on a key.
 
 ### Voice input
 

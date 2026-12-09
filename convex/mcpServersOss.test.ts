@@ -1,6 +1,6 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
-// The open-source build: no private overlay, so no agent, docs tools or guard from it. A fresh deployment lists no servers, and even an
+// A build without extensions: no agent, docs tools or guard from them. A fresh deployment lists no servers, and even an
 // agent connection doesn't bring the built-in docs tools.
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,7 @@ import { agentSources } from './toolSources';
 import { parseMcpConfig } from '../src/shared/mcpConfig';
 import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 
-vi.mock('@private/convex', () => ({ default: {} }));
+vi.mock('@extensions/convex', () => ({ default: {} }));
 const replies: string[] = [];
 vi.mock('./ai', async (orig) => ({
   ...(await orig<typeof import('./ai')>()),
@@ -70,7 +70,7 @@ const lastPrompt = async () => {
 
 const connectCanvas = (t: ReturnType<typeof convexTest>) => t.run((ctx) => ctx.db.insert('connections', { provider: CANVAS, agent: canvasAgent(), accountId: 'u1', label: CANVAS_NAME, status: 'active', accessToken: 'a', createdAt: 1 }));
 
-describe('a build without the private config', () => {
+describe('a build without extensions', () => {
   it(`ships with no default servers and no built-in docs tools, even with an ${CANVAS_NAME} connection`, async () => {
     const t = await setup();
     expect(await t.query(api.toolSources.status, {})).toEqual({ sources: [], docs: null });

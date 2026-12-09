@@ -16,8 +16,8 @@ import { LEAKED_FETCH } from '../src/shared/toolCallText.fixture';
 // Firecrawl: the call runs and the answer comes back; markup that can't run gets one more go, then ends as a reply that
 // couldn't finish, never as markup; a provider's own tool route gets the same one recovery; and Try again runs it again.
 
-const overlay = vi.hoisted(() => ({ messages: [] as { role: string; content: string }[][], replies: [] as string[] }));
-vi.mock('@private/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: { role: string; content: string }[]) => (overlay.messages.push(messages), { text: overlay.replies.shift() ?? 'From the brain.', claude: true, finish: 'stop', cost: null }) } } }));
+const extensions = vi.hoisted(() => ({ messages: [] as { role: string; content: string }[][], replies: [] as string[] }));
+vi.mock('@extensions/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: { role: string; content: string }[]) => (extensions.messages.push(messages), { text: extensions.replies.shift() ?? 'From the brain.', claude: true, finish: 'stop', cost: null }) } } }));
 
 const modules = import.meta.glob('./**/*.ts');
 const ENC = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)));
@@ -35,8 +35,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 beforeEach(() => {
   calls = [];
   local = [];
-  overlay.messages = [];
-  overlay.replies = [];
+  extensions.messages = [];
+  extensions.replies = [];
   vi.stubEnv('YOJI_ENCRYPTION_KEY', ENC);
   vi.stubEnv('YOJI_ALLOW_PRIVATE_URLS', '1');
   vi.stubEnv('FIRECRAWL_API_KEY', '');
@@ -87,22 +87,22 @@ const firecrawl = () => calls.filter((c) => c.url.startsWith('https://api.firecr
 describe('the Dec 2 reply on the house model', () => {
   it('runs the page read the model wrote in its own namespace, left open, and saves the answer it gives next', async () => {
     const t = await setup();
-    overlay.replies = [SEARCH, LEAKED_FETCH, ANSWER];
+    extensions.replies = [SEARCH, LEAKED_FETCH, ANSWER];
     const { reply } = await ask(t);
     expect(firecrawl()).toEqual(['search', 'scrape']);
     expect(calls.find((c) => c.url.endsWith('/scrape'))!.body.url).toBe(PAGE);
-    expect(overlay.messages).toHaveLength(3);
-    expect(overlay.messages[2]!.at(-2)).toEqual({ role: 'assistant', content: LEAKED_FETCH });
-    expect(overlay.messages[2]!.at(-1)!.content).toContain('Frostwolf quartermaster');
+    expect(extensions.messages).toHaveLength(3);
+    expect(extensions.messages[2]!.at(-2)).toEqual({ role: 'assistant', content: LEAKED_FETCH });
+    expect(extensions.messages[2]!.at(-1)!.content).toContain('Frostwolf quartermaster');
     expect(reply).toMatchObject({ status: 'done', text: ANSWER, steps: ['Searched the web for “WoW Forever Alterac Valley Horde gear vendor location”', 'Read warcrafttavern.com/forever/guides/pvp-vendors'], sources: [{ kind: 'url', id: PAGE, label: 'warcrafttavern.com' }] });
   });
 
   it('asks once more, with the note in the system prompt, when the markup names nothing it can run, then answers', async () => {
     const t = await setup();
     const stray = '<' + 'ant' + 'ml:open_page>' + PAGE;
-    overlay.replies = [SEARCH, stray, ANSWER];
+    extensions.replies = [SEARCH, stray, ANSWER];
     const { reply } = await ask(t);
-    const retry = overlay.messages[2]!;
+    const retry = extensions.messages[2]!;
     expect(retry[0]!.content).toContain('Note from yoji, not from the person');
     expect(retry.slice(1).some((m) => /Note from yoji/.test(m.content))).toBe(false);
     expect(reply).toMatchObject({ status: 'done', text: ANSWER });
@@ -111,9 +111,9 @@ describe('the Dec 2 reply on the house model', () => {
   it('ends a reply that slips again as one that couldn’t finish, with no markup, no sources and one recovery only', async () => {
     const t = await setup();
     const stray = '<' + 'ant' + 'ml:open_page>' + PAGE;
-    overlay.replies = [SEARCH, stray, stray, ANSWER];
+    extensions.replies = [SEARCH, stray, stray, ANSWER];
     const { chatId, reply } = await ask(t);
-    expect(overlay.messages).toHaveLength(3);
+    expect(extensions.messages).toHaveLength(3);
     expect(reply).toMatchObject({ status: 'error', text: UNFINISHED.plain });
     expect(reply.sources).toBeUndefined();
     const row = (await t.query(api.plainChats.list, {})).find((c) => c._id === chatId)!;
@@ -124,11 +124,11 @@ describe('the Dec 2 reply on the house model', () => {
 describe('Try again', () => {
   it('runs the same reply again for a reply saved as markup before this fix, and it reads as failed until then', async () => {
     const t = await setup();
-    overlay.replies = ['Hi.'];
+    extensions.replies = ['Hi.'];
     const { chatId, reply } = await ask(t, 'hello');
     await t.run((ctx) => ctx.db.patch(reply._id as never, { text: LEAKED_FETCH, sources: [{ kind: 'url', id: PAGE, label: 'warcrafttavern.com' }] }));
     expect((await t.query(api.plainChats.list, {})).find((c) => c._id === chatId)).toMatchObject({ failed: true, line: UNFINISHED.plain });
-    overlay.replies = [ANSWER];
+    extensions.replies = [ANSWER];
     await settle(t, () => t.mutation(api.plainChats.retry, { messageId: reply._id, today: '2026-12-02', timezone: 'America/New_York' }));
     const all = await t.query(api.agent.messages, { chatId });
     expect(all).toHaveLength(2);
@@ -138,7 +138,7 @@ describe('Try again', () => {
 
   it('refuses a reply that finished with an answer, and one that isn’t the newest', async () => {
     const t = await setup();
-    overlay.replies = ['First.', 'Second.'];
+    extensions.replies = ['First.', 'Second.'];
     const { chatId, reply: first } = await ask(t, 'one');
     await expect(t.mutation(api.plainChats.retry, { messageId: first._id, today: '2026-12-02', timezone: 'UTC' })).rejects.toThrow('can be tried again');
     await t.run((ctx) => ctx.db.patch(first._id as never, { status: 'error', text: 'boom' }));

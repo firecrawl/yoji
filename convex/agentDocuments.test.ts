@@ -3,12 +3,14 @@
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
+import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { sealedBefore } from './sealed.fixture';
 import { pdfFixture } from './pdf.fixture';
 import { DocumentAutosave } from '../src/shared/documentAutosave';
 import { systemPrompt, TOOLS } from '../src/shared/agent';
 import { documentText } from '../src/shared/documentContent';
+import { PLAN_B_GOALS, PLAN_B_GOALS_BLOCKS, SEASON_PLAN, SEASON_PLAN_BLOCKS } from '../src/shared/agentDocuments.fixture';
 
 const replies: string[] = [];
 vi.mock('./ai', async (orig) => ({
@@ -363,5 +365,61 @@ describe('yoji Agent fetches files your Captains sent', () => {
     await ask(t, 'open that file');
     expect(JSON.stringify((await prompts()).at(-1))).toContain('isn’t in one of your Captains’ chats');
     expect(paths.filter((p) => p.includes('someone_else'))).toEqual([]);
+  });
+});
+
+describe('restructuring a section when the chat asks before it writes', () => {
+  const proposing = (tool: string, args: Record<string, unknown>) => JSON.stringify({ calls: [{ tool, args }], propose: true });
+  const blocksOf = (content: string) => JSON.parse(content).content;
+  const restructured = [...SEASON_PLAN_BLOCKS.slice(0, 11), ...PLAN_B_GOALS_BLOCKS, ...SEASON_PLAN_BLOCKS.slice(17)];
+
+  it('proposes a rewrite by block numbers from the version it read, and Apply makes it', async () => {
+    vi.useFakeTimers();
+    const { t, get } = await setup();
+    const plan = await t.mutation(api.documents.create, { title: 'Season plan', content: SEASON_PLAN });
+    replies.push(call('getDocument', { doc: plan }), proposing('editDocument', { doc: plan, action: 'replaceBlocks', block: 11, through: 16, markdown: PLAN_B_GOALS }), '{"reply": "It\u2019s on the card."}');
+    const { reply, messageId } = await ask(t, 'nest the points under each goal in plan b and make the guardrail a callout');
+    expect(JSON.stringify((await prompts()).at(-1))).not.toContain('Error');
+    expect(reply.cards).toHaveLength(1);
+    expect(reply.cards[0]).toMatchObject({ kind: 'edit', state: 'proposed', lines: [{ doc: plan, text: 'Rewrote blocks 11 to 16' }] });
+    expect(reply.cards[0]).not.toHaveProperty('bases');
+    expect((await get(plan))!.revision).toBe(0);
+    expect(await t.mutation(api.agent.applyCard, { messageId, cardId: reply.cards[0]!.id, skip: [] })).toEqual({ ok: true });
+    expect(blocksOf((await get(plan))!.content)).toEqual(restructured);
+    const stored = await t.run((ctx) => ctx.db.get(messageId as Id<'agentMessages'>));
+    expect(stored!.cards[0]).toMatchObject({ state: 'applied' });
+    expect(stored!.cards[0]).not.toHaveProperty('bases');
+  });
+
+  it('tells the model which paths an ambiguous heading has, proposes by the path, and Apply keeps what you changed meanwhile', async () => {
+    vi.useFakeTimers();
+    const { t, get } = await setup();
+    const plan = await t.mutation(api.documents.create, { title: 'Season plan', content: SEASON_PLAN });
+    replies.push(
+      proposing('editDocument', { doc: plan, action: 'replaceSection', heading: 'Goals', markdown: PLAN_B_GOALS }),
+      proposing('editDocument', { doc: plan, action: 'replaceSection', heading: 'Plan B / Goals', markdown: PLAN_B_GOALS }),
+      '{"reply": "It\u2019s on the card."}',
+    );
+    const { reply, messageId } = await ask(t, 'restructure the goals in plan b');
+    expect(JSON.stringify((await prompts()).at(-1))).toContain('\\"Goals\\" matches 2 headings: \\"Season plan / Goals\\" (block 6), \\"Season plan / Plan B / Goals\\" (block 11)');
+    expect(reply.cards).toHaveLength(1);
+    expect(reply.cards[0]).toMatchObject({ state: 'proposed', lines: [{ doc: plan, text: 'Rewrote the section \u201cGoals\u201d' }] });
+    const typed = structuredClone(SEASON_PLAN_BLOCKS);
+    typed[3] = { type: 'paragraph', content: [{ type: 'text', text: 'One trail film a day from the cutting room, reviewed by Odette and Bram.' }] };
+    await t.mutation(api.documents.update, { id: plan, title: 'Season plan', content: JSON.stringify({ type: 'doc', content: typed }), revision: 0 });
+    expect(await t.mutation(api.agent.applyCard, { messageId, cardId: reply.cards[0]!.id, skip: [] })).toEqual({ ok: true });
+    expect(blocksOf((await get(plan))!.content)).toEqual([...typed.slice(0, 11), ...PLAN_B_GOALS_BLOCKS, ...typed.slice(17)]);
+  });
+
+  it('applies a block-numbered rewrite to the version it read when the document changed before Apply', async () => {
+    vi.useFakeTimers();
+    const { t, get } = await setup();
+    const plan = await t.mutation(api.documents.create, { title: 'Season plan', content: SEASON_PLAN });
+    replies.push(call('getDocument', { doc: plan }), proposing('editDocument', { doc: plan, action: 'replaceBlocks', block: 11, through: 16, markdown: PLAN_B_GOALS }), '{"reply": "On the card."}');
+    const { reply, messageId } = await ask(t, 'restructure the goals in plan b');
+    const typed = [{ type: 'paragraph', content: [{ type: 'text', text: 'Draft, not shared yet.' }] }, ...SEASON_PLAN_BLOCKS];
+    await t.mutation(api.documents.update, { id: plan, title: 'Season plan', content: JSON.stringify({ type: 'doc', content: typed }), revision: 0 });
+    expect(await t.mutation(api.agent.applyCard, { messageId, cardId: reply.cards[0]!.id, skip: [] })).toEqual({ ok: true });
+    expect(blocksOf((await get(plan))!.content)).toEqual([typed[0], ...restructured]);
   });
 });

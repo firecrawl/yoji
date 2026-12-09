@@ -93,6 +93,8 @@
 .docs-prose li>*+*{margin-top:3px}
 .docs-prose ul[data-type=taskList]{padding-left:2px;list-style:none}
 .docs-prose ul[data-type=taskList] li{display:flex;gap:10px;padding:0;align-items:flex-start}
+.docs-prose ul[data-type=taskList] :is(ul:not([data-type=taskList]),ol){list-style:revert}
+.docs-prose ul[data-type=taskList] :is(ul:not([data-type=taskList]),ol)>li{display:list-item;padding-left:4px}
 .docs-prose ul[data-type=taskList] li>label{flex:none;user-select:none}
 .docs-prose ul[data-type=taskList] li>label input{appearance:none;display:inline-block;vertical-align:middle;width:15px;height:15px;margin:0;border:1px solid var(--text-3);border-radius:4px;cursor:pointer}
 .docs-prose ul[data-type=taskList] li>label input:hover{border-color:var(--text-2)}

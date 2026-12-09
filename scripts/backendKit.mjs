@@ -3,8 +3,8 @@
 // git or terminal on the computer (src/main/deploySetup.ts). electron-builder ships it outside app.asar as
 // resources/backend, because the Convex CLI spawns its own esbuild binary, which can't run from inside an asar.
 //
-// It holds convex/ and src/shared/ without tests, a tsconfig that resolves `@private/*` to src/shared/noOverlay.ts so
-// no private overlay ever ships, and node_modules with the Convex CLI and the packages the functions import, each copied
+// It holds convex/ and src/shared/ without tests, a tsconfig that resolves `@extensions/*` to src/shared/noExtensions.ts so
+// no extension ever ships, and node_modules with the Convex CLI and the packages the functions import, each copied
 // as installed (pnpm's links followed), with this computer's esbuild binary. Build each platform on that platform.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -45,7 +45,7 @@ export function closure(names, from = ROOT, found = new Map()) {
 export function importedPackages(source) {
   const names = new Set();
   for (const [, spec] of source.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|^import\s+)['"]([^'"]+)['"]/gm)) {
-    if (!/^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(\/|$)/.test(spec) || spec.startsWith('node:') || spec.startsWith('@private/')) continue;
+    if (!/^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(\/|$)/.test(spec) || spec.startsWith('node:') || spec.startsWith('@extensions/')) continue;
     const parts = spec.split('/');
     names.add(spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]);
   }
@@ -71,9 +71,9 @@ export function buildKit(out = join(ROOT, 'out', 'backend')) {
   copySource(join(ROOT, 'convex'), join(out, 'convex'));
   copySource(join(ROOT, 'src', 'shared'), join(out, 'src', 'shared'));
   const tsconfig = JSON.parse(readFileSync(join(ROOT, 'convex', 'tsconfig.json'), 'utf8'));
-  tsconfig.compilerOptions.paths = { '@private/*': ['../src/shared/noOverlay.ts'] };
+  tsconfig.compilerOptions.paths = { '@extensions/*': ['../src/shared/noExtensions.ts'] };
   writeFileSync(join(out, 'convex', 'tsconfig.json'), `${JSON.stringify(tsconfig, null, 2)}\n`);
-  writeFileSync(join(out, 'tsconfig.json'), `${JSON.stringify({ compilerOptions: { paths: { '@private/*': ['./src/shared/noOverlay.ts'] } } }, null, 2)}\n`);
+  writeFileSync(join(out, 'tsconfig.json'), `${JSON.stringify({ compilerOptions: { paths: { '@extensions/*': ['./src/shared/noExtensions.ts'] } } }, null, 2)}\n`);
   const own = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
   const packages = closure(ROOTS);
   const version = (name) => JSON.parse(readFileSync(join(packages.get(name), 'package.json'), 'utf8')).version;

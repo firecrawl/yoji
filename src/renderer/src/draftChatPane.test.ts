@@ -34,7 +34,7 @@ vi.mock('../../shared/agentClient', async (original) => ({
   agentModelOptions: async () => [],
 }));
 vi.mock('./brands', () => ({ brandLogo: (b: string) => `/brands/${b}.svg` }));
-vi.mock('./overlay', async (original) => ({ ...(await original<typeof import('./overlay')>()), agentLogo: '/private/assets/agent.png' }));
+vi.mock('./extensions', async (original) => ({ ...(await original<typeof import('./extensions')>()), agentLogo: '/extensions/assets/agent.png' }));
 vi.mock('./data', async (original) => ({ ...(await original<typeof import('./data')>()), useAgentConn: () => conn }));
 const conn = vi.hoisted(() => ({ client: { watchQuery: () => ({ localQueryResult: () => undefined, onUpdate: () => () => undefined }) } }));
 
@@ -100,7 +100,7 @@ describe('Plain chat pane', () => {
       const html = renderToStaticMarkup(createElement(ChatFace, { source: 'model', company }));
       expect(html, String(company)).not.toMatch(/agent\.png|agent-glyph/);
     }
-    expect(renderToStaticMarkup(createElement(ChatFace, { source: CANVAS }))).toContain('/private/assets/agent.png');
+    expect(renderToStaticMarkup(createElement(ChatFace, { source: CANVAS }))).toContain('/extensions/assets/agent.png');
   });
 });
 

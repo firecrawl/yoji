@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DUR, EASE, SLIDE_CSS, SLIDE_MS } from './motion';
 
 // One duration and easing scale for both apps. The Mac reads it as CSS custom properties, the phone as
-// shared/motion.ts constants (private/parity/motionTokens.test.ts), and neither should grow a one-off length again.
+// shared/motion.ts constants (checked by the phone app's own parity tests), and neither should grow a one-off length again.
 
 const root = resolve(__dirname, '../..');
 const renderer = resolve(root, 'src/renderer/src');

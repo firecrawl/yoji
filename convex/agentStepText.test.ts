@@ -16,8 +16,8 @@ import { retryOf } from '../src/shared/agentView';
 // the proposal card, nothing created until Apply, and step JSON never lands in the reply. A reply saved before the fix
 // draws as one that couldn't finish, and Try again on it gives the card.
 
-const overlay = vi.hoisted(() => ({ replies: [] as string[], messages: [] as { role: string; content: string }[][] }));
-vi.mock('@private/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: { role: string; content: string }[]) => (overlay.messages.push(messages), { text: overlay.replies.shift() ?? '{"reply": "Done."}', claude: true, finish: 'stop', cost: null }) } } }));
+const extensions = vi.hoisted(() => ({ replies: [] as string[], messages: [] as { role: string; content: string }[][] }));
+vi.mock('@extensions/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: { role: string; content: string }[]) => (extensions.messages.push(messages), { text: extensions.replies.shift() ?? '{"reply": "Done."}', claude: true, finish: 'stop', cost: null }) } } }));
 
 const modules = import.meta.glob('./**/*.ts');
 const ENC = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)));
@@ -25,8 +25,8 @@ const READ = '{"note": "Reading playbooks", "calls": [{"tool": "listPlaybooks", 
 const ANSWER = '{"reply": "Ten tasks are waiting for Apply: a visual and a launch session for each launch."}';
 
 beforeEach(() => {
-  overlay.replies = [];
-  overlay.messages = [];
+  extensions.replies = [];
+  extensions.messages = [];
   vi.stubEnv('YOJI_ENCRYPTION_KEY', ENC);
 });
 
@@ -60,7 +60,7 @@ describe('yoji Agent: a step the model corrected partway', () => {
     it(`ends as the proposal card, nothing created (${name})`, async () => {
       const t = await setup();
       const before = await taskCount(t);
-      overlay.replies.push(READ, text, ANSWER);
+      extensions.replies.push(READ, text, ANSWER);
       const { reply } = await ask(t, ASK);
       expect(reply).toMatchObject({ status: 'done', text: 'Ten tasks are waiting for Apply: a visual and a launch session for each launch.' });
       expect(reply.cards).toHaveLength(1);
@@ -68,31 +68,31 @@ describe('yoji Agent: a step the model corrected partway', () => {
       expect(reply.cards[0]!.lines).toHaveLength(10);
       expect(reply.cards[0]!.lines.map((l) => l.check ?? null)).toEqual(['nextWeek', null, null, null, null, null, null, null, null, null]);
       expect(await taskCount(t)).toBe(before);
-      expect(overlay.messages).toHaveLength(3);
-      expect(JSON.stringify(overlay.messages[2]!.at(-1))).toContain('flags 1 date(s) to check');
+      expect(extensions.messages).toHaveLength(3);
+      expect(JSON.stringify(extensions.messages[2]!.at(-1))).toContain('flags 1 date(s) to check');
     });
   }
 
   it('never saves step JSON it could not read twice: it ends as one that could not finish', async () => {
     const t = await setup();
     const broken = 'Here is the plan:\n\n{"note": "Plan", "propose": true, "calls": [{"tool": "createTask", "args": {"title": "Alpha"}}';
-    overlay.replies.push(broken, broken);
+    extensions.replies.push(broken, broken);
     const { reply } = await ask(t, ASK);
-    expect(overlay.messages).toHaveLength(2);
-    expect(JSON.stringify(overlay.messages[1]![0])).toContain('wasn’t one JSON object');
+    expect(extensions.messages).toHaveLength(2);
+    expect(JSON.stringify(extensions.messages[1]![0])).toContain('wasn’t one JSON object');
     expect(reply).toMatchObject({ status: 'error', text: UNFINISHED.agent });
   });
 
   it('still keeps an answer written as plain prose twice', async () => {
     const t = await setup();
-    overlay.replies.push('The launches are next week.', 'The launches are next week.');
+    extensions.replies.push('The launches are next week.', 'The launches are next week.');
     const { reply } = await ask(t, 'when are the launches?');
     expect(reply).toMatchObject({ status: 'done', text: 'The launches are next week.' });
   });
 
   it('the reply saved before the fix draws with Try again, and Try again gives the card', async () => {
     const t = await setup();
-    overlay.replies.push(READ);
+    extensions.replies.push(READ);
     const first = await ask(t, ASK);
     await t.run(async (ctx) => ctx.db.patch(first.reply._id as never, { text: LEAKED, status: 'done', cards: [] }));
     const all = await t.query(api.agent.messages, { chatId: first.chatId });
@@ -101,12 +101,12 @@ describe('yoji Agent: a step the model corrected partway', () => {
     const again = retryOf(all, old._id)!;
     expect(again.text).toBe(ASK);
     const before = await taskCount(t);
-    overlay.messages = [];
-    overlay.replies.push(READ, LEAKED, ANSWER);
+    extensions.messages = [];
+    extensions.replies.push(READ, LEAKED, ANSWER);
     const { reply } = await ask(t, again.text, first.chatId);
     expect(reply.cards[0]).toMatchObject({ state: 'proposed' });
     expect(reply.cards[0]!.lines).toHaveLength(10);
     expect(await taskCount(t)).toBe(before);
-    expect(JSON.stringify(overlay.messages[0])).not.toContain('Proposing 5 visual tasks');
+    expect(JSON.stringify(extensions.messages[0])).not.toContain('Proposing 5 visual tasks');
   });
 });

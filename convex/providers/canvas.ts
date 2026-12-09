@@ -1,24 +1,24 @@
-// The MCP agent the deployment's overlay names (convex/overlay.ts `agent`), kept on its connection row (provider CANVAS): a public
+// The MCP agent the deployment's extensions names (convex/extensions.ts `agent`), kept on its connection row (provider CANVAS): a public
 // OAuth client (PKCE, no secret) and the chat tools on its MCP endpoint. Each canvas chat turn becomes one inbox item,
 // keyed by its turn, that moves from Working to Ready, Question or Failed. Items hold text and file ids only; the apps ask for
 // short-lived signed media URLs when they show an output.
 import { ConvexError } from 'convex/values';
-import { convexOverlay, type AgentOverlay } from '../overlay';
+import { convexExtensions, type AgentExtension } from '../extensions';
 import { compact, expiresAt, ProviderError, redirectUri, request, requireCredentials, type Connected, type InboxInput, type Tokens } from './shared';
 import type { SendOutcome } from '../../src/shared/agentAdapter';
 import { call as mcpCall, UNSURE, type McpAgent, type McpAgentConfig, type ToolCall } from '../adapters/mcpClient';
 import { CANVAS, CANVAS_NAME } from '../../src/shared/canvasAgent';
 
-/** The overlay's agent; a deployment without one has nothing to sign in to. */
-export function overlayAgent(): AgentOverlay {
-  const a = convexOverlay.agent?.();
+/** The extensions' agent; a deployment without one has nothing to sign in to. */
+export function extensionAgent(): AgentExtension {
+  const a = convexExtensions.agent?.();
   if (!a) throw new ConvexError('This deployment has no agent to connect');
   return a;
 }
 /** Where the agent opens on the web, for the apps' links; absent without one, or when its config can't be read. */
 export function agentWeb(): string | undefined {
   try {
-    return convexOverlay.agent?.().web;
+    return convexExtensions.agent?.().web;
   } catch {
     return undefined;
   }
@@ -60,7 +60,7 @@ export interface CanvasItem extends InboxInput { [CANVAS]: { eventId: string; ca
 const form = (body: Record<string, string>): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams(body) });
 
 export function authorizeUrl(state: string, clientId: string, challenge?: string): string {
-  const { oauth } = overlayAgent();
+  const { oauth } = extensionAgent();
   const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri(CANVAS), scope: SCOPE, state, resource: oauth.resource, prompt: 'consent' });
   if (challenge) q.set('code_challenge', challenge), q.set('code_challenge_method', 'S256');
   return `${oauth.authorize}?${q}`;
@@ -78,7 +78,7 @@ function claims(idToken: unknown): { sub?: string; email?: string; name?: string
 
 export async function exchange(code: string, verifier?: string): Promise<Connected> {
   const { clientId } = requireCredentials(CANVAS);
-  const { name, oauth } = overlayAgent();
+  const { name, oauth } = extensionAgent();
   if (!verifier) throw new Error(`${name} sign-in lost its PKCE verifier. Start again from yoji settings.`);
   const t = await request(name, oauth.token, form({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(CANVAS), client_id: clientId, code_verifier: verifier, resource: oauth.resource }));
   const who = claims(t.id_token);
@@ -96,7 +96,7 @@ export async function exchange(code: string, verifier?: string): Promise<Connect
 
 export async function refresh(refreshToken: string): Promise<Tokens> {
   const { clientId } = requireCredentials(CANVAS);
-  const { name, oauth } = overlayAgent();
+  const { name, oauth } = extensionAgent();
   const t = await request(name, oauth.token, form({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId, resource: oauth.resource }));
   return compact({ accessToken: t.access_token, refreshToken: t.refresh_token ?? refreshToken, expiresAt: expiresAt(t.expires_in), scope: t.scope });
 }
@@ -106,7 +106,7 @@ export type { ToolCall };
 
 /**
  * The MCP agent an agent connection row drives: the config saveConnection (or agents:convertCanvas) wrote onto it from
- * the private overlay (convex/overlay.ts). A build without the overlay has none, so its agent rows can't chat.
+ * the extensions (convex/extensions.ts). A build without the extensions has none, so its agent rows can't chat.
  */
 export function agentOf(c: { agent?: McpAgentConfig }, token: string): McpAgent {
   if (!c.agent) throw new ConvexError(`This ${CANVAS_NAME} connection has no agent settings. Connect ${CANVAS_NAME} again in Settings → Integrations.`);
@@ -118,10 +118,10 @@ const use = <T>(agent: McpAgent, name: string, args: Record<string, unknown>): P
 
 const time = (t: string | number | null | undefined): number | undefined => (t == null ? undefined : typeof t === 'number' ? t : Date.parse(t) || undefined);
 
-/** Where a canvas opens on the web; empty for an agent this deployment's overlay doesn't configure. */
+/** Where a canvas opens on the web; empty for an agent this deployment's extensions doesn't configure. */
 export function canvasUrl(canvasId: string): string {
   try {
-    return convexOverlay.agent?.().canvasUrl(canvasId) ?? '';
+    return convexExtensions.agent?.().canvasUrl(canvasId) ?? '';
   } catch {
     return '';
   }

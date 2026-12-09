@@ -11,11 +11,11 @@ import { sealedBefore } from './sealed.fixture';
 import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 
 // yoji Agent on every route a chat can run on (your Anthropic key, your OpenAI key, an OpenAI-compatible server, the
-// house model), with each model mocked at the HTTP or overlay edge: a model that writes its own tool-call markup
+// house model), with each model mocked at the HTTP or extensions edge: a model that writes its own tool-call markup
 // instead of a JSON step gets those calls run, and markup never lands in a reply.
 
-const overlay = vi.hoisted(() => ({ replies: [] as string[], messages: [] as { role: string; content: string }[][] }));
-vi.mock('@private/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: { role: string; content: string }[]) => (overlay.messages.push(messages), { text: overlay.replies.shift() ?? '{"reply": "From the brain."}', claude: true, finish: 'stop', cost: null }) } } }));
+const extensions = vi.hoisted(() => ({ replies: [] as string[], messages: [] as { role: string; content: string }[][] }));
+vi.mock('@extensions/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: { role: string; content: string }[]) => (extensions.messages.push(messages), { text: extensions.replies.shift() ?? '{"reply": "From the brain."}', claude: true, finish: 'stop', cost: null }) } } }));
 
 const modules = import.meta.glob('./**/*.ts');
 const ENC = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)));
@@ -40,8 +40,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 beforeEach(() => {
   sent = [];
   replies = [];
-  overlay.replies = [];
-  overlay.messages = [];
+  extensions.replies = [];
+  extensions.messages = [];
   vi.stubEnv('YOJI_ENCRYPTION_KEY', ENC);
   vi.stubEnv('YOJI_ALLOW_PRIVATE_URLS', '1');
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -79,9 +79,9 @@ async function setup(route: Route) {
 }
 
 /** The model's replies in order, on that route. */
-const script = (route: Route, ...texts: string[]) => (route === 'house' ? overlay.replies.push(...texts) : replies.push(...texts));
+const script = (route: Route, ...texts: string[]) => (route === 'house' ? extensions.replies.push(...texts) : replies.push(...texts));
 /** What the model was sent on each call, as plain text. */
-const asked = (route: Route): string[] => (route === 'house' ? overlay.messages.map((m) => JSON.stringify(m)) : sent.map((s) => JSON.stringify(s.body)));
+const asked = (route: Route): string[] => (route === 'house' ? extensions.messages.map((m) => JSON.stringify(m)) : sent.map((s) => JSON.stringify(s.body)));
 
 async function ask(t: ReturnType<typeof convexTest>, text: string, model?: { provider: string; model: string }) {
   vi.useFakeTimers();
@@ -122,8 +122,8 @@ describe('yoji Agent: tool calls written as markup, per route', () => {
       const reply = await ask(t, 'when is the orbit launch?', model);
       expect(reply).toMatchObject({ status: 'done', text: 'Orbit launch is on Oct 20.' });
       const body = route === 'house' ? null : sent[1]!.body;
-      const system = route === 'anthropic' ? body.system : route === 'openai' ? body.instructions : (body?.messages ?? overlay.messages[1]!)[0].content;
-      const turns: { role: string; content: string }[] = route === 'anthropic' ? body.messages : route === 'openai' ? body.input : (body?.messages ?? overlay.messages[1]!).slice(1);
+      const system = route === 'anthropic' ? body.system : route === 'openai' ? body.instructions : (body?.messages ?? extensions.messages[1]!)[0].content;
+      const turns: { role: string; content: string }[] = route === 'anthropic' ? body.messages : route === 'openai' ? body.input : (body?.messages ?? extensions.messages[1]!).slice(1);
       expect(system).toContain('wasn’t one JSON object');
       expect(turns.map((m) => m.role)).toEqual(['user']);
       expect(JSON.stringify(turns)).not.toMatch(/JSON object|Note from yoji|Orbit launch is on Oct 20/);
@@ -134,9 +134,9 @@ describe('yoji Agent: tool calls written as markup, per route', () => {
     const { t } = await setup('house');
     script('house', 'Let me look.', '{"calls": [{"tool": "findTasks", "args": {"text": "orbit"}}]}', 'Found it, one moment.', ANSWER);
     const reply = await ask(t, 'when is the orbit launch?');
-    expect(overlay.messages).toHaveLength(4);
-    expect(overlay.messages[3]![0]).toMatchObject({ role: 'system', content: expect.stringContaining('wasn’t one JSON object') });
-    expect(overlay.messages[3]!.slice(1).some((m) => m.content.includes('JSON object'))).toBe(false);
+    expect(extensions.messages).toHaveLength(4);
+    expect(extensions.messages[3]![0]).toMatchObject({ role: 'system', content: expect.stringContaining('wasn’t one JSON object') });
+    expect(extensions.messages[3]!.slice(1).some((m) => m.content.includes('JSON object'))).toBe(false);
     expect(reply).toMatchObject({ status: 'done', text: 'Orbit launch is on Oct 20.', steps: ['Found YJ-1'] });
   });
 

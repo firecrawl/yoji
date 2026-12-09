@@ -13,8 +13,8 @@ import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 // Anthropic, input_image and input_file data URLs for OpenAI's Responses API, image_url parts for an OpenAI-compatible
 // server. A model that can't read them refuses them at send, and the house model (text only) never gets bytes.
 
-const overlay = vi.hoisted(() => ({ messages: [] as unknown[] }));
-vi.mock('@private/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: unknown[]) => (overlay.messages.push(messages), { text: 'From the brain.', claude: true, finish: 'stop', cost: null }) } } }));
+const extensions = vi.hoisted(() => ({ messages: [] as unknown[] }));
+vi.mock('@extensions/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: unknown[]) => (extensions.messages.push(messages), { text: 'From the brain.', claude: true, finish: 'stop', cost: null }) } } }));
 
 const modules = import.meta.glob('./**/*.ts');
 const ENC = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)));
@@ -29,7 +29,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 beforeEach(() => {
   calls = [];
-  overlay.messages = [];
+  extensions.messages = [];
   vi.stubEnv('YOJI_ENCRYPTION_KEY', ENC);
   vi.stubEnv('YOJI_ALLOW_PRIVATE_URLS', '1');
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -139,8 +139,8 @@ describe('plain chat attachments', () => {
     const sent = await ask(t, { text: 'What is this?', model: { provider: claude, model: 'claude-sonnet-9' }, files: [{ storageId: img, name: 'cat.png' }] });
     for (const id of [claude, openai, local]) await t.mutation(api.models.remove, { id: id as Id<'modelProviders'> });
     await ask(t, { text: 'Still there?', chatId: sent.chatId });
-    expect(overlay.messages).toHaveLength(1);
-    const turns = overlay.messages[0] as { role: string; content: string; files?: unknown }[];
+    expect(extensions.messages).toHaveLength(1);
+    const turns = extensions.messages[0] as { role: string; content: string; files?: unknown }[];
     expect(turns.every((m) => !('files' in m))).toBe(true);
     expect(turns[1]).toEqual({ role: 'user', content: 'What is this?\n\n(Attached cat.png, which this model can’t read.)' });
   });

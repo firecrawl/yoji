@@ -1,14 +1,14 @@
 // Settings › Chats: the model behind task drafts, Captain summaries and yoji Agent. A user connects their own
 // Anthropic or OpenAI key, or an OpenAI-compatible server; keys are sealed under YOJI_ENCRYPTION_KEY (convex/tokens.ts)
-// and never leave internal functions. With no connected model active, a deployment with the overlay's model
-// (convex/overlay.ts, the house model) and an agent connection uses that on the connection's token.
+// and never leave internal functions. With no connected model active, a deployment with the extensions' model
+// (convex/extensions.ts, the house model) and an agent connection uses that on the connection's token.
 import { ConvexError, v, type ObjectType } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from './_generated/server';
 import { userAction, userMutation, userQuery } from './lib';
 import { cleanBaseUrl, KIND_NAMES, listModels, suggestModel, type ModelEndpoint } from './providers/models';
-import { convexOverlay, type HouseModel } from './overlay';
+import { convexExtensions, type HouseModel } from './extensions';
 import { accessToken } from './integrations';
 import { ProviderError } from './providers/shared';
 import { maskUrl, urlRefusal } from './net';
@@ -41,12 +41,12 @@ const shown = (p: Row) => ({ _id: p._id, kind: p.kind, name: KIND_NAMES[p.kind],
 /** A base URL as the apps see it: a sealed one's masked copy as stored, a plain one masked. */
 const shownUrl = (p: Pick<Row, 'baseUrl' | 'sealedBaseUrl'>): string => (p.sealedBaseUrl ? p.baseUrl ?? '' : maskUrl(p.baseUrl ?? ''));
 
-/** The kind the apps see for the overlay's model, whatever this deployment names it. */
+/** The kind the apps see for the extensions' model, whatever this deployment names it. */
 export const HOUSE = 'house';
 
-/** The overlay's model while its agent connection is signed in, else null. */
+/** The extensions' model while its agent connection is signed in, else null. */
 async function houseModel(ctx: QueryCtx) {
-  const m = convexOverlay.model;
+  const m = convexExtensions.model;
   if (!m) return null;
   const c = await ctx.db.query('connections').withIndex('by_provider', (q) => q.eq('provider', CANVAS)).first();
   return c && !c.signedOut ? m : null;
@@ -66,9 +66,9 @@ async function storedCatalog(ctx: QueryCtx): Promise<{ at: number; models: House
   }
 }
 
-/** Every model the house model serves: its catalog as last read, else the overlay's own list, else its one model. */
+/** Every model the house model serves: its catalog as last read, else the extensions' own list, else its one model. */
 async function houseServed(ctx: QueryCtx): Promise<HouseModel[]> {
-  const m = convexOverlay.model;
+  const m = convexExtensions.model;
   if (!m) return [];
   return (await storedCatalog(ctx))?.models ?? m.models ?? [{ id: m.model, label: m.model }];
 }
@@ -86,7 +86,7 @@ const houseModels = async (ctx: QueryCtx): Promise<HouseModel[]> => current(awai
 async function houseChoice(ctx: QueryCtx, model: string | undefined): Promise<string> {
   const served = await houseServed(ctx), shown = current(served);
   const id = served.find((m) => m.id === model || (!!m.alias && m.alias === model))?.id ?? model ?? '';
-  return (shown.find((m) => m.id === id) ?? shown.find((m) => modelFamily(m.id) === modelFamily(id)))?.id ?? convexOverlay.model!.model;
+  return (shown.find((m) => m.id === id) ?? shown.find((m) => modelFamily(m.id) === modelFamily(id)))?.id ?? convexExtensions.model!.model;
 }
 
 /** The picker's names for every model the house model serves. */
@@ -97,13 +97,13 @@ async function houseModelEfforts(ctx: QueryCtx): Promise<{ modelEfforts?: Record
   return listed.length ? { modelEfforts: Object.fromEntries(listed) } : {};
 }
 /** The efforts the house model takes, when it names them: the pickers offer only those. */
-const houseEfforts = (): { efforts: ReasoningMode[] } | Record<string, never> => convexOverlay.model?.efforts ? { efforts: convexOverlay.model.efforts } : {};
+const houseEfforts = (): { efforts: ReasoningMode[] } | Record<string, never> => convexExtensions.model?.efforts ? { efforts: convexExtensions.model.efforts } : {};
 
 const activeRow = (ctx: QueryCtx) => ctx.db.query('modelProviders').withIndex('by_active', (q) => q.eq('active', true)).first();
 
 /**
  * Which model answers, for Settings › Chats and the pickers. `active` is null when nothing can answer;
- * `house` names the overlay's model while it can answer (its `kind` is 'house' for the apps).
+ * `house` names the extensions' model while it can answer (its `kind` is 'house' for the apps).
  */
 export const status = userQuery({
   args: {},
@@ -148,7 +148,7 @@ export const defaultReasoning = async (ctx: QueryCtx): Promise<ReasoningMode | u
 
 /** Where the pick runs: its provider row, or the house model; null when its key was removed or the agent is signed out. */
 async function pickTarget(ctx: QueryCtx, pick: AgentPick): Promise<Row | typeof HOUSE | null> {
-  if (pick.provider === convexOverlay.model?.id) return (await houseModel(ctx)) ? HOUSE : null;
+  if (pick.provider === convexExtensions.model?.id) return (await houseModel(ctx)) ? HOUSE : null;
   const id = ctx.db.normalizeId('modelProviders', pick.provider);
   return (id && (await ctx.db.get(id))) || null;
 }
@@ -156,14 +156,14 @@ async function pickTarget(ctx: QueryCtx, pick: AgentPick): Promise<Row | typeof 
 /** A pick as the apps show it, and `missing` when its key was removed or the agent's sign-in is gone. */
 async function shownPick(ctx: QueryCtx, pick: DefaultPick | null) {
   if (!pick) return { pick: null, missing: false };
-  const house = pick.provider === convexOverlay.model?.id ? convexOverlay.model : null;
+  const house = pick.provider === convexExtensions.model?.id ? convexExtensions.model : null;
   const kind = house ? HOUSE : pick.kind, name = house ? house.name : KIND_NAMES[pick.kind as Row['kind']] ?? pick.kind;
   return { pick: { provider: pick.provider, kind: kind as string, name, model: house ? await houseChoice(ctx, pick.model) : pick.model, ...(pick.reasoning ? { reasoning: pick.reasoning } : {}) }, missing: !(await pickTarget(ctx, pick)) };
 }
 
 /** Checks a provider and model the apps picked, refusing one that isn't connected. */
 export async function makePick(ctx: QueryCtx, provider: string, model: string | undefined): Promise<AgentPick> {
-  const house = convexOverlay.model;
+  const house = convexExtensions.model;
   if (house && provider === house.id) {
     if (!(await houseModel(ctx))) throw new ConvexError(`${house.name} needs the agent’s sign-in in Settings → Integrations`);
     return { provider, kind: HOUSE, model: await houseChoice(ctx, model) };
@@ -263,10 +263,10 @@ const HOUSE_ID = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
 
 /**
  * Reads the house model's catalog again once the last read is older than HOUSE_CATALOG_TTL, on the agent connection's
- * token. A read that fails or comes back empty keeps the last one (or the overlay's own list), so the pickers never empty.
+ * token. A read that fails or comes back empty keeps the last one (or the extensions' own list), so the pickers never empty.
  */
 async function refreshHouseCatalog(ctx: ActionCtx, at: number): Promise<boolean> {
-  const read = convexOverlay.model?.catalog;
+  const read = convexExtensions.model?.catalog;
   if (!read || Date.now() - at < HOUSE_CATALOG_TTL) return false;
   const c = await ctx.runQuery(internal.ai.canvasConnection, {});
   if (!c) return false;
@@ -290,7 +290,7 @@ export const agentOptions = userAction({
   args: {},
   handler: async (ctx): Promise<{ provider: string; kind: string; name: string; baseUrl?: string; active: boolean; models: string[]; labels?: Record<string, string>; efforts?: ReasoningMode[]; modelEfforts?: Record<string, ReasoningMode[]>; error?: string }[]> => {
     const { rows, house } = await ctx.runQuery(internal.models.connected, {});
-    const m = house ? convexOverlay.model : undefined;
+    const m = house ? convexExtensions.model : undefined;
     let options = m ? await ctx.runQuery(internal.models.houseOptions, {}) : null;
     if (m && options && (await refreshHouseCatalog(ctx, options.at))) options = await ctx.runQuery(internal.models.houseOptions, {});
     const brain = m && options ? [{ provider: m.id, kind: HOUSE, name: m.name, active: !rows.some((r) => r.active), models: options.models, labels: options.labels, ...(options.modelEfforts ? { modelEfforts: options.modelEfforts } : {}), ...houseEfforts() }] : [];
@@ -307,7 +307,7 @@ export const agentOptions = userAction({
   },
 });
 
-/** The endpoint generate() calls: the active row with its key opened, or null for the overlay's model or nothing. */
+/** The endpoint generate() calls: the active row with its key opened, or null for the extensions' model or nothing. */
 export const activeEndpoint = internalQuery({
   args: {},
   handler: async (ctx): Promise<Stored | null> => {
@@ -375,7 +375,7 @@ export const insert = internalMutation({
   },
 });
 
-/** Makes one provider the active one; no `id` hands back to the overlay's model. */
+/** Makes one provider the active one; no `id` hands back to the extensions' model. */
 export const use = userMutation({
   args: { id: v.optional(v.id('modelProviders')) },
   handler: async (ctx, { id }): Promise<void> => {
@@ -411,7 +411,7 @@ export const row = internalQuery({
   },
 });
 
-/** Disconnects a provider. Removing the active one hands over to the newest other one, or to the overlay's model. */
+/** Disconnects a provider. Removing the active one hands over to the newest other one, or to the extensions' model. */
 export const remove = userMutation({
   args: { id: v.id('modelProviders') },
   handler: async (ctx, { id }): Promise<void> => {

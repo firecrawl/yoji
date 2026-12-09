@@ -10,7 +10,7 @@ import { isSealed } from './tokens';
 import { canvasAgent } from './canvasAgent.fixture';
 import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 
-vi.mock('@private/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async () => ({ text: null, claude: false, finish: null, cost: null }) } } }));
+vi.mock('@extensions/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async () => ({ text: null, claude: false, finish: null, cost: null }) } } }));
 
 const modules = import.meta.glob('./**/*.ts');
 const ENC = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)));
@@ -44,7 +44,7 @@ const anthropic = (c: Call) =>
       : json({}, 404);
 
 describe('Settings → Models', () => {
-  it(`has no model on a fresh deployment, and the overlay’s model while an ${CANVAS_NAME} connection is signed in`, async () => {
+  it(`has no model on a fresh deployment, and the extensions’s model while an ${CANVAS_NAME} connection is signed in`, async () => {
     const t = convexTest(schema, modules);
     expect(await t.query(api.models.status, {})).toEqual({ active: null, providers: [], house: null });
     expect(await t.action(api.ai.draftFromText, { text: 'Call the printer', docTitle: 'Launch', today: '2026-11-15' })).toBeNull();
@@ -62,7 +62,7 @@ describe('Settings → Models', () => {
     await expect(t.action(api.models.check, { kind: 'openaiCompatible', apiKey: '', baseUrl: 'ftp://x' })).rejects.toThrow('base URL');
   });
 
-  it('stores the key sealed, never shows it, and runs drafts on the connected model ahead of the overlay’s', async () => {
+  it('stores the key sealed, never shows it, and runs drafts on the connected model ahead of the extensions’s', async () => {
     answer = anthropic;
     const t = convexTest(schema, modules);
     await t.run((ctx) => ctx.db.insert('connections', { provider: CANVAS, agent: canvasAgent(), accountId: 'u1', label: CANVAS_NAME, status: 'active', accessToken: 'a', createdAt: 1 }));

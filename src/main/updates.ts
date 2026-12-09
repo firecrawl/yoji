@@ -1,5 +1,5 @@
 // Auto-update for official Mac releases. Only a build from the release workflow ships app-update.yml: electron-builder
-// writes it when YOJI_RELEASE=1 gives it a publish target (electron-builder.cjs). Local and private builds have no
+// writes it when YOJI_RELEASE=1 gives it a publish target (electron-builder.cjs). Local and own builds have no
 // such file, so they never check for updates and a public release can never replace them.
 // The Windows and Linux previews have no publish target, so they never carry the file: nothing would check who made an
 // update for them, since the feed's sha512 comes from the same release as the download.

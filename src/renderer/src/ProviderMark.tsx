@@ -4,7 +4,7 @@
 import type { ReactElement } from 'react';
 import agentGlyph from './assets/agent-glyph.svg';
 import { brandLogo, type Brand } from './brands';
-import { agentLogo } from './overlay';
+import { agentLogo } from './extensions';
 import './ProviderMark.css';
 import { CANVAS } from '../../shared/canvasAgent';
 import { MODEL_MARKS, type MarkOf } from '../../shared/modelMarks';

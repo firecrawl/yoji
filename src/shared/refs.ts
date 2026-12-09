@@ -1,7 +1,7 @@
 // References in agent chat text become links: GitHub PRs (#123, repo#123, owner/repo#123), commit SHAs, Capy thread,
 // Captain and issue codes (ORB-47, LUM-7302; resolved when opened, see capyLinks) and bare URLs. Only plain text runs change, so code spans, code blocks and existing links stay as written.
 // `home` is the repo a bare #123 or SHA links to when the message names none, and its owner is the one repo#123 and a
-// bare owner/repo mention assume. Without it those stay plain text. Each app passes its own (the Mac's comes from the overlay).
+// bare owner/repo mention assume. Without it those stay plain text. Each app passes its own (the Mac's comes from the extensions).
 import type { Block, Inline } from './markdown';
 import { capyCodeUrl } from './capyLinks';
 

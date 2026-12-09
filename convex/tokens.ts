@@ -152,7 +152,7 @@ export const carriesKey = (url: string): boolean => maskUrl(url) !== url;
 
 /**
  * A URL a user gave, as its row stores it: one that carries a key is sealed in `sealed`, and `url` holds its masked
- * copy for the apps and the overlay's guard, which reads only its origin. Any other URL is stored as it is.
+ * copy for the apps and the extensions' guard, which reads only its origin. Any other URL is stored as it is.
  */
 export async function sealUrl(url: string, table: UrlTable, id: string): Promise<{ url: string; sealed?: string }> {
   if (!carriesKey(url)) return { url };

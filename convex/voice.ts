@@ -1,13 +1,13 @@
 // Voice input for yoji's composers. The app records a segment, this action holds it in memory just long enough to hand
 // it to a speech-to-text service, and answers the text. The audio is never written anywhere. The service is ElevenLabs
-// Scribe on the key connected in Settings › Integrations, else the overlay's transcriber (convex/overlay.ts) when the
+// Scribe on the key connected in Settings › Integrations, else the extensions' transcriber (convex/extensions.ts) when the
 // deployment has one that can answer, else Gemini Flash on the deployment's GEMINI_API_KEY. With none, voice isn't set up.
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { internalMutation, internalQuery, type QueryCtx } from './_generated/server';
 import { userAction, userMutation, userQuery } from './lib';
-import { convexOverlay } from './overlay';
+import { convexExtensions } from './extensions';
 import { ProviderError, rateLimited } from './providers/shared';
 import { checkElevenLabsKey, gemini, scribe, type Heard } from './providers/speech';
 import { bindRow, openToken, sealInput } from './tokens';
@@ -35,8 +35,8 @@ const keyRow = (ctx: QueryCtx) => ctx.db.query('voiceKeys').withIndex('by_servic
 export const status = userQuery({
   args: {},
   handler: async (ctx) => {
-    const [row, overlay] = await Promise.all([keyRow(ctx), convexOverlay.transcribeStatus?.(ctx) ?? null]);
-    const fallback = overlay?.name ?? (geminiKey() ? GEMINI_NAME : null);
+    const [row, extensions] = await Promise.all([keyRow(ctx), convexExtensions.transcribeStatus?.(ctx) ?? null]);
+    const fallback = extensions?.name ?? (geminiKey() ? GEMINI_NAME : null);
     const via: 'elevenlabs' | 'fallback' | null = row ? 'elevenlabs' : fallback ? 'fallback' : null;
     return { via, elevenlabs: row ? { connectedAt: row.createdAt } : null, fallback };
   },
@@ -103,7 +103,7 @@ export const transcribe = userAction({
     if (audio.byteLength > MAX_AUDIO_BYTES) return { ok: false, code: 'too_long' };
     const sealed = await ctx.runQuery(internal.voice.elevenLabsKey, {});
     if (!sealed) {
-      const heard = await convexOverlay.transcribe?.(ctx, audio, mimeType);
+      const heard = await convexExtensions.transcribe?.(ctx, audio, mimeType);
       if (heard) return heard;
     }
     const key = geminiKey();

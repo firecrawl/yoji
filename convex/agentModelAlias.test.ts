@@ -11,7 +11,7 @@ import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 import { sealedBefore } from './sealed.fixture';
 
 const brain = vi.hoisted(() => ({ models: [] as (string | undefined)[] }));
-vi.mock('@private/convex', () => ({
+vi.mock('@extensions/convex', () => ({
   default: {
     model: {
       id: 'brain',

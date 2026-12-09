@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
-import { privateOverlay } from './scripts/privateOverlay';
+import { extensionsPlugin } from './scripts/extensions';
 import { rendererCspPlugin } from './scripts/rendererCsp';
 
 const { appId } = createRequire(resolve(__dirname, 'package.json'))('./scripts/buildConfig.cjs') as { appId: string };
@@ -28,7 +28,7 @@ export default defineConfig(({ command }) => {
   const shipped = { minify: release, sourcemap: release ? ('hidden' as const) : false };
   return {
     main: {
-      plugins: [privateOverlay(__dirname), buildIdFile],
+      plugins: [extensionsPlugin(__dirname), buildIdFile],
       // Windows files notifications under the app id (src/main/index.ts).
       define: { __YOJI_APP_ID__: JSON.stringify(appId), __YOJI_BUILD__: JSON.stringify(buildId) },
       build: {
@@ -38,10 +38,10 @@ export default defineConfig(({ command }) => {
         },
       },
     },
-    preload: { plugins: [privateOverlay(__dirname)], build: shipped },
+    preload: { plugins: [extensionsPlugin(__dirname)], build: shipped },
     renderer: {
       envDir: resolve(__dirname),
-      plugins: [privateOverlay(__dirname), rendererCspPlugin(), react()],
+      plugins: [extensionsPlugin(__dirname), rendererCspPlugin(), react()],
       build: shipped,
     },
   };

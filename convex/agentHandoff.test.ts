@@ -6,7 +6,7 @@ import { api } from './_generated/api';
 import schema from './schema';
 import { sealedBefore } from './sealed.fixture';
 
-vi.mock('@private/overlay', () => ({ default: { handoff: { router: 'Juniper' } } }));
+vi.mock('@extensions/app', () => ({ default: { handoff: { router: 'Juniper' } } }));
 
 const replies: string[] = [];
 vi.mock('./ai', async (orig) => ({

@@ -209,8 +209,8 @@ async function deployedTables(target: SetupTarget): Promise<string[]> {
 
 /**
  * The canvas agent id a deployment stores its rows under, from its schema's tables: the prefix of its <id>Outbox and
- * <id>Landed tables (convex/integrationsSchema.ts). A deployment set up from a checkout with private/, or from code older
- * than that seam, has its own id there, and a push of the neutral kit is refused once it holds a row for that agent.
+ * <id>Landed tables (convex/integrationsSchema.ts). A deployment set up from a checkout with extensions/, or from code
+ * older than that, has its own id there, and a push of the neutral kit is refused once it holds a row for that agent.
  */
 export function storedCanvas(tables: string[]): string | null {
   const names = new Set(tables);
@@ -223,17 +223,17 @@ export function storedCanvas(tables: string[]): string | null {
 
 /**
  * A copy of the kit at `out` whose canvas agent is `id`, as the deployment stores it, with the kit's own packages linked
- * in rather than copied. Only that id changes: every other `@private/<name>` still resolves to noOverlay.ts.
+ * in rather than copied. Only that id changes: every other `@extensions/<name>` still resolves to noExtensions.ts.
  */
 export function agentKit(kit: string, id: string, out: string): string {
   rmSync(out, { recursive: true, force: true });
   for (const part of ['convex', 'src', 'package.json', 'tsconfig.json']) cpSync(join(kit, part), join(out, part), { recursive: true });
   symlinkSync(join(kit, 'node_modules'), join(out, 'node_modules'), 'junction');
-  mkdirSync(join(out, 'private'));
-  writeFileSync(join(out, 'private', 'agent.ts'), `export default ${JSON.stringify({ id, name: id[0].toUpperCase() + id.slice(1) })} as const;\n`);
+  mkdirSync(join(out, 'extensions'));
+  writeFileSync(join(out, 'extensions', 'agent.ts'), `export default ${JSON.stringify({ id, name: id[0].toUpperCase() + id.slice(1) })} as const;\n`);
   for (const [file, up] of [['tsconfig.json', '.'], [join('convex', 'tsconfig.json'), '..']]) {
     const config = JSON.parse(readFileSync(join(out, file), 'utf8')) as { compilerOptions?: Record<string, unknown> };
-    config.compilerOptions = { ...config.compilerOptions, paths: { '@private/agent': [`${up}/private/agent.ts`], '@private/*': [`${up}/src/shared/noOverlay.ts`] } };
+    config.compilerOptions = { ...config.compilerOptions, paths: { '@extensions/agent': [`${up}/extensions/agent.ts`], '@extensions/*': [`${up}/src/shared/noExtensions.ts`] } };
     writeFileSync(join(out, file), `${JSON.stringify(config, null, 2)}\n`);
   }
   return out;

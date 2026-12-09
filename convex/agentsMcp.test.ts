@@ -11,7 +11,7 @@ import { sealedBefore } from './sealed.fixture';
 import { canvasAgent } from './canvasAgent.fixture';
 import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 
-vi.mock('@private/convex', async () => ({ default: { agent: (await import('./canvasAgent.fixture')).testAgent } }));
+vi.mock('@extensions/convex', async () => ({ default: { agent: (await import('./canvasAgent.fixture')).testAgent } }));
 const modules = import.meta.glob('./**/*.ts');
 const NOW = Date.parse('2026-11-15T18:00:00Z');
 

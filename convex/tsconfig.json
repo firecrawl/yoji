@@ -15,7 +15,7 @@
     "isolatedModules": true,
     "noEmit": true,
     "paths": {
-      "@private/*": ["../private/*", "../src/shared/noOverlay.ts"]
+      "@extensions/*": ["../extensions/*", "../src/shared/noExtensions.ts"]
     }
   },
   "include": ["./**/*"],

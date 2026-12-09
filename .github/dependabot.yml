@@ -1,9 +1,7 @@
 # Dependabot for firecrawl/yoji: alerts and security updates only.
 #
-# This file is the open-source repository's Dependabot config: the export publishes yoji/ as the repository root, so it
-# applies there as .github/dependabot.yml. The source of truth for yoji's dependencies is the private repository, which
-# runs its own version updates and publishes them through the sync, so a version-update pull request here would only be
-# replaced by the next sync. open-pull-requests-limit: 0 turns version updates off and leaves Dependabot alerts and
+# Dependency version updates arrive through the sync, so a version-update pull request here would only be replaced by
+# the next sync. open-pull-requests-limit: 0 turns version updates off and leaves Dependabot alerts and
 # security updates on. The cooldown keeps a release out until it is a week old, like pnpm's minimumReleaseAge.
 version: 2
 updates:

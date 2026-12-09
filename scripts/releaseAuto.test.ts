@@ -162,6 +162,7 @@ describe('syncPullProblem', () => {
   it('takes only a pull request the sync App opened, yoji-sync[bot] unless another bot is named', () => {
     expect(SYNC_BOT).toBe('yoji-sync[bot]');
     expect(syncPullProblem([pull()], SHA, REPO)).toBeNull();
+    expect(syncPullProblem([pull({ title: 'Sync 0123456789ab' })], SHA, REPO)).toBeNull();
     expect(syncPullProblem([pull({ user: { login: 'orbit-sync[bot]' } })], SHA, REPO, 'orbit-sync[bot]')).toBeNull();
     expect(syncPullProblem([pull()], SHA, REPO, 'orbit-sync[bot]')).toBe("#7 isn't a sync pull request: yoji-sync[bot] opened it, not orbit-sync[bot]");
   });

@@ -4,13 +4,14 @@
 // documents.ts's own mutations use, so a change is a new revision exactly like a save from an editor: every open
 // editor on the Mac or phone merges it with any typing it hasn't saved yet (shared/documentMerge.ts), and a save
 // still based on the older revision is refused and merged instead of overwriting it.
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, v, type Infer } from 'convex/values';
 import { CallError, type AgentCall, type ChangeLine } from '../src/shared/agent';
 import { applyEdit, contentFromMarkdown, EditError, readableDocument, usesBlockNumbers, type DocumentEdit } from '../src/shared/agentDocuments';
 import { appendBlock, attachmentNode, documentText, parseDocument } from '../src/shared/documentContent';
 import { mergeDocuments } from '../src/shared/documentMerge';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalQuery, type MutationCtx, type QueryCtx } from './_generated/server';
+import { readBase } from './agentSchema';
 import { deleteDocument, insertDocument, insertFolder, listDocuments, listFolders, moveDocument, saveDocument, searchText } from './documents';
 import type { UndoEntry } from './lib';
 
@@ -21,8 +22,7 @@ export const isDocRead = (tool: string): boolean => (DOC_READS as readonly strin
 export const isDocWrite = (tool: string): boolean => (DOC_WRITES as readonly string[]).includes(tool);
 
 /** The version of a document the agent read this turn: editDocument's block numbers mean blocks of this one. */
-export interface ReadBase { id: string; revision: number; title: string; content: string }
-export const readBase = v.object({ id: v.string(), revision: v.number(), title: v.string(), content: v.string() });
+export type ReadBase = Infer<typeof readBase>;
 
 /** A file from a Captain's chat, already copied into storage by the action (agentFiles.ts), for saveCaptainFile. */
 export interface StoredFile { url: string; name: string; mime: string; size: number; text?: string }

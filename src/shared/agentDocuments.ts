@@ -88,20 +88,39 @@ export function readableDocument(content: string, labels: Labels = {}): { text: 
   return { text, blocks: all.length };
 }
 
+type Heading = { i: number; level: number; name: string };
+const named = (hs: Heading[], name: string): Heading[] => {
+  const want = words(name), exact = hs.filter((h) => h.name === want);
+  return exact.length ? exact : hs.filter((h) => h.name.includes(want));
+};
+
 /**
  * The blocks a heading's section covers: the heading and everything up to the next heading of the same or a higher
- * level. A name matches a heading's words exactly, else the one heading that contains them.
+ * level. A name matches a heading's words exactly, else the one heading that contains them. A heading whose name
+ * repeats is named by the sections it sits in, outermost first: "Plan B / Goals".
  */
 export function sectionOf(blocks: DocNode[], heading: string): { from: number; to: number } {
-  const want = words(heading.replace(/^#+\s*/, ''));
-  if (!want) throw new EditError('heading is empty');
-  const all = blocks.flatMap((node, i) => (node.type === 'heading' ? [{ i, level: Number(node.attrs?.level) || 1, name: words(textOf(node)) }] : []));
-  const exact = all.filter((h) => h.name === want), loose = all.filter((h) => h.name.includes(want));
-  const found = exact.length ? exact : loose;
+  const name = heading.replace(/^#+\s*/, '');
+  if (!words(name)) throw new EditError('heading is empty');
+  const all: Heading[] = blocks.flatMap((node, i) => (node.type === 'heading' ? [{ i, level: Number(node.attrs?.level) || 1, name: words(textOf(node)) }] : []));
+  const end = (h: Heading) => (all.find((x) => x.i > h.i && x.level <= h.level)?.i ?? blocks.length) - 1;
+  const parent = (h: Heading) => all.filter((x) => x.i < h.i && x.level < h.level && end(x) >= h.i).pop();
+  const path = (h: Heading): string => { const p = parent(h); return (p ? path(p) + ' / ' : '') + textOf(blocks[h.i]!); };
+  let found = named(all, name);
+  const parts = name.split(/\s+[/>\u203a]\s+/).filter((p) => words(p));
+  if (!found.length && parts.length > 1) {
+    let within = all;
+    for (const [n, part] of parts.entries()) {
+      found = named(within, part);
+      if (found.length !== 1 || n === parts.length - 1) break;
+      const h = found[0]!;
+      within = all.filter((x) => x.i > h.i && x.i <= end(h));
+    }
+  }
   if (!found.length) throw new EditError('no heading "' + heading + '". Headings: ' + (all.map((h) => '"' + textOf(blocks[h.i]!) + '"').join(', ') || 'none'));
-  if (found.length > 1) throw new EditError('"' + heading + '" matches ' + found.length + ' headings (blocks ' + found.map((h) => h.i).join(', ') + '). Use the block numbers instead');
-  const h = found[0]!, next = all.find((x) => x.i > h.i && x.level <= h.level);
-  return { from: h.i, to: (next?.i ?? blocks.length) - 1 };
+  if (found.length > 1) throw new EditError('"' + heading + '" matches ' + found.length + ' headings: ' + found.map((h) => '"' + path(h) + '" (block ' + h.i + ')').join(', ') + '. Name one by its path as shown, or use its block numbers');
+  const h = found[0]!;
+  return { from: h.i, to: end(h) };
 }
 
 function range(blocks: DocNode[], e: DocumentEdit): { from: number; to: number } {

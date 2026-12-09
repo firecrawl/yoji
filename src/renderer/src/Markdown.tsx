@@ -5,7 +5,7 @@ import { inlineRefs, withRefs } from '../../shared/refs';
 import { inlineDriveFiles, openDriveUrl, playsInline, withDriveFiles, type DriveFile, type DriveScope } from '../../shared/driveFiles';
 import { FileTile } from './attachFiles';
 import { canvasChatRef } from '../../shared/canvasLink';
-import { overlay } from './overlay';
+import { extensions } from './extensions';
 import { openLink } from './actions';
 import { getIntegrationsSource, openExternal } from './integrationsData';
 import { CANVAS_NAME } from '../../shared/canvasAgent';
@@ -65,7 +65,7 @@ export const Markdown = memo(function Markdown({ text, className = '', asset, pl
   const tree = useMemo(() => {
     if (steps) return [];
     const parsed = withDriveFiles(parseMarkdown(text, { slack }), scope);
-    return refs ? withRefs(parsed, text, overlay.homeRepo) : parsed;
+    return refs ? withRefs(parsed, text, extensions.homeRepo) : parsed;
   }, [text, steps, slack, scope, refs]);
   const parts = (list: Inline[], a?: string) => partsOf(list, a, plain, task, drive);
   if (lines)
@@ -77,7 +77,7 @@ export const Markdown = memo(function Markdown({ text, className = '', asset, pl
           : (
             <div key={i} dir="auto" className={`md-line${l.head ? ' md-head' : ''}`} style={{ paddingLeft: `${l.indent * 1.6}em` }}>
               {l.mark ? <span className="md-mark">{l.mark}</span> : null}
-              <span>{parts(refs ? inlineRefs(inlineDriveFiles(l.parts, scope), text, overlay.homeRepo) : inlineDriveFiles(l.parts, scope), asset)}</span>
+              <span>{parts(refs ? inlineRefs(inlineDriveFiles(l.parts, scope), text, extensions.homeRepo) : inlineDriveFiles(l.parts, scope), asset)}</span>
             </div>
           ),
         )}

@@ -1,7 +1,7 @@
-// What only this repo's own deployment carries: the values in yoji/private/convex.ts. A deployment built without
-// private/ has none of them, so it has no MCP agent to sign in to, nothing answers until a model is connected in
+// Optional values a deployment can add in yoji/extensions/convex.ts. A deployment built without that file has none of
+// them, so it has no MCP agent to sign in to, nothing answers until a model is connected in
 // Settings → Models, yoji Agent has no built-in docs tools, and voice runs on the keys set in Settings or the env.
-import values from '@private/convex';
+import values from '@extensions/convex';
 import type { McpAgentConfig } from './adapters/mcpClient';
 import type { Found, Page } from './providers/firecrawl';
 import type { ChatTurn, GenerateOptions, Generated } from './providers/models';
@@ -12,7 +12,7 @@ import type { AgentCall, DocRef, ToolSpec } from '../src/shared/agent';
 import type { SourceGuard } from '../src/shared/toolTrust';
 
 /** An MCP agent this deployment signs in to with OAuth (providers/canvas.ts), kept on its connection row (provider CANVAS). */
-export interface AgentOverlay {
+export interface AgentExtension {
   /** What Settings, Agents and the Inbox call it. */
   name: string;
   /** Its OAuth server: a public client (PKCE, the id in its <id>_CLIENT_ID env var), and the resource its tokens are for. */
@@ -26,7 +26,7 @@ export interface AgentOverlay {
 }
 
 /** Read tools yoji Agent gets for docs only this deployment can reach, run on the agent connection's token. */
-export interface DocsOverlay {
+export interface DocsExtension {
   /** What Settings › MCP servers calls them. */
   name: string;
   /** The tools (group 'docs'), each with its line for the system prompt. */
@@ -43,7 +43,7 @@ export interface DocsOverlay {
  * (convex/webSearch.ts). `refused` says whether an error means the workspace doesn't serve it (yet), as opposed to one
  * search or page failing.
  */
-export interface WebOverlay {
+export interface WebExtension {
   search(token: string, query: string, limit: number): Promise<Found[]>;
   scrape(token: string, url: string): Promise<Page>;
   refused(e: unknown): boolean;
@@ -52,8 +52,8 @@ export interface WebOverlay {
 /** One of the house model's choices: its id (naming its company), its name, an older id a saved pick may hold, and the efforts it takes when known. */
 export interface HouseModel { id: string; label: string; alias?: string; efforts?: ReasoningMode[] }
 
-export interface ConvexOverlay {
-  agent?: () => AgentOverlay;
+export interface ConvexExtensions {
+  agent?: () => AgentExtension;
   /**
    * The model that answers on the agent connection's token while no provider in Settings › Chats is active. `model` is the
    * one it uses unless a chat or the default chat model picked another of `models`; `generate` gets the pick as
@@ -69,10 +69,10 @@ export interface ConvexOverlay {
   transcribe?: (ctx: ActionCtx, audio: ArrayBuffer, mimeType: string) => Promise<Transcript | null>;
   /** Whether transcribe can answer now, and the name Settings › Integrations shows for it. */
   transcribeStatus?: (ctx: QueryCtx) => Promise<{ name: string } | null>;
-  docs?: DocsOverlay;
-  web?: WebOverlay;
+  docs?: DocsExtension;
+  web?: WebExtension;
   /** Tool sources it holds to asking first, and calls it refuses (src/shared/toolTrust.ts). */
   guard?: SourceGuard;
 }
 
-export const convexOverlay: ConvexOverlay = values;
+export const convexExtensions: ConvexExtensions = values;

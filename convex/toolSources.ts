@@ -2,9 +2,9 @@
 // new server allows every tool it lists; the user can turn tools off, or a whole server (`disabled`), and picks which
 // allowed tools run without asking (`auto`); every other call is a card with Run (src/shared/toolTrust.ts). "Run
 // without asking" starts on only for read-only tools with no URL or free-text argument, and is never kept for a tool the
-// overlay's guard holds to asking. Tokens are sealed under YOJI_ENCRYPTION_KEY (convex/tokens.ts) and never leave
-// internal functions. Built-in docs tools come from the private overlay (convex/overlay.ts `docs`), so the open-source
-// build has none; a deployment with them and an agent connection has them, unless they're switched off here.
+// extensions' guard holds to asking. Tokens are sealed under YOJI_ENCRYPTION_KEY (convex/tokens.ts) and never leave
+// internal functions. Built-in docs tools come from the deployment's extensions (convex/extensions.ts `docs`), so a build
+// without them has none; a deployment with them and an agent connection has them, unless they're switched off here.
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -15,7 +15,7 @@ import { ProviderError } from './providers/shared';
 import { maskUrl, urlRefusal } from './net';
 import { bindRow, openToken, openUrl, sealInput, sealUrl } from './tokens';
 import { alwaysAsks, suggestAuto } from '../src/shared/toolTrust';
-import { convexOverlay } from './overlay';
+import { convexExtensions } from './extensions';
 import { CANVAS } from '../src/shared/canvasAgent';
 
 /** A tool a source allows, with what the prompt needs to describe it, the server's read-only mark, and `auto` when it runs without asking. */
@@ -45,11 +45,11 @@ const shown = (s: Source) => ({ _id: s._id, name: s.name, url: s.sealedUrl ? s.u
 const DOCS_OFF = 'docsToolsOff';
 
 /**
- * The built-in docs tools: `available` when this deployment's overlay has them and it has an agent connection, `on`
- * unless they were switched off. A build without the overlay never has them.
+ * The built-in docs tools: `available` when this deployment's extensions has them and it has an agent connection, `on`
+ * unless they were switched off. A build without the extensions never has them.
  */
 async function builtinDocs(ctx: QueryCtx, canvas: boolean): Promise<{ available: boolean; on: boolean }> {
-  const available = canvas && !!convexOverlay.docs;
+  const available = canvas && !!convexExtensions.docs;
   const off = available && (await ctx.db.query('prefs').withIndex('by_name', (q) => q.eq('name', DOCS_OFF)).unique())?.value === '1';
   return { available, on: available && !off };
 }
@@ -59,16 +59,16 @@ export const status = userQuery({
   handler: async (ctx) => {
     const [rows, canvas] = await Promise.all([ctx.db.query('toolSources').collect(), ctx.db.query('connections').withIndex('by_provider', (q) => q.eq('provider', CANVAS)).first()]);
     const docs = await builtinDocs(ctx, !!canvas);
-    const tools = convexOverlay.docs?.tools.map((s) => ({ name: s.name, description: (s.doc.split('. ')[1] ?? s.name).split(/:| \(/)[0]!.trim() }));
-    return { sources: rows.map(shown), docs: docs.available && tools ? { name: convexOverlay.docs!.name, tools, on: docs.on } : null };
+    const tools = convexExtensions.docs?.tools.map((s) => ({ name: s.name, description: (s.doc.split('. ')[1] ?? s.name).split(/:| \(/)[0]!.trim() }));
+    return { sources: rows.map(shown), docs: docs.available && tools ? { name: convexExtensions.docs!.name, tools, on: docs.on } : null };
   },
 });
 
-/** Whether the overlay's guard covers a source's server; `agent`: the deployment has an agent connection. */
-const guarded = (url: string, agent: boolean): boolean => !!convexOverlay.guard?.guards(url, agent);
+/** Whether the extensions' guard covers a source's server; `agent`: the deployment has an agent connection. */
+const guarded = (url: string, agent: boolean): boolean => !!convexExtensions.guard?.guards(url, agent);
 
 /**
- * What yoji Agent's loop needs each turn: every switched-on source with its sealed token and whether the overlay's guard
+ * What yoji Agent's loop needs each turn: every switched-on source with its sealed token and whether the extensions' guard
  * covers it (`guarded`), and whether the built-in docs tools are on (`docs`).
  */
 export type AgentSources = { sources: (Pick<Source, '_id' | 'name' | 'url' | 'sealedUrl' | 'token' | 'tools'> & { guarded: boolean })[]; docs: boolean };
@@ -79,7 +79,7 @@ export async function agentSources(ctx: QueryCtx): Promise<AgentSources> {
   return { sources: rows.filter((r) => !r.disabled).map(({ _id, name, url, sealedUrl, token, tools }) => ({ _id, name, url, ...(sealedUrl ? { sealedUrl } : {}), token, tools, guarded: guarded(url, !!canvas) })), docs: docs.on };
 }
 
-/** What Run on a tool card needs: the source with its sealed token, and whether the overlay's guard covers it. A switched-off source can't run. */
+/** What Run on a tool card needs: the source with its sealed token, and whether the extensions' guard covers it. A switched-off source can't run. */
 export const forRun = internalQuery({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
@@ -111,12 +111,12 @@ function server(url: string, token: string): { url: string; token?: string } {
 
 /**
  * A tool as the picker shows it: `readOnly` is what the server says, `auto` whether "run without asking" starts on,
- * and `asks` that it always asks (the overlay's guard holds it to asking).
+ * and `asks` that it always asks (the extensions' guard holds it to asking).
  */
 type Listed = { name: string; description: string; readOnly: boolean; auto: boolean; asks: boolean };
 const listed = (isGuarded: boolean) => (t: McpTool): Listed => {
   const readOnly = t.annotations?.readOnlyHint === true;
-  return { name: t.name, description: (t.description ?? '').slice(0, 300), readOnly, auto: suggestAuto({ name: t.name, inputSchema: t.inputSchema, readOnly }, convexOverlay.guard, isGuarded), asks: alwaysAsks(t.name, convexOverlay.guard, isGuarded) };
+  return { name: t.name, description: (t.description ?? '').slice(0, 300), readOnly, auto: suggestAuto({ name: t.name, inputSchema: t.inputSchema, readOnly }, convexExtensions.guard, isGuarded), asks: alwaysAsks(t.name, convexExtensions.guard, isGuarded) };
 };
 
 /** Lists a server's tools before anything is saved; `readOnly` is what the server says about each. */
@@ -178,7 +178,7 @@ function pick(all: McpTool[], names: string[] | undefined, auto: string[], isGua
     ...(t.description ? { description: t.description.slice(0, 1000) } : {}),
     ...(t.inputSchema ? { inputSchema: storableSchema(t.inputSchema) } : {}),
     readOnly: t.annotations?.readOnlyHint === true,
-    auto: auto.includes(t.name) && !alwaysAsks(t.name, convexOverlay.guard, isGuarded),
+    auto: auto.includes(t.name) && !alwaysAsks(t.name, convexExtensions.guard, isGuarded),
   }));
 }
 

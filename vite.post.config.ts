@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { privateOverlay } from './scripts/privateOverlay';
+import { extensionsPlugin } from './scripts/extensions';
 
 // Yoji Post: the renderer on fixed sample data (post/), for stills and videos. No Convex, Slack or agent server:
 // convex/react resolves to post/fakeConvex.ts and the phone app's @/theme (which its calendar look.ts imports) to
@@ -10,7 +10,7 @@ import { privateOverlay } from './scripts/privateOverlay';
 export default defineConfig({
   root: resolve(__dirname, 'post'),
   base: './',
-  plugins: [privateOverlay(__dirname), react()],
+  plugins: [extensionsPlugin(__dirname), react()],
   resolve: {
     alias: [
       { find: /^convex\/react$/, replacement: resolve(__dirname, 'post/fakeConvex.ts') },
@@ -21,7 +21,7 @@ export default defineConfig({
   build: {
     outDir: resolve(__dirname, 'out/post'),
     emptyOutDir: true,
-    // The phone page stays in the private repo; the open-source export builds the Mac page alone.
+    // The phone page builds only where post/phone.html exists; otherwise this builds the Mac page alone.
     rollupOptions: { input: { mac: resolve(__dirname, 'post/index.html'), ...(existsSync(resolve(__dirname, 'post/phone.html')) ? { phone: resolve(__dirname, 'post/phone.html') } : {}) } },
   },
 });

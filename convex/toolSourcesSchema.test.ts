@@ -6,7 +6,7 @@ import { api } from './_generated/api';
 import schema from './schema';
 import { storableSchema } from './toolSources';
 
-vi.mock('@private/convex', () => ({ default: {} }));
+vi.mock('@extensions/convex', () => ({ default: {} }));
 
 const modules = import.meta.glob('./**/*.ts');
 const ENC = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));

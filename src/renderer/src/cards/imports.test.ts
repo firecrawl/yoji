@@ -29,8 +29,8 @@ function resolveFrom(file: string, spec: string): string {
   return hit;
 }
 
-function walk(): { files: string[]; packages: Set<string>; overlays: Set<string> } {
-  const seen = new Set<string>(), packages = new Set<string>(), overlays = new Set<string>();
+function walk(): { files: string[]; packages: Set<string>; extensions: Set<string> } {
+  const seen = new Set<string>(), packages = new Set<string>(), extensions = new Set<string>();
   const queue = [entry];
   while (queue.length) {
     const file = queue.pop()!;
@@ -39,11 +39,11 @@ function walk(): { files: string[]; packages: Set<string>; overlays: Set<string>
     if (file.endsWith('.css')) continue;
     for (const spec of runtimeImports(file)) {
       if (spec.startsWith('.')) queue.push(resolveFrom(file, spec));
-      else if (spec.startsWith('@private/')) overlays.add(spec);
+      else if (spec.startsWith('@extensions/')) extensions.add(spec);
       else packages.add(spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0]!);
     }
   }
-  return { files: [...seen].map((f) => relative(yoji, f).replaceAll('\\', '/')).sort(), packages, overlays };
+  return { files: [...seen].map((f) => relative(yoji, f).replaceAll('\\', '/')).sort(), packages, extensions };
 }
 
 describe('the cards module', () => {
@@ -59,8 +59,8 @@ describe('the cards module', () => {
     expect([...graph.packages]).toEqual(['react']);
   });
 
-  it('reads at most the i18n and agent overlays, which a checkout without private/ resolves to nothing', () => {
-    expect([...graph.overlays].every((o) => ['@private/i18n', '@private/agent'].includes(o))).toBe(true);
+  it('reads at most the i18n and agent extensions, which a checkout without extensions/ resolves to nothing', () => {
+    expect([...graph.extensions].every((o) => ['@extensions/i18n', '@extensions/agent'].includes(o))).toBe(true);
   });
 
   it('never touches the window bridge', () => {

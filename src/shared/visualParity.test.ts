@@ -5,7 +5,7 @@ import { FACE_COLORS } from './captains';
 import { color, radius } from './tokens';
 
 // The P2 visuals, pinned on Mac: one unread weight, one list section header, colours from the palette, one set of
-// focus rings and one card radius. private/parity/visualParity.test.ts holds the phone half.
+// focus rings and one card radius. The phone app's own parity tests hold the phone half.
 
 const root = resolve(__dirname, '../..');
 const read = (p: string) => readFileSync(resolve(root, p), 'utf8');

@@ -21,20 +21,20 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "paths": {
-      "@private/*": ["./private/*", "./src/shared/noOverlay.ts"]
+      "@extensions/*": ["./extensions/*", "./src/shared/noExtensions.ts"]
     }
   },
   "include": [
     "electron.vite.config.ts",
     "vite.web.config.ts",
     "vitest.config.ts",
-    "scripts/privateOverlay.ts",
+    "scripts/extensions.ts",
     "scripts/rendererCsp.ts",
     "scripts/testTimeout.ts",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*",
     "convex/**/*.ts",
-    "private/*.ts"
+    "extensions/*.ts"
   ]
 }

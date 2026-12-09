@@ -1,8 +1,8 @@
-// For tests: an MCP agent and built-in docs tools as a deployment's overlay configures them (convex/overlay.ts), named
-// for the tools the mocked agent server in these tests answers. A test mocks '@private/convex' with them.
-// private/convex.test.ts checks this repo's own overlay still matches. Convex skips this file, since its name has two dots.
+// For tests: an MCP agent and built-in docs tools as a deployment's extensions configures them (convex/extensions.ts), named
+// for the tools the mocked agent server in these tests answers. A test mocks '@extensions/convex' with them.
+// Convex skips this file, since its name has two dots.
 import type { McpAgentConfig } from './adapters/mcpClient';
-import type { AgentOverlay, DocsOverlay } from './overlay';
+import type { AgentExtension, DocsExtension } from './extensions';
 import type { PromptDocs } from '../src/shared/agent';
 import { CANVAS_NAME } from '../src/shared/canvasAgent';
 
@@ -24,7 +24,7 @@ export const canvasAgent = (): McpAgentConfig => ({
   },
 });
 
-export const testAgent = (): AgentOverlay => ({
+export const testAgent = (): AgentExtension => ({
   name: CANVAS_NAME,
   oauth: { authorize: `${ORIGIN}/api/auth/oauth2/authorize`, token: `${ORIGIN}/api/auth/oauth2/token`, resource: `${ORIGIN}/api/mcp` },
   config: canvasAgent(),
@@ -32,7 +32,7 @@ export const testAgent = (): AgentOverlay => ({
   canvasUrl: (canvasId) => `${ORIGIN}/canvas/#canvas/${encodeURIComponent(canvasId)}`,
 });
 
-export const testDocs: DocsOverlay = {
+export const testDocs: DocsExtension = {
   name: 'Team docs',
   tools: [
     { name: 'searchDocs', access: 'read', group: 'docs', doc: 'searchDocs {query}. Searches the team docs.' },

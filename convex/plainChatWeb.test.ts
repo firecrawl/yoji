@@ -17,8 +17,8 @@ import { WEB_LIMITS } from '../src/shared/webSearch';
 // protocol for the house model and for a compatible server that refuses tools, the round and call limits, the prompt
 // that keeps a model from refusing a question newer than its training, and the key and switch in Settings › Chats.
 
-const overlay = vi.hoisted(() => ({ messages: [] as { role: string; content: string }[][], replies: [] as string[] }));
-vi.mock('@private/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: { role: string; content: string }[]) => (overlay.messages.push(messages), { text: overlay.replies.shift() ?? 'From the brain.', claude: true, finish: 'stop', cost: null }) } } }));
+const extensions = vi.hoisted(() => ({ messages: [] as { role: string; content: string }[][], replies: [] as string[] }));
+vi.mock('@extensions/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: { role: string; content: string }[]) => (extensions.messages.push(messages), { text: extensions.replies.shift() ?? 'From the brain.', claude: true, finish: 'stop', cost: null }) } } }));
 
 const modules = import.meta.glob('./**/*.ts');
 const ENC = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)));
@@ -41,8 +41,8 @@ beforeEach(() => {
   calls = [];
   script = {};
   firecrawlStatus = 200;
-  overlay.messages = [];
-  overlay.replies = [];
+  extensions.messages = [];
+  extensions.replies = [];
   vi.stubEnv('YOJI_ENCRYPTION_KEY', ENC);
   vi.stubEnv('YOJI_ALLOW_PRIVATE_URLS', '1');
   vi.stubEnv('FIRECRAWL_API_KEY', '');
@@ -159,10 +159,10 @@ describe('web search in plain Chats, per route', () => {
     await t.run(async (ctx) => ctx.db.insert('connections', { provider: CANVAS, agent: canvasAgent(), accountId: 'u1', label: CANVAS_NAME, status: 'active', accessToken: await sealedBefore('agent-token'), createdAt: 1 }));
     for (const id of [claude, openai, local]) await t.mutation(api.models.remove, { id: id as Id<'modelProviders'> });
     const calling = '<web_search>WoW Forever Alterac Valley mark reputation</web_search>\n<web_fetch>' + PAGE + '</web_fetch>';
-    overlay.replies = [calling, ANSWER];
+    extensions.replies = [calling, ANSWER];
     const { reply } = await ask(t, { text: Q });
-    expect(overlay.messages).toHaveLength(2);
-    const [first, second] = overlay.messages;
+    expect(extensions.messages).toHaveLength(2);
+    const [first, second] = extensions.messages;
     expect(first![0]!.role).toBe('system');
     expect(first![0]!.content).toContain('You call a tool by replying with only the call');
     expect(first![0]!.content).toContain('Never answer that something is past your training cutoff');
@@ -278,10 +278,10 @@ describe('tool calls written as markup, per route', () => {
     const { t, claude, openai, local } = await setup();
     await t.run(async (ctx) => ctx.db.insert('connections', { provider: CANVAS, agent: canvasAgent(), accountId: 'u1', label: CANVAS_NAME, status: 'active', accessToken: await sealedBefore('agent-token'), createdAt: 1 }));
     for (const id of [claude, openai, local]) await t.mutation(api.models.remove, { id: id as Id<'modelProviders'> });
-    overlay.replies = [invoke('web_search', 'query', 'WoW Forever Alterac Valley mark reputation'), ANSWER];
+    extensions.replies = [invoke('web_search', 'query', 'WoW Forever Alterac Valley mark reputation'), ANSWER];
     const { reply } = await ask(t, { text: Q });
-    expect(overlay.messages).toHaveLength(2);
-    expect(overlay.messages[1]!.at(-1)!.content).toMatch(/^Tool results:/);
+    expect(extensions.messages).toHaveLength(2);
+    expect(extensions.messages[1]!.at(-1)!.content).toMatch(/^Tool results:/);
     expect(firecrawl().map((c) => c.url)).toEqual(['https://api.firecrawl.dev/v2/search']);
     expect(reply).toMatchObject({ status: 'done', text: ANSWER, steps: ['Searched the web for “WoW Forever Alterac Valley mark reputation”'] });
   });

@@ -83,11 +83,11 @@ const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
   const path = join(dir, name);
   return statSync(path).isDirectory() ? files(path) : /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
 });
-/** What the page bundles: the renderer, the shared code, and each @private/<name> it imports when this checkout has it. */
+/** What the page bundles: the renderer, the shared code, and each @extensions/<name> it imports when this checkout has it. */
 function pageSources(): string[] {
   const own = [...files(join(ROOT, 'src/renderer/src')), ...files(join(ROOT, 'src/shared'))];
-  const seams = new Set(own.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/from '@private\/(\w+)'/g)].map((m) => m[1]!)));
-  return [...own, ...[...seams].map((name) => join(ROOT, 'private', `${name}.ts`)).filter(existsSync)];
+  const seams = new Set(own.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/from '@extensions\/(\w+)'/g)].map((m) => m[1]!)));
+  return [...own, ...[...seams].map((name) => join(ROOT, 'extensions', `${name}.ts`)).filter(existsSync)];
 }
 
 /**

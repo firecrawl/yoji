@@ -6,7 +6,7 @@ import { ensurePolling } from './capy';
 import { appTier } from './presence';
 import { eventDetailInput, eventFields, provider } from './integrationsSchema';
 import { userMutation, userQuery } from './lib';
-import { convexOverlay } from './overlay';
+import { convexExtensions } from './extensions';
 import { canvasAgent, asana, google, providers, slack } from './providers';
 import type { McpAgent } from './adapters/mcpClient';
 import { ProviderError, rateLimited } from './providers/shared';
@@ -277,7 +277,7 @@ export const resync = internalMutation({
 });
 
 /**
- * One connection per provider account; reconnecting refreshes its tokens and clears errors. An agent row gets the agent's MCP agent config from the overlay (convex/overlay.ts) when it has none yet.
+ * One connection per provider account; reconnecting refreshes its tokens and clears errors. An agent row gets the agent's MCP agent config from the extensions (convex/extensions.ts) when it has none yet.
  */
 export const saveConnection = internalMutation({
   args: {
@@ -292,7 +292,7 @@ export const saveConnection = internalMutation({
   },
   handler: async (ctx, a): Promise<Id<'connections'>> => {
     const existing = await ctx.db.query('connections').withIndex('by_provider', (q) => q.eq('provider', a.provider).eq('accountId', a.accountId)).unique();
-    const agent = a.provider === CANVAS && !existing?.agent ? convexOverlay.agent?.().config : undefined;
+    const agent = a.provider === CANVAS && !existing?.agent ? convexExtensions.agent?.().config : undefined;
     let id: Id<'connections'>;
     if (existing) {
       id = existing._id;

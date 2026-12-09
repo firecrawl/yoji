@@ -7,14 +7,14 @@ import fr from './fr';
 import es from './es';
 import de from './de';
 import ja from './ja';
-import own from '@private/i18n';
+import own from '@extensions/i18n';
 
 export type { Message, Plural } from '../types';
-/** The private repo's own messages (private/i18n.ts), laid over each language; none in the open-source export. */
+/** A build's own messages (extensions/i18n.ts), laid over each language; none without that file. */
 type Own = typeof own extends { en: infer O } ? O : Record<never, Message>;
 export type Key = keyof typeof en | keyof Own;
 export type Catalog = Record<Key, Message>;
-/** What a language's public files fill: every English key, without the private repo's own. */
+/** What a language's catalog files fill: every English key, without a build's own. */
 export type SharedCatalog = Record<keyof typeof en, Message>;
 /** One area of a catalog, typed by its English file, so a translation can't drop or invent a key. */
 export type Area<T> = { [K in keyof T]: Message };

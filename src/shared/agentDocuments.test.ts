@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyEdit, contentFromMarkdown, readableDocument, sectionOf, usesBlockNumbers, type DocumentEdit } from './agentDocuments';
+import { applyEdit, contentFromMarkdown, markdownToBlocks, readableDocument, sectionOf, usesBlockNumbers, type DocumentEdit } from './agentDocuments';
+import { PLAN_B_GOALS, PLAN_B_GOALS_BLOCKS, SEASON_PLAN, SEASON_PLAN_BLOCKS } from './agentDocuments.fixture';
 import { documentText, EMPTY_DOCUMENT } from './documentContent';
 
 const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -56,5 +57,37 @@ describe("yoji Agent's document edits", () => {
     expect(usesBlockNumbers({ action: 'append', markdown: 'x' })).toBe(false);
     expect(usesBlockNumbers({ action: 'insertAfter', heading: 'Risks', markdown: 'x' })).toBe(false);
     expect(usesBlockNumbers({ action: 'replaceBlocks', block: 2, markdown: 'x' })).toBe(true);
+  });
+});
+
+describe('restructuring a section in a long working document', () => {
+  const blocksOf = (content: string) => JSON.parse(content).content;
+  const goals = (): string => applyEdit(SEASON_PLAN, { action: 'replaceSection', heading: 'Plan B / Goals', markdown: PLAN_B_GOALS }).content;
+
+  it('names a heading that repeats by its path, and says which paths there are when the name alone is ambiguous', () => {
+    expect(() => sectionOf(SEASON_PLAN_BLOCKS, 'Goals')).toThrow('"Goals" matches 2 headings: "Season plan / Goals" (block 6), "Season plan / Plan B / Goals" (block 11). Name one by its path as shown, or use its block numbers');
+    expect(sectionOf(SEASON_PLAN_BLOCKS, 'Plan B / Goals')).toEqual({ from: 11, to: 16 });
+    expect(sectionOf(SEASON_PLAN_BLOCKS, 'Season plan / Plan B / Goals')).toEqual({ from: 11, to: 16 });
+    expect(sectionOf(SEASON_PLAN_BLOCKS, '### plan b > goals')).toEqual({ from: 11, to: 16 });
+    expect(sectionOf(SEASON_PLAN_BLOCKS, 'Plan B')).toEqual({ from: 9, to: 21 });
+    expect(() => sectionOf(SEASON_PLAN_BLOCKS, 'Plan B / Budget')).toThrow('no heading "Plan B / Budget"');
+  });
+
+  it('rewrites the Goals under Plan B with each goal\u2019s points nested under it and the guardrail as its own callout', () => {
+    const done = applyEdit(SEASON_PLAN, { action: 'replaceSection', heading: 'Plan B / Goals', markdown: PLAN_B_GOALS });
+    expect(done.line).toBe('Rewrote the section \u201cGoals\u201d');
+    expect(blocksOf(done.content)).toEqual([...SEASON_PLAN_BLOCKS.slice(0, 11), ...PLAN_B_GOALS_BLOCKS, ...SEASON_PLAN_BLOCKS.slice(17)]);
+  });
+
+  it('makes the same change by block numbers, which is what the agent falls back to', () => {
+    expect(applyEdit(SEASON_PLAN, { action: 'replaceBlocks', block: 11, through: 16, markdown: PLAN_B_GOALS }).content).toBe(goals());
+  });
+
+  it('reads nested lists and callouts back as Markdown that makes the same blocks', () => {
+    const edited = goals(), blocks = blocksOf(edited);
+    const shown = readableDocument(edited).text.split(/\n\n(?=\[\d+\] )/).map((b) => b.replace(/^\[\d+\] /, ''));
+    expect(shown).toHaveLength(blocks.length);
+    for (const i of [12, 13, 17]) expect(markdownToBlocks(shown[i]!)).toEqual([blocks[i]]);
+    expect(shown[12]).toBe('1. **Goal 1:** ship more trail films.\n  - Today: 1 a day, so 5 a week.\n  - Target: 10 a week through the cutting room.\n2. **Goal 2:** make trail films self-serve and fast, with templates built on the field guide.\n  - First, get 3 templates live.\n  - Then measure the share of trail films made from templates, starting with a baseline.');
   });
 });

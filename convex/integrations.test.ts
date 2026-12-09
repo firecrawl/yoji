@@ -16,10 +16,10 @@ import { flightGroups } from '../src/shared/inFlight';
 import { openToken } from './tokens';
 import { sealedBefore } from './sealed.fixture';
 import { canvasAgent } from './canvasAgent.fixture';
-import { convexOverlay } from './overlay';
+import { convexExtensions } from './extensions';
 import { CANVAS, CANVAS_NAME, CANVAS_ENV } from '../src/shared/canvasAgent';
 
-vi.mock('@private/convex', async () => ({ default: { agent: (await import('./canvasAgent.fixture')).testAgent } }));
+vi.mock('@extensions/convex', async () => ({ default: { agent: (await import('./canvasAgent.fixture')).testAgent } }));
 
 const schema = defineSchema({ ...base.tables, ...integrationTables });
 const modules = import.meta.glob('./**/*.ts');
@@ -1058,7 +1058,7 @@ describe(CANVAS, () => {
     expect(btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')).toBe(challenge);
     const c = (await t.run((ctx) => ctx.db.query('connections').collect()))[0]!;
     expect(c).toMatchObject({ provider: CANVAS, accountId: 'user-1', label: 'mara@example.com' });
-    expect(c.agent).toEqual(convexOverlay.agent?.().config);
+    expect(c.agent).toEqual(convexExtensions.agent?.().config);
     expect([await openToken(c.accessToken, { table: 'connections', field: 'accessToken', id: c._id }), await openToken(c.refreshToken!, { table: 'connections', field: 'refreshToken', id: c._id })]).toEqual(['at', 'rt']);
     expect(await t.run((ctx) => ctx.db.query('oauthStates').collect())).toEqual([]);
   });

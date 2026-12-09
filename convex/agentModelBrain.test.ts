@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
-// yoji Agent's model picker offers each of the overlay's own models (sonnet, opus and haiku here), keeps the
-// one picked, and runs the next reply on it. Before, the overlay had one model, so the picker listed only that.
+// yoji Agent's model picker offers each of the extensions' own models (sonnet, opus and haiku here), keeps the
+// one picked, and runs the next reply on it. Before, the extensions had one model, so the picker listed only that.
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
@@ -11,7 +11,7 @@ import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 import { sealedBefore } from './sealed.fixture';
 
 const brain = vi.hoisted(() => ({ models: [] as (string | undefined)[] }));
-vi.mock('@private/convex', () => ({
+vi.mock('@extensions/convex', () => ({
   default: {
     model: {
       id: 'brain',

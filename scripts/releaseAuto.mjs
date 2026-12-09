@@ -76,13 +76,13 @@ export function missingFiles(version, names) {
 /**
  * Why sha isn't the merge of a sync pull request into main of repo, or null when it is. pulls is GitHub's list of the
  * pull requests that contain the commit (GET /repos/{repo}/commits/{sha}/pulls). A sync pull request is the one the
- * private repo's sync opens as the sync App's bot: from a sync/<sha> branch of repo itself, titled "Sync from <sha>".
+ * sync opens as the sync App's bot: from a sync/<sha> branch of repo itself, titled "Sync <sha>" (or "Sync from <sha>" before that).
  */
 export function syncPullProblem(pulls, sha, repo, bot = SYNC_BOT) {
   const merged = pulls.filter((p) => p.merged_at && p.merge_commit_sha === sha && p.base?.ref === 'main');
   if (merged.length !== 1) return `${sha.slice(0, 12)} isn't the merge commit of a pull request into main`;
   const [pr] = merged;
-  if (pr.head?.repo?.full_name !== repo || !/^sync\/[0-9a-f]{7,40}$/.test(pr.head?.ref ?? '') || !/^Sync from [0-9a-f]{7,40}\b/.test(pr.title ?? '')) {
+  if (pr.head?.repo?.full_name !== repo || !/^sync\/[0-9a-f]{7,40}$/.test(pr.head?.ref ?? '') || !/^Sync (?:from )?[0-9a-f]{7,40}\b/.test(pr.title ?? '')) {
     return `#${pr.number} isn't a sync pull request`;
   }
   if (pr.user?.login !== bot) return `#${pr.number} isn't a sync pull request: ${pr.user?.login ?? 'nobody'} opened it, not ${bot}`;

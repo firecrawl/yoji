@@ -150,8 +150,8 @@ describe('signing in as the owner of a deployment yoji is already on', () => {
     expect(forks).toHaveLength(1);
     const kit = join(userData, 'backend-kit');
     expect(forks[0].cwd).toBe(kit);
-    expect(readFileSync(join(kit, 'private', 'agent.ts'), 'utf8')).toBe('export default {"id":"heron","name":"Heron"} as const;\n');
-    expect(readdirSync(join(appPath, 'out', 'backend'))).not.toContain('private');
+    expect(readFileSync(join(kit, 'extensions', 'agent.ts'), 'utf8')).toBe('export default {"id":"heron","name":"Heron"} as const;\n');
+    expect(readdirSync(join(appPath, 'out', 'backend'))).not.toContain('extensions');
     expect(signIn).toHaveBeenCalledTimes(1);
   });
 
@@ -253,11 +253,11 @@ function fakeApp(): string {
     writeFileSync(join(kit, file), text);
   };
   put('package.json', '{"name":"yoji-backend","private":true}\n');
-  put('tsconfig.json', JSON.stringify({ compilerOptions: { paths: { '@private/*': ['./src/shared/noOverlay.ts'] } } }));
-  put('convex/tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, paths: { '@private/*': ['../src/shared/noOverlay.ts'] } }, include: ['./**/*'] }));
+  put('tsconfig.json', JSON.stringify({ compilerOptions: { paths: { '@extensions/*': ['./src/shared/noExtensions.ts'] } } }));
+  put('convex/tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, paths: { '@extensions/*': ['../src/shared/noExtensions.ts'] } }, include: ['./**/*'] }));
   put('convex/schema.ts', 'export default {};\n');
-  put('src/shared/noOverlay.ts', 'export default {};\n');
-  put('src/shared/canvasAgent.ts', "import stored from '@private/agent';\nexport const CANVAS = stored.id ?? 'mcp';\n");
+  put('src/shared/noExtensions.ts', 'export default {};\n');
+  put('src/shared/canvasAgent.ts', "import stored from '@extensions/agent';\nexport const CANVAS = stored.id ?? 'mcp';\n");
   put('node_modules/convex/package.json', '{"name":"convex","version":"1.0.0"}\n');
   return root;
 }
@@ -272,20 +272,20 @@ describe('the canvas agent a deployment stores its rows under', () => {
     expect(storedCanvas([])).toBeNull();
   });
 
-  it('gets a kit copy that resolves @private/agent to that id and every other overlay to nothing, leaving the kit alone', () => {
+  it('gets a kit copy that resolves @extensions/agent to that id and every other extensions to nothing, leaving the kit alone', () => {
     const kit = join(fakeApp(), 'out', 'backend');
     const before = readFileSync(join(kit, 'convex', 'tsconfig.json'), 'utf8');
     const out = agentKit(kit, 'heron', join(mkdtempSync(join(tmpdir(), 'yoji-kit-')), 'k'));
-    expect(readFileSync(join(out, 'private', 'agent.ts'), 'utf8')).toBe('export default {"id":"heron","name":"Heron"} as const;\n');
+    expect(readFileSync(join(out, 'extensions', 'agent.ts'), 'utf8')).toBe('export default {"id":"heron","name":"Heron"} as const;\n');
     const convexConfig = JSON.parse(readFileSync(join(out, 'convex', 'tsconfig.json'), 'utf8'));
-    expect(convexConfig.compilerOptions).toEqual({ strict: true, paths: { '@private/agent': ['../private/agent.ts'], '@private/*': ['../src/shared/noOverlay.ts'] } });
+    expect(convexConfig.compilerOptions).toEqual({ strict: true, paths: { '@extensions/agent': ['../extensions/agent.ts'], '@extensions/*': ['../src/shared/noExtensions.ts'] } });
     expect(convexConfig.include).toEqual(['./**/*']);
-    expect(JSON.parse(readFileSync(join(out, 'tsconfig.json'), 'utf8')).compilerOptions.paths).toEqual({ '@private/agent': ['./private/agent.ts'], '@private/*': ['./src/shared/noOverlay.ts'] });
+    expect(JSON.parse(readFileSync(join(out, 'tsconfig.json'), 'utf8')).compilerOptions.paths).toEqual({ '@extensions/agent': ['./extensions/agent.ts'], '@extensions/*': ['./src/shared/noExtensions.ts'] });
     expect(realpathSync(join(out, 'node_modules'))).toBe(realpathSync(join(kit, 'node_modules')));
-    expect(readFileSync(join(out, 'src', 'shared', 'canvasAgent.ts'), 'utf8')).toContain("'@private/agent'");
+    expect(readFileSync(join(out, 'src', 'shared', 'canvasAgent.ts'), 'utf8')).toContain("'@extensions/agent'");
     expect(readFileSync(join(kit, 'convex', 'tsconfig.json'), 'utf8')).toBe(before);
-    expect(readdirSync(kit)).not.toContain('private');
+    expect(readdirSync(kit)).not.toContain('extensions');
     expect(agentKit(kit, 'otter', out)).toBe(out);
-    expect(readFileSync(join(out, 'private', 'agent.ts'), 'utf8')).toContain('"otter"');
+    expect(readFileSync(join(out, 'extensions', 'agent.ts'), 'utf8')).toContain('"otter"');
   });
 });

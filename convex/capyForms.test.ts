@@ -198,7 +198,7 @@ describe('Capy forms in a Captain chat', () => {
     const t = await capyTest();
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     const ask = { key: 'conversation', kind: 'conversation', text: 'Approve the environments', causeKey: null };
-    const marker = '<!-- yoji:ask {"id":"orb4-envs","title":"Create yoji-sync and yoji-site environments for #244","options":[{"label":"Go"},{"label":"Hold"}]} -->';
+    const marker = '<!-- yoji:ask {"id":"orb4-envs","title":"Create the staging and preview environments for #244","options":[{"label":"Go"},{"label":"Hold"}]} -->';
     capy({ ask, items: [
       { id: 'm1', source: 'assistant', text: `#244 needs your go, plus four steps of yours.\n\n1. **App key.** Generate a private key.\n\n${marker}`, createdAt: at(0) },
       { id: 'm2', source: 'user', text: "I'm stuck at step one. I don't see what you're talking about", clientKey: 'k1', createdAt: at(1) },

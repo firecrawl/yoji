@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 // Convex evaluates schema.ts with no environment: a module the schema imports, however indirectly, that reads
 // process.env while it loads fails the deploy ("Environment variables unsupported when evaluating schema"). auth.ts is
 // such a module, since convexAuth() reads its settings as it runs. #733 broke a prod deploy that way: integrations.ts
-// imported from auth.ts, and the private overlay (models.ts → overlay.ts → @private/convex) puts integrations.ts in the
+// imported from auth.ts, and the extensions (models.ts → extensions.ts → @extensions/convex) put integrations.ts in the
 // schema's graph. This walks the graph the way the bundler does, type-only imports dropped.
 
 const ROOT = resolve(__dirname, '..');
@@ -19,8 +19,8 @@ type Node = { type: string; [key: string]: unknown };
 function resolveImport(from: string, spec: string): string | null {
   const base = spec.startsWith('.')
     ? resolve(dirname(from), spec)
-    : spec.startsWith('@private/')
-      ? join(ROOT, 'private', spec.slice('@private/'.length))
+    : spec.startsWith('@extensions/')
+      ? join(ROOT, 'extensions', spec.slice('@extensions/'.length))
       : spec.startsWith('@shared/')
         ? join(ROOT, 'src/shared', spec.slice('@shared/'.length))
         : null;
@@ -75,7 +75,7 @@ describe("schema.ts's import graph", () => {
   it('never loads auth.ts or a module that reads process.env as it loads', async () => {
     const { modules, envOnLoad } = await schemaGraph();
     expect(modules).toContain('convex/models.ts');
-    if (existsSync(join(ROOT, 'private/convex.ts'))) expect(modules).toEqual(expect.arrayContaining(['private/convex.ts', 'convex/integrations.ts']));
+    if (existsSync(join(ROOT, 'extensions/convex.ts'))) expect(modules).toEqual(expect.arrayContaining(['extensions/convex.ts', 'convex/integrations.ts']));
     expect(modules).not.toContain('convex/auth.ts');
     expect(envOnLoad).toEqual([]);
   });

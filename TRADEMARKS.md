@@ -32,7 +32,7 @@ A changed yoji that you publish, through release builds, an app store, a package
 | The blossom | The petals in `src/shared/agentMark.ts`, drawn by `src/renderer/src/AgentMark.tsx`, `src/renderer/src/PetalLoader.tsx` and `convex/flower.ts` |
 | Website | yoji.sh is yoji's website, and its source isn't in this repository. Give your fork a site and domain of its own, and change the yoji.sh text in `convex/privacy.ts` |
 
-Names that people using the app never see can stay, which keeps upstream changes easy to merge: the `window.yoji` bridge, the `YOJI_*` environment variables, and the names of files, functions and tables.
+Names that people using the app never see can stay, which keeps changes easy to merge: the `window.yoji` bridge, the `YOJI_*` environment variables, and the names of files, functions and tables.
 
 ## Third-party marks
 

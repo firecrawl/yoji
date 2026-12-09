@@ -1,5 +1,5 @@
 // Web search for plain Chats: a Firecrawl key (Settings › Chats; the deployment's FIRECRAWL_API_KEY when none is
-// added), sealed like every stored key (tokens.ts), else the workspace's own web search (convex/overlay.ts) on the
+// added), sealed like every stored key (tokens.ts), else the workspace's own web search (convex/extensions.ts) on the
 // agent connection's token, and a switch that is on until the person turns it off. With a key
 // and the switch on, a plain chat's reply can call web_search and web_fetch (src/shared/webSearch.ts); each call shows
 // as a step on the reply, and the pages its answer cites show under it.
@@ -9,7 +9,7 @@ import type { Id } from './_generated/dataModel';
 import { internalMutation, internalQuery, type ActionCtx, type QueryCtx } from './_generated/server';
 import { userAction, userMutation, userQuery } from './lib';
 import { accessToken } from './integrations';
-import { convexOverlay } from './overlay';
+import { convexExtensions } from './extensions';
 import * as firecrawl from './providers/firecrawl';
 import type { ToolKit } from './providers/models';
 import { ProviderError } from './providers/shared';
@@ -35,7 +35,7 @@ const refusedRow = (ctx: QueryCtx) => ctx.db.query('prefs').withIndex('by_name',
  * connection isn't signed in, 'unavailable' for an hour after it refused, else 'on'.
  */
 async function workspace(ctx: QueryCtx): Promise<{ state: 'on' | 'unavailable'; refused: boolean } | null> {
-  if (!convexOverlay.web) return null;
+  if (!convexExtensions.web) return null;
   const c = await ctx.db.query('connections').withIndex('by_provider', (q) => q.eq('provider', CANVAS)).first();
   if (!c || c.signedOut) return null;
   const at = Number((await refusedRow(ctx))?.value);
@@ -204,7 +204,7 @@ async function keySearch(c: { sealed: { id: Id<'webKeys'>; apiKey: string } } | 
  * they can't search instead of trying on every reply; the first answer after one clears it.
  */
 async function workspaceSearch(ctx: ActionCtx, wasRefused: boolean): Promise<WebSource | null> {
-  const web = convexOverlay.web, c = await ctx.runQuery(internal.ai.canvasConnection, {});
+  const web = convexExtensions.web, c = await ctx.runQuery(internal.ai.canvasConnection, {});
   if (!web || !c || c.signedOut) return null;
   const token = await accessToken(ctx, c);
   let cleared = !wasRefused;

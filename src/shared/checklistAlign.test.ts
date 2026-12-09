@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 // A checklist box sits on its text's first line with its centre on the middle of the x-height, so it
 // lines up with lowercase text and the strike-through. CSS `vertical-align: middle` is defined
 // as exactly that point (baseline + half the x-height), so the box rides in a line box of the text's own font and line
-// height instead of a fixed-height flex label. The phone half is private/parity/checklistAlign.test.ts.
+// height instead of a fixed-height flex label. The phone app's own parity tests hold the phone half.
 
 const root = resolve(__dirname, '../..');
 const read = (p: string) => readFileSync(resolve(root, p), 'utf8').replace(/\/\*[^]*?\*\//g, '');

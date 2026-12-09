@@ -10,7 +10,7 @@ import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 
 const docCalls: { tool: string; args: Record<string, unknown> }[] = [];
 const docAnswers: unknown[] = [];
-vi.mock('@private/convex', async () => {
+vi.mock('@extensions/convex', async () => {
   const f = await import('./canvasAgent.fixture');
   return {
     default: {

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { PROVIDER_LABELS } from '../../shared/capyModels';
 
-vi.mock('./overlay', () => ({ agentLogo: undefined }));
+vi.mock('./extensions', () => ({ agentLogo: undefined }));
 vi.mock('./brands', () => ({ brandLogo: (b: string) => `/brands/${b}.svg` }));
 
 const { MODEL_MARKS, ModelProviderMark, ProviderMark } = await import('./ProviderMark');

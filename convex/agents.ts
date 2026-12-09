@@ -13,7 +13,7 @@ import { nudgePush } from './push';
 import { CAPY_CONNECTION, issueTruths, itemIssue, mirrorCanvasChats, mirrorCanvasOutbox, mirrorCanvasRows, threadCaptain, threadFlight } from './agentTables';
 import { sortCaptains, type Captain } from '../src/shared/captains';
 import type { FlightIssue, FlightThread } from '../src/shared/inFlight';
-import { convexOverlay } from './overlay';
+import { convexExtensions } from './extensions';
 import { capyAdapter, capyApiOf, capyKeyToSeal, capyRequest, capyRowData, capyRowOf, type CapyRow } from './adapters/capy';
 import { CAPY_SERVER_PROBLEMS, capyHost, capyServerOf } from '../src/shared/capyServer';
 import { CAPY_API } from '../src/shared/config';
@@ -88,15 +88,15 @@ export const setTask = userMutation({
 
 /**
  * The MCP agent migration: turns each agent connection into an MCP agent connection in place, by writing the agent's config
- * from the private overlay (convex/overlay.ts) onto the row. Nothing else on the row changes, so the token, the chats
+ * from the extensions (convex/extensions.ts) onto the row. Nothing else on the row changes, so the token, the chats
  * and the phone stay as they are. New connections get it in integrations:saveConnection; this fills in older rows.
- * Safe to run again: `npx convex run agents:convertCanvas`. Without the overlay it converts nothing.
+ * Safe to run again: `npx convex run agents:convertCanvas`. Without the extensions it converts nothing.
  */
 export const convertCanvas = internalMutation({
   args: {},
   handler: async (ctx): Promise<{ converted: number; left: number }> => {
     const rows = await ctx.db.query('connections').withIndex('by_provider', (q) => q.eq('provider', CANVAS)).collect();
-    const agent = convexOverlay.agent?.().config;
+    const agent = convexExtensions.agent?.().config;
     let converted = 0;
     for (const c of rows) {
       if (c.agent || !agent) continue;

@@ -26,6 +26,15 @@ describe('merging two devices’ edits to one document', () => {
     expect(texts(merged.draft.content)).toEqual(['zero', 'one', 'two', 'four', 'five']);
   });
 
+  it('combines an edit to a paragraph with what the other side added right after it or right before it', () => {
+    const after = mergeDocuments(base, draft('one', 'two', 'three', 'four (mac)'), draft('one', 'two', 'three', 'four', 'five'))!;
+    expect(texts(after.draft.content)).toEqual(['one', 'two', 'three', 'four (mac)', 'five']);
+    expect(after.kept).toBe(0);
+    const before = mergeDocuments(base, draft('zero', 'one', 'two', 'three', 'four'), draft('one (phone)', 'two', 'three', 'four'))!;
+    expect(texts(before.draft.content)).toEqual(['zero', 'one (phone)', 'two', 'three', 'four']);
+    expect(before.kept).toBe(0);
+  });
+
   it('keeps both versions when both changed the same paragraph, the other device’s first', () => {
     const merged = mergeDocuments(base, draft('one', 'two mac', 'three', 'four'), draft('one', 'two phone', 'three', 'four'))!;
     expect(texts(merged.draft.content)).toEqual(['one', 'two phone', 'two mac', 'three', 'four']);

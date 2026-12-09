@@ -15,6 +15,7 @@ import { idOf, type Status } from '../../shared/types';
 import { mediaTypeOf } from '../../shared/uploads';
 import { blockLabel } from '../../shared/documentBlocks';
 import { t } from '../../shared/i18n';
+import { ListEditing } from './documentLists';
 
 /** inTable: an action on the table the cursor is in, offered only there (and Table itself only outside one). */
 export interface BlockCommand { id: string; label: string; shortcut: string; icon: string; keywords: string; run: (editor: Editor) => void; inTable?: true }
@@ -926,6 +927,7 @@ export function documentExtensions(onSlash: (state: SlashState | null) => void, 
     linkKey(options),
     TaskList,
     TaskItem.configure({ nested: true }),
+    ListEditing,
     Table.configure({ resizable: false }),
     TableRow,
     file ? TableHeader.extend({ addAttributes() { return { ...this.parent?.(), ...ALIGN }; } }) : TableHeader,

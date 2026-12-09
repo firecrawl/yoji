@@ -12,7 +12,7 @@ import { canvasAgent } from './canvasAgent.fixture';
 import { CANVAS, CANVAS_NAME, CANVAS_ENV } from '../src/shared/canvasAgent';
 
 const schema = defineSchema({ ...base.tables, ...integrationTables });
-vi.mock('@private/convex', async () => ({ default: { agent: (await import('./canvasAgent.fixture')).testAgent } }));
+vi.mock('@extensions/convex', async () => ({ default: { agent: (await import('./canvasAgent.fixture')).testAgent } }));
 const modules = import.meta.glob('./**/*.ts');
 const NOW = Date.parse('2026-10-21T18:00:00Z');
 

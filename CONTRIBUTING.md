@@ -50,14 +50,14 @@ Every commit must be signed off under the [Developer Certificate of Origin](http
 
 ## How contributions land
 
-firecrawl/yoji is a published copy of a private upstream repository, where yoji is developed. So a pull request here is not merged on GitHub. This is how it lands:
+yoji is developed in a separate repository and synced to firecrawl/yoji, so a pull request here is not merged on GitHub. This is how it lands:
 
 1. You open a pull request on firecrawl/yoji. CI runs on it, and the maintainers review it here, as usual.
-2. Once it's approved, a maintainer imports it into the upstream repository as a patch, with you kept as the commit author. Upstream checks run on it there.
-3. The next sync pull request from upstream to firecrawl/yoji carries your change back, with your authorship.
+2. Once it's approved, a maintainer applies it as a patch where yoji is developed, with you kept as the commit author.
+3. The next sync pull request to firecrawl/yoji carries your change back, with your authorship.
 4. When that sync merges, we close your pull request with a link to the sync that landed it.
 
-Your change ends up in `main` under your name, just one sync later. Changes to a few files that differ between upstream and this copy, such as build configuration, are ported by hand. If that applies to your pull request, we'll say so in the review.
+Your change ends up in `main` under your name, just one sync later. Some changes, such as to build configuration, are ported by hand. If that applies to your pull request, we'll say so in the review.
 
 ## Agent adapters
 

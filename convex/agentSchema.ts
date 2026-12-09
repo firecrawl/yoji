@@ -54,6 +54,9 @@ export const agentDraft = v.object({
  * on Run, or a brief for a Captain waiting on Send), or sent (a Slack message yoji posted as the user, undone once
  * deleted from Slack; a tool call that ran; or a brief handed to a Captain).
  */
+/** The version of a document yoji Agent read: editDocument's block numbers mean blocks of this one. */
+export const readBase = v.object({ id: v.string(), revision: v.number(), title: v.string(), content: v.string() });
+
 export const agentCard = v.object({
   id: v.string(),
   kind: v.union(v.literal('edit'), v.literal('delete'), v.literal('reply'), v.literal('handoff'), v.literal('slack'), v.literal('tool')),
@@ -71,6 +74,8 @@ export const agentCard = v.object({
   after: v.optional(v.number()),
   /** When you pressed Apply on this proposal. A change the agent made straight away has none. */
   appliedAt: v.optional(v.number()),
+  /** On a Documents proposal: the version of each document the agent read, which its block numbers refer to. */
+  bases: v.optional(v.array(readBase)),
 });
 
 export const agentContext = v.object({

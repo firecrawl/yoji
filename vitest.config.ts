@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
-import { privateOverlay } from './scripts/privateOverlay';
+import { extensionsPlugin } from './scripts/extensions';
 import { TIMEOUT_FLOOR } from './scripts/testTimeout';
 
 export default defineConfig({
-  plugins: [privateOverlay(__dirname)],
+  plugins: [extensionsPlugin(__dirname)],
   resolve: {
     alias: [
       { find: /^@\/(.*)$/, replacement: resolve(__dirname, 'mobile/src/$1') },
@@ -14,7 +14,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   test: {
-    include: ['src/**/*.test.ts', 'convex/**/*.test.ts', 'post/**/*.test.ts', 'scripts/**/*.test.ts', 'private/**/*.test.ts', 'site/**/*.test.ts'],
+    include: ['**/*.test.ts'],
     environment: 'node',
     ...(TIMEOUT_FLOOR ? { testTimeout: TIMEOUT_FLOOR, hookTimeout: TIMEOUT_FLOOR } : {}),
     env: { YOJI_DEV_OPEN: '1', YOJI_ENCRYPTION_KEY: randomBytes(32).toString('base64'), CONVEX_CLOUD_URL: 'http://127.0.0.1:3210', CONVEX_SITE_URL: 'https://example.convex.site' },

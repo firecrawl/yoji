@@ -4,7 +4,7 @@
 // own phase, `ag-matrix` in src/renderer/src/Agents.css and GridIcon in mobile/src/components/agents/Agent.tsx) and
 // the status shimmer (a bright band sweeping the text every 2.2s, `ag-shimmer` on Mac and Shimmer on the phone). A still
 // can't loop, so both are held at these points: the bloom mid-build (three petals out, the fourth growing) or one
-// grid cell at full glow, one on its way up and one fading, with the band about two-fifths of the way along the line. working.test.ts keeps the copies below in step with the Mac, and the private parity suite with the phone app.
+// grid cell at full glow, one on its way up and one fading, with the band about two-fifths of the way along the line. working.test.ts keeps the copies below in step with the Mac, and the phone app's own parity tests with the phone app.
 
 export const MATRIX_LOOP_MS = 2400;
 export const SHIMMER_LOOP_MS = 2200;

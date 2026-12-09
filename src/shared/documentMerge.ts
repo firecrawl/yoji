@@ -39,6 +39,13 @@ export function common(a: string[], b: string[]): [number, number][] {
   return pairs;
 }
 
+/** When a side kept every block of the stretch as it was and only added blocks before or after them, what it added on each side. */
+function around(side: string[], was: string[]): [string[], string[]] | null {
+  if (!was.length || side.length <= was.length) return null;
+  for (let k = 0; k + was.length <= side.length; k++) if (same(side.slice(k, k + was.length), was)) return [side.slice(0, k), side.slice(k + was.length)];
+  return null;
+}
+
 /** diff3 over blocks: walks the base blocks both sides still have, and settles each stretch between them; a stretch where both sides only edited blocks in place (neighbouring paragraphs) is settled block by block. */
 function mergeBlocks(base: string[], local: string[], remote: string[]): { blocks: string[]; kept: number } {
   const inLocal = new Map(common(base, local)), inRemote = new Map(common(base, remote));
@@ -46,8 +53,11 @@ function mergeBlocks(base: string[], local: string[], remote: string[]): { block
   let kept = 0, b = 0, l = 0, r = 0;
   const settle = (b1: number, l1: number, r1: number) => {
     const was = base.slice(b, b1), mine = local.slice(l, l1), theirs = remote.slice(r, r1);
+    const mineAround = around(mine, was), theirsAround = around(theirs, was);
     if (same(mine, was)) blocks.push(...theirs);
     else if (same(theirs, was) || same(mine, theirs)) blocks.push(...mine);
+    else if (theirsAround) blocks.push(...theirsAround[0], ...mine, ...theirsAround[1]);
+    else if (mineAround) blocks.push(...mineAround[0], ...theirs, ...mineAround[1]);
     else if (mine.length === was.length && theirs.length === was.length) {
       for (let k = 0; k < was.length; k++) {
         if (mine[k] === was[k] || mine[k] === theirs[k]) blocks.push(theirs[k]);

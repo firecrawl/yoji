@@ -21,20 +21,20 @@ describe('the backend first run deploys (out/backend)', () => {
   });
 
   it('reads package names from imports', () => {
-    expect([...importedPackages("import { v } from 'convex/values';\nimport x from '@convex-dev/auth/server';\nimport './a';\nimport y from 'node:fs';\nimport z from '@private/agent';")]).toEqual(['convex', '@convex-dev/auth']);
+    expect([...importedPackages("import { v } from 'convex/values';\nimport x from '@convex-dev/auth/server';\nimport './a';\nimport y from 'node:fs';\nimport z from '@extensions/agent';")]).toEqual(['convex', '@convex-dev/auth']);
   });
 
-  it('leaves out tests and the private overlay, resolving @private to noOverlay', { timeout: slow(120_000) }, () => {
+  it('leaves out tests and the extensions, resolving @extensions to noExtensions', { timeout: slow(120_000) }, () => {
     const out = buildKit(join(mkdtempSync(join(tmpdir(), 'yoji-kit-')), 'backend'));
     const all = files(out).map((f) => f.slice(out.length + 1).split('\\').join('/'));
     expect(all.some((f) => /\.test\.ts$/.test(f) && !f.startsWith('node_modules/'))).toBe(false);
-    expect(all.some((f) => f.startsWith('private/'))).toBe(false);
+    expect(all.some((f) => f.startsWith('extensions/'))).toBe(false);
     expect(all).toContain('convex/schema.ts');
     expect(all).toContain('node_modules/convex/bin/main.js');
     for (const tsconfig of ['tsconfig.json', 'convex/tsconfig.json']) {
-      const paths = JSON.parse(readFileSync(join(out, tsconfig), 'utf8')).compilerOptions.paths['@private/*'];
+      const paths = JSON.parse(readFileSync(join(out, tsconfig), 'utf8')).compilerOptions.paths['@extensions/*'];
       expect(paths).toHaveLength(1);
-      expect(paths[0]).toMatch(/src\/shared\/noOverlay\.ts$/);
+      expect(paths[0]).toMatch(/src\/shared\/noExtensions\.ts$/);
     }
     expect(JSON.parse(readFileSync(join(out, 'package.json'), 'utf8')).dependencies).toHaveProperty('convex');
   });

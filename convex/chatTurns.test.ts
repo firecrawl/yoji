@@ -17,8 +17,8 @@ import { TURN_LEASE_MS } from '../src/shared/turnLease';
 // never keeps the fragment. On Nov 30 a plain chat saved "</" as its reply after the model wrote its search
 // as <invoke name="web_search">query>…</invoke>, a form the text protocol didn't run.
 
-const overlay = vi.hoisted(() => ({ replies: [] as string[], messages: [] as { role: string; content: string }[][] }));
-vi.mock('@private/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: { role: string; content: string }[]) => (overlay.messages.push(messages), { text: overlay.replies.shift() ?? '{"reply": "From the brain."}', claude: true, finish: 'stop', cost: null }) } } }));
+const extensions = vi.hoisted(() => ({ replies: [] as string[], messages: [] as { role: string; content: string }[][] }));
+vi.mock('@extensions/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: { role: string; content: string }[]) => (extensions.messages.push(messages), { text: extensions.replies.shift() ?? '{"reply": "From the brain."}', claude: true, finish: 'stop', cost: null }) } } }));
 
 const modules = import.meta.glob('./**/*.ts');
 const ENC = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)));
@@ -33,8 +33,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 beforeEach(() => {
   firecrawl = [];
-  overlay.replies = [];
-  overlay.messages = [];
+  extensions.replies = [];
+  extensions.messages = [];
   vi.stubEnv('YOJI_ENCRYPTION_KEY', ENC);
   vi.stubEnv('FIRECRAWL_API_KEY', 'fc-env');
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -82,7 +82,7 @@ for (const kind of ['plain', 'agent'] as const) {
     it('runs on the server: the app leaving the chat mid-reply (nothing subscribed, nothing sent) never stops it, and the next message goes through', async () => {
       const t = await setup();
       vi.useFakeTimers();
-      overlay.replies = [answer, answer];
+      extensions.replies = [answer, answer];
       const first = await send(t, kind, 'hello');
       expect((await row(t, first.messageId))!.runId).toBeDefined();
       await runAll(t);
@@ -113,7 +113,7 @@ for (const kind of ['plain', 'agent'] as const) {
       expect(shown).not.toHaveProperty('runId');
       expect(await listed(t, kind, first.chatId)).toMatchObject({ working: false, stalled: true });
       expect((await row(t, first.messageId))!.status).toBe('working');
-      overlay.replies = [answer];
+      extensions.replies = [answer];
       const next = await send(t, kind, 'hello', first.chatId);
       expect(await row(t, first.messageId)).toMatchObject({ status: 'error', stalled: true, text: STALLED_TEXT, doneAt: expect.any(Number) });
       await runAll(t);
@@ -131,7 +131,7 @@ for (const kind of ['plain', 'agent'] as const) {
       const ended = (await row(t, dead.messageId))!;
       expect(ended).toMatchObject({ status: 'error', stalled: true, text: STALLED_TEXT });
       expect(ended.doneAt! - start).toBeGreaterThanOrEqual(TURN_LEASE_MS);
-      overlay.replies = [answer];
+      extensions.replies = [answer];
       const fine = await send(t, kind, 'hello', dead.chatId);
       await runAll(t);
       expect(await row(t, fine.messageId)).toMatchObject({ status: 'done', text: 'Hi there.' });
@@ -144,7 +144,7 @@ describe('plain Chats: a reply cut off partway through a tag', () => {
   it('house route: runs a search the model wrote as bare text in an invoke, and never saves the cut-off "</"', async () => {
     const t = await setup();
     vi.useFakeTimers();
-    overlay.replies = [BARE_CUT, ANSWER];
+    extensions.replies = [BARE_CUT, ANSWER];
     const s = await send(t, 'plain', Q);
     await runAll(t);
     expect(firecrawl.map((c) => c.body.query)).toEqual(['WoW Forever rogue PvP weapons armor honor point cost']);
@@ -154,12 +154,12 @@ describe('plain Chats: a reply cut off partway through a tag', () => {
   it('house route: a reply that only tried to call, in a form that can’t run, is told the form once and goes again', async () => {
     const t = await setup();
     vi.useFakeTimers();
-    overlay.replies = ['<invoke name="web_search">undefined</invoke>\n</', '<web_search>rogue honor costs</web_search>', ANSWER];
+    extensions.replies = ['<invoke name="web_search">undefined</invoke>\n</', '<web_search>rogue honor costs</web_search>', ANSWER];
     const s = await send(t, 'plain', Q);
     await runAll(t);
-    expect(overlay.messages[1]![0]).toMatchObject({ role: 'system', content: expect.stringContaining('wasn’t in the form asked for') });
-    expect(overlay.messages[1]![0]!.content).toContain('<web_search>query</web_search>');
-    expect(overlay.messages[1]!.slice(1).some((m) => m.content.includes('form asked for'))).toBe(false);
+    expect(extensions.messages[1]![0]).toMatchObject({ role: 'system', content: expect.stringContaining('wasn’t in the form asked for') });
+    expect(extensions.messages[1]![0]!.content).toContain('<web_search>query</web_search>');
+    expect(extensions.messages[1]!.slice(1).some((m) => m.content.includes('form asked for'))).toBe(false);
     expect(firecrawl.map((c) => c.body.query)).toEqual(['rogue honor costs']);
     expect(await row(t, s.messageId)).toMatchObject({ status: 'done', text: ANSWER });
   });
@@ -168,7 +168,7 @@ describe('plain Chats: a reply cut off partway through a tag', () => {
     const t = await setup();
     vi.useFakeTimers();
     for (const cut of ['\n</', '\n<web_se', '\n<web_search>more on rank 14', '\n<invoke name="web_search">\n<parameter name="query">rank']) {
-      overlay.replies = [ANSWER + cut];
+      extensions.replies = [ANSWER + cut];
       const s = await send(t, 'plain', Q);
       await runAll(t);
       expect(await row(t, s.messageId)).toMatchObject({ status: 'done', text: ANSWER });
@@ -178,7 +178,7 @@ describe('plain Chats: a reply cut off partway through a tag', () => {
   it('a reply that was nothing but a cut-off tag says it got no answer instead of showing "</"', async () => {
     const t = await setup();
     vi.useFakeTimers();
-    overlay.replies = ['</', '</', '</', '</', '</', '</', '</', '</'];
+    extensions.replies = ['</', '</', '</', '</', '</', '</', '</', '</'];
     const s = await send(t, 'plain', Q);
     await runAll(t);
     expect(await row(t, s.messageId)).toMatchObject({ status: 'error', text: UNFINISHED.plain });
@@ -189,7 +189,7 @@ describe('yoji Agent: a reply cut off partway through a tag', () => {
   it('is saved without the fragment', async () => {
     const t = await setup();
     vi.useFakeTimers();
-    overlay.replies = ['{"reply": "Orbit launch is on Oct 20.\\n\\n</inv"}'];
+    extensions.replies = ['{"reply": "Orbit launch is on Oct 20.\\n\\n</inv"}'];
     const s = await send(t, 'agent', 'when is the orbit launch?');
     await runAll(t);
     expect(await row(t, s.messageId)).toMatchObject({ status: 'done', text: 'Orbit launch is on Oct 20.' });
