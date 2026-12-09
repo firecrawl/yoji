@@ -1,5 +1,5 @@
-// Settings › MCP servers: remote MCP servers whose tools yoji Agent may call while it answers, laid out like Cursor's
-// Tools & MCP page. Each server is a row with its initial, a status dot (connected, error or off), how many tools are
+// Settings › MCP servers: remote MCP servers whose tools yoji Agent may call while it answers.
+// Each server is a row with its initial, a status dot (connected, error or off), how many tools are
 // on and a switch; it opens to its tools, each with Allow and Always run. Always run is yoji's "run without asking": a
 // tool without it shows a card with its arguments and Run, a tool that always asks can't take it, and after the agent
 // reads Inbox, docs or a tool's answer, a tool that could send text out asks anyway (src/shared/toolTrust.ts). Add MCP

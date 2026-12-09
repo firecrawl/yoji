@@ -185,7 +185,7 @@ These packages ship in the Mac app. The first table is every production dependen
 | react-dom | 19.3.1 | MIT | <https://github.com/react/react> |
 | scheduler | 0.28.0 | MIT | <https://github.com/react/react> |
 
-### Shipped in resources/backend (21)
+### Shipped in resources/backend (22)
 
 | Package | Version | License | Source |
 | --- | --- | --- | --- |
@@ -209,6 +209,7 @@ These packages ship in the Mac app. The first table is every production dependen
 | preact-render-to-string | 6.5.11 | MIT | <https://github.com/preactjs/preact-render-to-string> |
 | prettier | 3.9.9 | MIT | <https://github.com/prettier/prettier> |
 | server-only | 0.0.1 | MIT | <https://reactjs.org/> |
+| unpdf | 3.0.0 | MIT | <https://github.com/unjs/unpdf> |
 | ws | 8.23.1 | MIT | <https://github.com/websockets/ws> |
 
 <!-- notices:end -->

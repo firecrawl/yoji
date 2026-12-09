@@ -117,8 +117,91 @@ export const fileSize = (n: number): string => (n < 1e6 ? `${Math.max(1, Math.ro
 /** Whether a file has a picture of its own to show: a photo, a video's frame, or a PDF's first page. */
 export const hasPreview = (f: { name: string; type?: string | null }): boolean => ['image', 'video', 'pdf'].includes(fileGlyph(f));
 
-/** One chip in a composer. `fileId` is set once its bytes are uploaded; `progress` runs 0 to 1 until then. */
-export interface Upload { id: string; name: string; type: string; bytes: number; progress: number; fileId?: string; error?: string }
+/**
+ * One chip in a composer. `fileId` is set once its bytes are uploaded; `progress` runs 0 to 1 until then. `stage`
+ * says where a chip still on its way is (uploadPhase); a chip without one, like one put back after a relaunch, starts over.
+ */
+export interface Upload { id: string; name: string; type: string; bytes: number; progress: number; fileId?: string; error?: string; stage?: UploadStage }
+
+/**
+ * Where a chip is on its way up. preparing: just picked, its file being readied on the device (copied, or converted to
+ * JPEG). starting: asking the backend where the bytes go. sending: the bytes going up, `progress` of them sent. done: it
+ * has its id. failed: it stopped, with `error` saying why, and Retry starts it again. Removing a chip cancels it in any phase.
+ */
+export type UploadPhase = 'preparing' | 'starting' | 'sending' | 'done' | 'failed';
+export type UploadStage = 'preparing' | 'starting' | 'sending';
+
+export function uploadPhase(u: Pick<Upload, 'fileId' | 'error' | 'stage'>): UploadPhase {
+  if (u.fileId) return 'done';
+  if (u.error) return 'failed';
+  return u.stage ?? 'starting';
+}
+
+/** What happens to a chip: start (its file is ready, or Retry), granted (the backend gave a URL), progress, done, failed. */
+export type UploadEvent =
+  | { type: 'start' }
+  | { type: 'granted' }
+  | { type: 'progress'; sent: number; total: number }
+  | { type: 'done'; fileId: string; at: number }
+  | { type: 'failed'; error: string };
+
+/** Progress stops one step short of full until the backend answers, so a chip never reads 100% before it has its id. */
+const SENT_MAX = 0.99;
+
+/**
+ * The change an event makes to a chip, or null when it makes none. Late events are dropped: a progress tick after the
+ * chip finished or failed, a grant for a chip that failed meanwhile, or a failure after it has its id. Progress only
+ * moves forward, in whole percents, so a fast upload doesn't redraw (and save the draft) for every packet.
+ */
+export function uploadStep(u: Upload, e: UploadEvent): (Partial<Upload> & { uploadedAt?: number }) | null {
+  const phase = uploadPhase(u);
+  switch (e.type) {
+    case 'start':
+      return phase === 'done' ? null : { stage: 'starting', progress: 0, error: undefined };
+    case 'granted':
+      return phase === 'starting' ? { stage: 'sending' } : null;
+    case 'progress': {
+      if (phase !== 'sending' || !(e.total > 0)) return null;
+      const progress = Math.min(SENT_MAX, Math.max(0, e.sent / e.total));
+      return Math.floor(progress * 100) > Math.floor(u.progress * 100) ? { progress } : null;
+    }
+    case 'done':
+      return phase === 'starting' || phase === 'sending' ? { fileId: e.fileId, progress: 1, stage: undefined, uploadedAt: e.at } : null;
+    case 'failed':
+      return phase === 'done' || phase === 'failed' ? null : { error: e.error, stage: undefined };
+  }
+}
+
+/**
+ * A composer's chips together: how many are still going, failed or done. `fraction` is how far the message's
+ * attachments are, by bytes, with the done ones counted in (the ring around Send); `going` is how far the busy ones are.
+ */
+export interface UploadsSummary { busy: number; failed: number; done: number; fraction: number; going: number }
+
+export function uploadsSummary(list: readonly Upload[]): UploadsSummary {
+  let busy = 0, failed = 0, done = 0, all = 0, sent = 0, busyAll = 0, busySent = 0;
+  for (const u of list) {
+    const phase = uploadPhase(u);
+    if (phase === 'failed') {
+      failed++;
+      continue;
+    }
+    const weight = u.bytes > 0 ? u.bytes : 1, part = phase === 'done' ? 1 : phase === 'sending' ? u.progress : 0;
+    all += weight;
+    sent += weight * part;
+    if (phase === 'done') done++;
+    else {
+      busy++;
+      busyAll += weight;
+      busySent += weight * part;
+    }
+  }
+  return { busy, failed, done, fraction: all ? sent / all : 0, going: busyAll ? busySent / busyAll : 0 };
+}
+
+/** Why an upload stopped, in words: the status the server refused it with, or what went wrong on the way. */
+export const uploadFailure = (name: string, cause: { status: number } | { error: string }): string =>
+  'status' in cause ? t('agents.upload.refused', { name, status: cause.status }) : t('agents.upload.failedWhy', { name, error: cause.error });
 
 /** Why Send must wait, or null when every attachment is up. */
 export function uploadsBlock(list: readonly Upload[]): string | null {

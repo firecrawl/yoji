@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeLine } from './agent';
-import { cardBrief, cardTitle, FOLD_LINES, groupLines, toggleSkip, type AgentCard } from './agentClient';
+import { cardBrief, cardSummary, cardTitle, FOLD_LINES, groupLines, toggleSkip, type AgentCard } from './agentClient';
 import { MARK_PETALS } from './agentMark';
 
 const lines: ChangeLine[] = [
@@ -32,6 +32,13 @@ describe('groupLines', () => {
     expect(g).toHaveLength(1);
     expect(g[0]!.title).toBeUndefined();
     expect(g[0]!.rows).toHaveLength(1);
+  });
+});
+
+describe('cardSummary', () => {
+  it('counts documents, not tasks, on a proposal to make a document or folder', () => {
+    const card = { id: 'c', kind: 'edit', state: 'proposed', lines: [{ key: '0', plus: true, inDocs: true, text: 'Q3 field notes' }, { key: '1', plus: true, inDocs: true, text: 'Folder Field notes' }] } as unknown as AgentCard;
+    expect(cardSummary(card, [])).toBe('2 documents');
   });
 });
 

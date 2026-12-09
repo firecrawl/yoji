@@ -204,7 +204,7 @@ const crossIcon = (
 );
 
 /**
- * A card settling the way Sileo's toasts change shape: its surface springs in one piece from the
+ * A card settling by changing shape: its surface springs in one piece from the
  * card to the pill around the decided line, and the rows below follow its height every frame. What the card said fades
  * out inside the shrinking shape and the line fades in as it goes, so there's never a blank frame or two full layers.
  * Measuring the pill would shorten the chat for a moment, and a chat scrolled to its end would jump by the card's

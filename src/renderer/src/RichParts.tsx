@@ -3,13 +3,14 @@
 import { NodeSelection } from '@tiptap/pm/state';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { Unlink } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { MentionTask } from '../../shared/documentContent';
 import type { Model } from '../../shared/model';
 import { idOf, PREFIX } from '../../shared/types';
 import { act, getConn, getModel, subscribeModel } from './data';
-import { editLinkTr, linkAt, linkHref, pickMention, selectBlock, type LinkSpan, type MentionState, type SlashState, type TaskMentions } from './documentEditor';
+import { editLinkTr, linkAt, linkHref, markLinkPending, pickMention, selectBlock, type LinkSpan, type MentionState, type SlashState, type TaskMentions } from './documentEditor';
 import { I, StatusIcon } from './icons';
 import { toast } from './store';
 import { openTask } from './Tabs';
@@ -18,6 +19,7 @@ import { blockLabel } from '../../shared/documentBlocks';
 import { t as tr } from '../../shared/i18n';
 import { useT } from '../../shared/i18n/react';
 import { Rich } from './layers/SettingsLanguage';
+import { lineAt, placePopover, type Anchor } from './popoverPlace';
 
 let listed: { model: Model; tasks: MentionTask[] } | null = null;
 
@@ -50,11 +52,7 @@ const taskIcon = (
   </svg>
 );
 
-const unlinkIcon = (
-  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true">
-    <path d="M8.2 5.3 9.9 3.6a2.1 2.1 0 0 1 3 3L11.2 8.3M5.8 8.7 4.1 10.4a2.1 2.1 0 0 1-3-3L2.8 5.7M5 1.5v2M1.5 5h2M9 12.5v-2M12.5 9h-2" />
-  </svg>
-);
+const unlinkIcon = <Unlink size={14} strokeWidth={2.2} aria-hidden="true" />;
 
 const HOVER_MS = 250;
 
@@ -70,9 +68,11 @@ function LinkCard({ editor, editRequest, onEditRequested }: { editor: Editor; ed
     editor,
     selector: ({ editor: e }) => (e.isFocused && e.state.selection.empty ? linkAt(e.state, e.state.selection.from) : null),
   });
-  const [hover, setHover] = useState<LinkSpan | null>(null), [editing, setEditing] = useState<LinkSpan | null>(null);
+  const [hover, setHover] = useState<Shown | null>(null), [editing, setEditing] = useState<Shown | null>(null);
   const [value, setValue] = useState(''), [bad, setBad] = useState(false), [, reposition] = useState(0);
   const timers = useRef<{ show?: ReturnType<typeof setTimeout>; hide?: ReturnType<typeof setTimeout> }>({});
+  const box = useRef<HTMLDivElement>(null), size = useRef({ width: 300, height: 34 }), hovered = useRef<Shown | null>(null);
+  hovered.current = hover;
   const keep = () => clearTimeout(timers.current.hide);
   const leave = () => {
     clearTimeout(timers.current.show);
@@ -86,16 +86,29 @@ function LinkCard({ editor, editRequest, onEditRequested }: { editor: Editor; ed
       if (!a || !dom.contains(a)) return;
       keep();
       clearTimeout(t.show);
-      t.show = setTimeout(() => setHover(linkAt(editor.state, editor.view.posAtDOM(a, 0))), HOVER_MS);
+      const y = e.clientY;
+      t.show = setTimeout(() => {
+        const link = linkAt(editor.state, editor.view.posAtDOM(a, 0));
+        setHover(link ? { link, line: lineIndex(linkLines(editor, link), y) } : null);
+      }, HOVER_MS);
     };
     const out = (e: MouseEvent) => {
       const a = anchor(e.target);
       if (a && !a.contains(e.relatedTarget as Node | null)) leave();
     };
+    const move = (e: MouseEvent) => {
+      const shown = hovered.current, a = anchor(e.target);
+      if (!shown || !a) return;
+      const at = editor.view.posAtDOM(a, 0);
+      if (at < shown.link.from || at > shown.link.to) return;
+      const line = lineIndex(linkLines(editor, shown.link), e.clientY);
+      if (line !== shown.line) setHover({ ...shown, line });
+    };
     const changed = ({ transaction }: { transaction: { docChanged: boolean } }) => { if (transaction.docChanged) setHover(null); };
     const moved = () => reposition((n) => n + 1);
     dom.addEventListener('mouseover', over);
     dom.addEventListener('mouseout', out);
+    dom.addEventListener('mousemove', move);
     editor.on('transaction', changed);
     globalThis.addEventListener('scroll', moved, true);
     globalThis.addEventListener('resize', moved);
@@ -104,23 +117,37 @@ function LinkCard({ editor, editRequest, onEditRequested }: { editor: Editor; ed
       clearTimeout(t.hide);
       dom.removeEventListener('mouseover', over);
       dom.removeEventListener('mouseout', out);
+      dom.removeEventListener('mousemove', move);
       editor.off('transaction', changed);
       globalThis.removeEventListener('scroll', moved, true);
       globalThis.removeEventListener('resize', moved);
     };
   }, [editor]);
-  const edit = (link: LinkSpan) => {
-    setEditing(link);
-    setValue(link.href);
+  useLayoutEffect(() => {
+    const rect = box.current?.getBoundingClientRect();
+    if (!rect || (rect.width === size.current.width && rect.height === size.current.height)) return;
+    size.current = { width: rect.width, height: rect.height };
+    reposition((n) => n + 1);
+  });
+  const edit = (shown: Shown) => {
+    setEditing(shown);
+    setValue(shown.link.href);
     setBad(false);
+  };
+  const caretShown = (): Shown | null => {
+    if (!caret) return null;
+    const head = editor.view.coordsAtPos(editor.state.selection.head);
+    return { link: caret, line: lineIndex(linkLines(editor, caret), (head.top + head.bottom) / 2) };
   };
   useEffect(() => {
     if (!editRequest) return;
     onEditRequested();
-    if (caret) edit(caret);
+    const shown = caretShown();
+    if (shown) edit(shown);
   }, [editRequest]);
-  const link = editing ?? hover ?? caret;
-  if (!link || link.to > editor.state.doc.content.size) return null;
+  const shown = editing ?? hover ?? caretShown();
+  if (!shown || shown.link.to > editor.state.doc.content.size) return null;
+  const { link } = shown;
   const done = () => {
     setEditing(null);
     setHover(null);
@@ -133,10 +160,12 @@ function LinkCard({ editor, editRequest, onEditRequested }: { editor: Editor; ed
     done();
   };
   const copy = () => void navigator.clipboard.writeText(link.href).then(() => toast(t('tasks.link.copiedToast'), false, 'success'), () => toast(t('tasks.link.copyFailed'), false, 'error'));
-  const start = editor.view.coordsAtPos(link.from);
-  const style = { left: Math.max(8, Math.min(start.left, globalThis.innerWidth - (editing ? 336 : 360))), top: Math.min(start.bottom + 6, globalThis.innerHeight - 44) };
+  const lines = linkLines(editor, link), line = lines[shown.line] ?? lines[0];
+  const start = editor.view.coordsAtPos(link.from), anchor: Anchor = line ?? { left: start.left, top: start.top, bottom: start.bottom };
+  const at = placePopover(anchor, size.current, { width: globalThis.innerWidth, height: globalThis.innerHeight });
+  const clip = scrollParent(editor.view.dom)?.getBoundingClientRect(), hidden = !!clip && (anchor.bottom < clip.top || anchor.top > clip.bottom);
   return createPortal(
-    <div className="docs-bubble docs-linkcard" role="dialog" aria-label={t('tasks.link.label')} style={style} onMouseEnter={keep} onMouseLeave={editing ? undefined : leave} onMouseDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}>
+    <div ref={box} className="docs-bubble docs-linkcard" role="dialog" aria-label={t('tasks.link.label')} style={{ left: at.left, top: at.top, ...(hidden ? { visibility: 'hidden', pointerEvents: 'none' } : {}) }} onMouseEnter={keep} onMouseLeave={editing ? undefined : leave} onMouseDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}>
       {editing ? (
         <div className="docs-linkfield">
           {linkIcon}
@@ -174,7 +203,7 @@ function LinkCard({ editor, editRequest, onEditRequested }: { editor: Editor; ed
           <button aria-label={t('tasks.link.copy')} title={t('tasks.link.copy')} onClick={copy}>{I.copy}</button>
           {editor.isEditable ? (
             <>
-              <button aria-label={t('tasks.link.edit')} title={t('tasks.link.editKey', { key: keyText('⌘K') })} onClick={() => edit(link)}>{I.pencil}</button>
+              <button aria-label={t('tasks.link.edit')} title={t('tasks.link.editKey', { key: keyText('⌘K') })} onClick={() => edit(shown)}>{I.pencil}</button>
               <button aria-label={t('tasks.link.remove')} title={t('tasks.link.remove')} onClick={() => apply('')}>{unlinkIcon}</button>
             </>
           ) : null}
@@ -183,6 +212,35 @@ function LinkCard({ editor, editRequest, onEditRequested }: { editor: Editor; ed
     </div>,
     document.body,
   );
+}
+
+/** A link the card shows, and which of its lines (it may wrap) the card hangs from. */
+interface Shown { link: LinkSpan; line: number }
+
+/** Each line a link takes up on screen, top to bottom: a link that wraps has one per line. */
+function linkLines(editor: Editor, link: LinkSpan): Anchor[] {
+  try {
+    const from = editor.view.domAtPos(link.from), to = editor.view.domAtPos(link.to), range = document.createRange();
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset);
+    const lines: (Anchor & { right: number })[] = [];
+    for (const r of [...range.getClientRects()].filter((r) => r.width > 0).sort((a, b) => a.top - b.top)) {
+      const same = lines.find((line) => r.top < line.bottom && r.bottom > line.top);
+      if (same) Object.assign(same, { left: Math.min(same.left, r.left), right: Math.max(same.right, r.right), top: Math.min(same.top, r.top), bottom: Math.max(same.bottom, r.bottom) });
+      else lines.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
+    return lines;
+  } catch {
+    return [];
+  }
+}
+
+const lineIndex = (lines: Anchor[], y: number) => Math.max(0, lines.indexOf(lineAt(lines, y)!));
+
+/** The element that scrolls `el`, whose edges a popover hanging from `el` shouldn't float past. */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let at = el.parentElement; at; at = at.parentElement) if (/(auto|scroll)/.test(getComputedStyle(at).overflowY)) return at;
+  return null;
 }
 
 /** `linkOpen` and `setLinkOpen` let ⌘K open the link field from the editor's keymap (on a selection here, on a caret in a link in the link card); `onCreateTask` adds Create task for the selection. */
@@ -194,6 +252,12 @@ export function FormatBubble({ editor, linkOpen, setLinkOpen, onCreateTask }: { 
   });
   const [value, setValue] = useState(''), [bad, setBad] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!linkOpen || editor.state.selection.empty) return;
+    const { from, to } = editor.state.selection;
+    markLinkPending(editor, { from, to });
+    return () => markLinkPending(editor, null);
+  }, [linkOpen]);
   useEffect(() => {
     if (!linkOpen || editor.state.selection.empty) return;
     setValue(f.href);
@@ -293,6 +357,12 @@ export function FormatBubble({ editor, linkOpen, setLinkOpen, onCreateTask }: { 
   );
 }
 
+/** Where the / and @ menus go: under the caret, or above it near the bottom of the window, so the line being typed stays in view. */
+const menuPlace = (rect: DOMRect | null, size: { width: number; height: number }) => {
+  const { left, top } = placePopover(rect ?? { left: 0, top: 0, bottom: 0 }, size, { width: globalThis.innerWidth, height: globalThis.innerHeight });
+  return { left, top };
+};
+
 export function SlashMenu({ editor, slash }: { editor: Editor; slash: SlashState }): ReactElement {
   const t = useT();
   return createPortal(
@@ -300,10 +370,7 @@ export function SlashMenu({ editor, slash }: { editor: Editor; slash: SlashState
       className="docs-slash"
       role="listbox"
       aria-label={t('tasks.format.insert')}
-      style={{
-        left: Math.max(8, Math.min(slash.rect?.left ?? 0, globalThis.innerWidth - 248)),
-        top: Math.max(8, Math.min((slash.rect?.bottom ?? 0) + 6, globalThis.innerHeight - Math.min(360, Math.max(1, slash.items.length) * 32 + 12) - 8)),
-      }}
+      style={menuPlace(slash.rect, { width: 240, height: Math.min(360, Math.max(1, slash.items.length) * 32 + 10) })}
     >
       {!slash.items.length ? (
         <div className="docs-slash-empty">{t('tasks.format.noResults')}</div>
@@ -317,6 +384,7 @@ export function SlashMenu({ editor, slash }: { editor: Editor; slash: SlashState
               if (slash.selected === index) node?.scrollIntoView({ block: 'nearest' });
             }}
             onMouseDown={(event) => event.preventDefault()}
+            onMouseMove={() => slash.select?.(index)}
             onClick={() => selectBlock(editor, item, slash.range)}
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -341,10 +409,7 @@ export function MentionMenu({ editor, mention }: { editor: Editor; mention: Ment
       className="docs-slash docs-mention"
       role="listbox"
       aria-label={t('tasks.format.mention')}
-      style={{
-        left: Math.max(8, Math.min(mention.rect?.left ?? 0, globalThis.innerWidth - 328)),
-        top: Math.max(8, Math.min((mention.rect?.bottom ?? 0) + 6, globalThis.innerHeight - Math.min(360, mention.items.length * 32 + 16) - 8)),
-      }}
+      style={menuPlace(mention.rect, { width: 320, height: Math.min(360, mention.items.length * 32 + 15) })}
     >
       {mention.items.map((item, index) => (
         <button
@@ -356,6 +421,7 @@ export function MentionMenu({ editor, mention }: { editor: Editor; mention: Ment
             if (mention.selected === index) node?.scrollIntoView({ block: 'nearest' });
           }}
           onMouseDown={(event) => event.preventDefault()}
+          onMouseMove={() => mention.select?.(index)}
           onClick={() => pickMention(editor, item, mention.range, taskMentions)}
         >
           {item.kind === 'task' ? (

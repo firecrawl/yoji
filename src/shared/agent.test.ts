@@ -44,15 +44,15 @@ const err = (f: () => unknown) => {
 
 describe('tool registry', () => {
   it('flags every tool read, write or draft, in its group', () => {
-    expect(TOOLS.filter((t) => t.access === 'read').map((t) => t.name)).toEqual(['findTasks', 'getTask', 'listProjects', 'listLabels', 'listPlaybooks', 'inbox', 'getItem']);
+    expect(TOOLS.filter((t) => t.access === 'read').map((t) => t.name)).toEqual(['findTasks', 'getTask', 'listProjects', 'listLabels', 'listPlaybooks', 'inbox', 'getItem', 'listDocuments', 'findDocuments', 'getDocument', 'findCaptainFiles', 'readCaptainFile']);
     expect(TOOLS.filter((t) => t.access === 'draft').map((t) => t.name)).toEqual(['draftReply', 'sendSlack', 'handoff', 'handToCaptain']);
-    expect(new Set(TOOLS.map((t) => t.group))).toEqual(new Set(['yoji', 'inbox', 'handoff', 'captain', 'slack']));
+    expect(new Set(TOOLS.map((t) => t.group))).toEqual(new Set(['yoji', 'documents', 'inbox', 'handoff', 'captain', 'files', 'slack']));
     expect(new Set(TOOLS.map((t) => t.name)).size).toBe(TOOLS.length);
   });
 
   it('posts outside yoji only through a sendSlack card’s Send, and offers sendSlack only with yoji’s own Slack app', () => {
-    const outside = TOOLS.filter((t) => t.group !== 'yoji');
-    expect(outside.every((t) => t.access !== 'write' || t.name === 'taskFromItem')).toBe(true);
+    const outside = TOOLS.filter((t) => t.group !== 'yoji' && t.group !== 'documents');
+    expect(outside.filter((t) => t.access === 'write').map((t) => t.name)).toEqual(['taskFromItem', 'saveCaptainFile']);
     expect(TOOLS.filter((t) => /^(send|post|reply|comment)/i.test(t.name)).map((t) => [t.name, t.access, t.group])).toEqual([['sendSlack', 'draft', 'slack']]);
     const without = systemPrompt('2026-10-21', 'UTC');
     expect(without).toContain('You can never send, post or comment anything.');

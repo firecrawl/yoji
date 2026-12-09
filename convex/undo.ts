@@ -5,6 +5,8 @@ import type { MutationCtx } from './_generated/server';
 import { counter, scheduleMirror, userMutation, type Mirror, type UndoEntry } from './lib';
 import { undoEntry } from './validators';
 import { withProject } from './taskProject';
+import { deleteDocument, dropFolder, putDocument, restoreDocument, saveDocument } from './documents';
+import { mergeDocuments } from '../src/shared/documentMerge';
 
 /**
  * Puts documents back the way an action found them. Documents the action created are
@@ -84,6 +86,43 @@ export async function restoreEntries(ctx: MutationCtx, entries: UndoEntry[]): Pr
   for (const t of unmade.length ? await ctx.db.query('tasks').collect() : []) {
     if (t.project && unmade.includes(t.project)) await ctx.db.patch(t._id, await withProject(ctx, { project: t.project }));
   }
+  await restoreDocuments(ctx, entries, remap);
   await scheduleMirror(ctx, touched, gone);
   return { remap };
+}
+
+/**
+ * Takes back what yoji Agent did in Documents. A document it made is deleted and one it deleted comes back under a new
+ * id. Its edit is taken back as a three-way merge against what it saved (`after`), the same merge an editor runs
+ * on another device's version, so anything you typed in that document since stays. A move goes back to the folder and
+ * sub-page it had. A folder it made is removed, and anything put in it since moves up a level.
+ */
+async function restoreDocuments(ctx: MutationCtx, entries: UndoEntry[], remap: Record<string, string>): Promise<void> {
+  const docs = entries.filter((e): e is Extract<UndoEntry, { table: 'documents' }> => e.table === 'documents');
+  const parent = (id: Id<'documents'> | undefined) => (id && remap[id] ? (remap[id] as Id<'documents'>) : id);
+  for (const e of docs) {
+    const id = ctx.db.normalizeId('documents', e.id), cur = id && (await ctx.db.get(id));
+    if (!cur && e.before) remap[e.id] = await restoreDocument(ctx, e.before);
+  }
+  for (const e of docs) {
+    const id = ctx.db.normalizeId('documents', e.id), cur = id && (await ctx.db.get(id));
+    if (!cur) continue;
+    if (!e.before) {
+      await deleteDocument(ctx, cur);
+      continue;
+    }
+    const placed = { folderId: e.before.folderId && (await ctx.db.get(e.before.folderId)) ? e.before.folderId : undefined, parentId: parent(e.before.parentId), rank: e.before.rank };
+    if (e.after) {
+      const merged = mergeDocuments(e.after, { title: e.before.title, content: e.before.content }, { title: cur.title, content: cur.content });
+      await saveDocument(ctx, cur, merged ? merged.draft : { title: e.before.title, content: e.before.content });
+    } else if (placed.folderId !== cur.folderId || placed.parentId !== cur.parentId) {
+      const { _id, _creationTime, ...fields } = cur;
+      await putDocument(ctx, _id, { ...fields, ...placed });
+    }
+  }
+  for (const e of entries) {
+    if (e.table !== 'folders') continue;
+    const id = ctx.db.normalizeId('folders', e.id), folder = id && (await ctx.db.get(id));
+    if (folder) await dropFolder(ctx, folder);
+  }
 }

@@ -17,6 +17,7 @@
 .docs-table{padding-bottom:32px}
 .docs-row{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 104px 104px 28px;align-items:center;gap:16px;height:42px;padding:0 14px 0 24px;border-bottom:1px solid var(--b1)}
 .docs-row-head{height:34px;font-size:12px;color:var(--text-3);letter-spacing:0}
+.docs-table>.docs-row-head:first-child{position:sticky;top:0;z-index:3;background:var(--panel)}
 .docs-row:not(.docs-row-head){height:52px;content-visibility:auto;contain-intrinsic-size:auto 52px}
 .docs-row.on{background:var(--sel)}
 .docs-row-sec{height:30px;margin-top:6px;border-bottom:0}
@@ -26,6 +27,10 @@
 .docs-row-preview{font-size:12px;font-weight:400;line-height:1.4;color:var(--text-3);letter-spacing:0}
 .docs-row mark{background:var(--acc-soft);color:inherit;border-radius:2px}
 .docs-order>span{font-size:12.5px}
+/* With In flight or yoji Agent docked beside it the index header gets narrow: below 640 px the sort button drops its
+   label (its tooltip still names it) and the search field starts shorter, so the title keeps its room. */
+.documents-view{container:docs/inline-size}
+@container docs (width < 640px){.docs-order>span{display:none}.docs-search input{width:56px}}
 .docs-row:not(.docs-row-head):hover,.docs-row:has(.docs-row-open:focus-visible){background:var(--section)}
 .docs-row-open{display:flex;align-items:center;gap:11px;min-width:0;height:100%;text-align:left;font-size:13px;font-weight:500;color:var(--text)}
 .docs-row-open::after{content:"";position:absolute;inset:0}
@@ -46,7 +51,7 @@
 .docs-handle{position:absolute;left:0;top:0;z-index:3;display:flex;gap:2px;opacity:0;pointer-events:none;transition:opacity var(--dur-fast) var(--ease-standard)}
 .docs-handle.on{opacity:1;pointer-events:auto}
 .docs-handle button{width:22px;height:24px;display:grid;place-items:center;border-radius:5px;color:var(--text-3)}
-.docs-handle button:hover{background:var(--hover);color:var(--text-2)}
+.docs-handle button:hover{background:var(--sec);color:var(--text-2)}
 .docs-handle-grip{cursor:grab}
 .docs-handle-grip:active{cursor:grabbing}
 .docs-prose>.docs-subpage-view,.docs-prose>.docs-subpage-new{display:inline-block;vertical-align:top;width:168px;margin:20px 16px 4px 0;--paper-scale:.311;--paper-h:96px}
@@ -130,11 +135,12 @@
 .doc-uploading.failed img{opacity:.35}
 .doc-uploading.failed .doc-upload-note{color:var(--red)}
 .docs-bubble-sep{width:1px;margin:4px 3px;background:var(--b2)}
-.docs-linkfield{display:flex;align-items:center;gap:6px;padding:0 2px 0 7px;color:var(--text-3)}
+.docs-bubble .docs-linkfield{display:flex;align-items:center;gap:8px;padding:0 4px 0 7px;color:var(--text-3)}
 .docs-linkfield input{width:240px;height:26px;background:none;border:0;outline:none;color:var(--text);font-size:12.5px}
 .docs-linkfield input::placeholder{color:var(--text-3)}
 .docs-linkfield input.bad{color:var(--red)}
 .docs-linkcard{position:fixed;z-index:30}
+.docs-prose .docs-link-pending{background:var(--acc-soft)}
 .docs-linkcard-url{display:flex;align-items:center;gap:6px;max-width:260px;height:26px;padding:0 7px;border-radius:5px;color:var(--text-2);font-size:12.5px;text-decoration:none}
 .docs-linkcard-url:hover{background:var(--sec);color:var(--text)}
 .docs-linkcard-url svg{flex:none;color:var(--text-3)}
@@ -163,7 +169,7 @@
 .docs-bubble button:focus-visible{background:var(--sec);box-shadow:none}
 .docs-code-icon{font:11px var(--mono);letter-spacing:0}
 .docs-slash{position:fixed;width:240px;max-height:360px;overflow:auto;z-index:100;padding:4px;background:var(--popover);border:1px solid var(--b2);border-radius:8px;box-shadow:inset 0 1px 0 var(--hl),var(--sh-pop);font:450 12.5px/1 var(--sans);color:var(--text);letter-spacing:-.01em}
-.docs-slash>button{display:flex;align-items:center;gap:10px;width:100%;height:32px;padding:0 8px;border-radius:5px;text-align:left;color:var(--text-2)}
+.docs-slash>button{display:flex;align-items:center;gap:10px;width:100%;height:32px;padding:0 8px;border-radius:4px;text-align:left;color:var(--text-2)}
 .docs-slash>button>svg{color:var(--text-3)}
 .docs-slash>button[aria-selected=true]{background:var(--sec);color:var(--text)}
 .docs-slash>button[aria-selected=true]>svg{color:var(--text-2)}
@@ -180,7 +186,7 @@
 .docs-slash-empty{padding:10px 8px;color:var(--text-3)}
 .docs-menu{width:200px;padding:4px;z-index:120;border-radius:8px;outline:none;animation:docs-menu-in var(--dur-fast) var(--ease-enter)}
 .docs-menu-section+.docs-menu-section{border-top:1px solid var(--b1);margin-top:4px;padding-top:4px}
-.docs-menu button{display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 8px;border-radius:5px;font-size:12.5px;text-align:left;color:var(--text-2)}
+.docs-menu button{display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 8px;border-radius:4px;font-size:12.5px;text-align:left;color:var(--text-2)}
 .docs-menu button>svg{color:var(--icon);width:14px}
 .docs-menu button.on{background:var(--sec);color:var(--text)}
 .docs-menu button.danger.on,.docs-menu button.danger.on>svg{color:var(--red)}
@@ -199,7 +205,7 @@
 :where(:root:not(.pointer)) .docs-dialog .btn:focus-visible{box-shadow:var(--focus-ring)}
 .btn.docs-danger{background:var(--red);color:white}
 .btn.docs-danger:hover{background:color-mix(in oklab,var(--red) 88%,white)}
-@media(max-width:900px){.docs-row{grid-template-columns:minmax(0,1fr) 88px 28px}.docs-row>:nth-child(2){display:none}.docs-page{width:calc(100% - 24px);margin:12px auto 40px;padding:36px 40px 80px}.docs-title{font-size:28px}}
+@media(max-width:900px){.docs-row{grid-template-columns:minmax(0,1fr) 88px 28px}.docs-row>:nth-child(2){display:none}.docs-page{width:calc(100% - 24px);margin:12px auto 40px;padding:36px 56px 80px}.docs-title{font-size:28px}}
 .docs-crumb-step{display:contents}
 .docs-row.drop-before::before,.docs-row.drop-after::before{content:"";position:absolute;left:18px;right:10px;height:2px;border-radius:1px;background:var(--acc);pointer-events:none;z-index:2}
 .docs-row.drop-before::before{top:-1px}

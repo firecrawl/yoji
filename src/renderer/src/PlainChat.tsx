@@ -1,4 +1,4 @@
-// A plain chat in Agents › Chats: a conversation with a model, like ChatGPT or Claude (convex/plainChats.ts), that can
+// A plain chat in Agents › Chats: a conversation with a model (convex/plainChats.ts) that can
 // search the web while Settings › Chats has a Firecrawl key and web search on. A reply's searches and pages read show as
 // its steps (AgentPanel's Work), folded once it answers, and the pages its answer cites as links under it. A new one has the model pill, which starts on Settings › Chats' default model and effort; a chat
 // that started names its model beside its title and keeps it, and its pill then sets only its effort. The pill's effort

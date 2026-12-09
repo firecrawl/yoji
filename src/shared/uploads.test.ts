@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sentCopies } from './integrations';
-import { canvasFiles, captainFiles, CAPY_FILE_MAX, CAPY_MESSAGE_MAX, convertedName, convertsTo, fileGlyph, fileLabel, fileSize, grantUpload, hasPreview, mediaTypeOf, plainFiles, postedId, UPLOAD_MAX, uploadRoom, uploadsBlock, uploadType, withFiles, type Upload } from './uploads';
+import { canvasFiles, captainFiles, CAPY_FILE_MAX, CAPY_MESSAGE_MAX, convertedName, convertsTo, fileGlyph, fileLabel, fileSize, grantUpload, hasPreview, mediaTypeOf, plainFiles, postedId, UPLOAD_MAX, uploadFailure, uploadPhase, uploadRoom, uploadsBlock, uploadStep, uploadsSummary, uploadType, withFiles, type Upload, type UploadEvent } from './uploads';
 import { CANVAS, CANVAS_NAME } from './canvasAgent';
 
 const MB = 1024 * 1024;
@@ -120,5 +120,82 @@ describe('sending with attachments', () => {
     expect(uploadType('plain', { name: 'big.jpg', type: 'image/jpeg', size: 6 * 1024 * 1024 })).toEqual({ error: 'big.jpg is over the 5 MB limit for an image.' });
     expect(convertsTo('plain', { name: 'x.avif', type: 'image/avif' })).toBe('image/jpeg');
     expect(uploadRoom('plain', [{ bytes: 7 * 1024 * 1024 }], { name: 'd.pdf', size: 2 * 1024 * 1024 })).toMatch(/past 8 MB/);
+  });
+});
+
+describe('an upload chip on its way up', () => {
+  /** Runs events through uploadStep the way the apps apply them, as patches; answers the chip and the events that changed nothing. */
+  const run = (u: Upload, events: UploadEvent[]) => {
+    const dropped: UploadEvent['type'][] = [];
+    for (const e of events) {
+      const patch = uploadStep(u, e);
+      if (patch) u = { ...u, ...patch };
+      else dropped.push(e.type);
+    }
+    return { u, phase: uploadPhase(u), dropped };
+  };
+  const picked = up({ bytes: 50 * MB, stage: 'preparing' });
+
+  it('goes preparing, starting, sending, done, and settles at full with its id', () => {
+    expect(uploadPhase(picked)).toBe('preparing');
+    const steps: string[] = [];
+    let u = picked;
+    for (const e of [{ type: 'start' }, { type: 'granted' }, { type: 'progress', sent: 10 * MB, total: 50 * MB }, { type: 'done', fileId: 'file_1', at: 7 }] as UploadEvent[]) {
+      u = { ...u, ...uploadStep(u, e) };
+      steps.push(`${uploadPhase(u)} ${Math.round(u.progress * 100)}`);
+    }
+    expect(steps).toEqual(['starting 0', 'sending 0', 'sending 20', 'done 100']);
+    expect(u).toMatchObject({ fileId: 'file_1', progress: 1, uploadedAt: 7, stage: undefined });
+  });
+
+  it('only moves progress forward, by whole percents, and never shows 100% before the backend answers', () => {
+    const sending = run(picked, [{ type: 'start' }, { type: 'granted' }]).u;
+    expect(uploadStep(sending, { type: 'progress', sent: 0.004 * 50 * MB, total: 50 * MB })).toBeNull();
+    const at40 = run(sending, [{ type: 'progress', sent: 20 * MB, total: 50 * MB }]).u;
+    expect(at40.progress).toBeCloseTo(0.4);
+    expect(uploadStep(at40, { type: 'progress', sent: 20.1 * MB, total: 50 * MB })).toBeNull();
+    expect(uploadStep(at40, { type: 'progress', sent: 10 * MB, total: 50 * MB })).toBeNull();
+    expect(uploadStep(at40, { type: 'progress', sent: 50 * MB, total: 50 * MB })).toEqual({ progress: 0.99 });
+    expect(uploadStep(at40, { type: 'progress', sent: 5, total: 0 })).toBeNull();
+  });
+
+  it('drops events that come late: progress after it finished or failed, a grant after it failed, a failure after its id', () => {
+    const done = run(picked, [{ type: 'start' }, { type: 'granted' }, { type: 'done', fileId: 'file_1', at: 1 }]);
+    expect(run(done.u, [{ type: 'progress', sent: 1, total: 2 }, { type: 'failed', error: 'reset' }, { type: 'start' }, { type: 'granted' }]).dropped).toEqual(['progress', 'failed', 'start', 'granted']);
+    const failed = run(picked, [{ type: 'start' }, { type: 'failed', error: 'offline' }]);
+    expect(failed.phase).toBe('failed');
+    expect(run(failed.u, [{ type: 'granted' }, { type: 'progress', sent: 1, total: 2 }, { type: 'done', fileId: 'late', at: 2 }, { type: 'failed', error: 'again' }])).toMatchObject({ phase: 'failed', dropped: ['granted', 'progress', 'done', 'failed'], u: { error: 'offline' } });
+  });
+
+  it('retries a failed chip from the start, clearing its error and progress', () => {
+    const failed = run(picked, [{ type: 'start' }, { type: 'granted' }, { type: 'progress', sent: 30 * MB, total: 50 * MB }, { type: 'failed', error: 'The network connection was lost.' }]).u;
+    expect(failed).toMatchObject({ error: 'The network connection was lost.', progress: expect.closeTo(0.6), stage: undefined });
+    const retried = run(failed, [{ type: 'start' }]);
+    expect(retried).toMatchObject({ phase: 'starting', u: { progress: 0, error: undefined } });
+    expect(run(retried.u, [{ type: 'granted' }, { type: 'done', fileId: 'file_2', at: 3 }]).phase).toBe('done');
+  });
+
+  it('fails while still being prepared, when its file can’t be readied', () => {
+    expect(run(picked, [{ type: 'failed', error: 'a.png couldn’t be converted to JPEG' }]).phase).toBe('failed');
+  });
+
+  it('starts over after a relaunch: a chip saved without a stage is starting, not stuck', () => {
+    expect(uploadPhase(up())).toBe('starting');
+    expect(uploadPhase(up({ fileId: 'f' }))).toBe('done');
+    expect(uploadPhase(up({ error: 'x', stage: 'sending' }))).toBe('failed');
+  });
+
+  it('sums several chips by bytes: one big file halfway outweighs a small one not started', () => {
+    const list = [up({ id: 'big', bytes: 90 * MB, stage: 'sending', progress: 0.5 }), up({ id: 'small', bytes: 10 * MB, stage: 'starting' }), up({ id: 'up', bytes: 0, fileId: 'f' }), up({ id: 'bad', bytes: 40 * MB, error: 'HTTP 500' })];
+    const sum = uploadsSummary(list);
+    expect(sum).toMatchObject({ busy: 2, failed: 1, done: 1 });
+    expect(sum.fraction).toBeCloseTo((45 * MB + 1) / (100 * MB + 1));
+    expect(sum.going).toBeCloseTo(45 / 100);
+    expect(uploadsSummary([])).toEqual({ busy: 0, failed: 0, done: 0, fraction: 0, going: 0 });
+  });
+
+  it('says why an upload stopped', () => {
+    expect(uploadFailure('clip.mov', { status: 413 })).toBe('clip.mov didn’t upload (413).');
+    expect(uploadFailure('clip.mov', { error: 'The network connection was lost.' })).toBe('clip.mov didn’t upload: The network connection was lost.');
   });
 });

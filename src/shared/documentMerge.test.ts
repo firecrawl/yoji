@@ -37,6 +37,15 @@ describe('merging two devices’ edits to one document', () => {
     expect(texts(merged.draft.content)).toEqual(['one', 'two edited', 'three', 'four']);
   });
 
+  it('keeps an empty line either side added at the end after what the other side added there, without counting it as kept', () => {
+    const merged = mergeDocuments(base, { title: 'Notes', content: JSON.stringify({ type: 'doc', content: [...JSON.parse(base.content).content, { type: 'paragraph' }] }) }, draft('one', 'two', 'three', 'four', 'five'))!;
+    expect(JSON.parse(merged.draft.content).content).toEqual([p('one'), p('two'), p('three'), p('four'), p('five'), { type: 'paragraph' }]);
+    expect(merged.kept).toBe(0);
+    const other = mergeDocuments(base, draft('one', 'two', 'three', 'four', 'five'), { title: 'Notes', content: JSON.stringify({ type: 'doc', content: [...JSON.parse(base.content).content, { type: 'paragraph' }] }) })!;
+    expect(JSON.parse(other.draft.content).content).toEqual([p('one'), p('two'), p('three'), p('four'), p('five'), { type: 'paragraph' }]);
+    expect(other.kept).toBe(0);
+  });
+
   it('takes the same change once when both sides made it', () => {
     const merged = mergeDocuments(base, draft('one', 'TWO', 'three', 'four'), draft('one', 'TWO', 'three', 'four'))!;
     expect(texts(merged.draft.content)).toEqual(['one', 'TWO', 'three', 'four']);

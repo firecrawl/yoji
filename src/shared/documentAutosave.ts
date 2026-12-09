@@ -10,10 +10,10 @@ const CONFLICT_GRACE_MS = 4000;
 
 export class DocumentAutosave {
   private draft: DocumentDraft;
-  private draftPrint: string;
   /** The saved version the draft started from (the last one this device saved or took from the server). */
   private base: DocumentDraft | null;
-  private saved: string;
+  /** The last version known to be saved, compared field by field: no copy of a long document is made per keystroke. */
+  private saved: DocumentDraft | null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private conflictTimer: ReturnType<typeof setTimeout> | undefined;
   private flight: Promise<boolean> | null = null;
@@ -30,15 +30,14 @@ export class DocumentAutosave {
   /** `initial` is the saved version at `revision`; null when it isn't known (a recovered draft from before bases were kept). */
   constructor(initial: DocumentDraft | null, revision: number, private persist: (draft: DocumentDraft, revision: number) => Promise<SavedDocument>, private notify: () => void, private delay = 700, draft?: DocumentDraft) {
     this.base = initial;
-    this.saved = initial ? JSON.stringify(initial) : '';
+    this.saved = initial;
     this.draft = draft ?? initial ?? { title: '', content: '' };
     this.recovered = draft ?? null;
-    this.draftPrint = JSON.stringify(this.draft);
     this.revision = revision;
     if (this.dirty) this.state = 'pending';
   }
 
-  get dirty(): boolean { return this.draftPrint !== this.saved; }
+  get dirty(): boolean { return !this.saved || this.draft.title !== this.saved.title || this.draft.content !== this.saved.content; }
   get current(): DocumentDraft { return this.draft; }
   /** The saved version this draft started from, kept with a recovered draft so it can merge later. */
   get savedVersion(): DocumentDraft | null { return this.base; }
@@ -46,7 +45,7 @@ export class DocumentAutosave {
   private adopt(draft: DocumentDraft, revision: number): void {
     this.recovered = null;
     this.base = draft;
-    this.saved = JSON.stringify(draft);
+    this.saved = draft;
     this.revision = revision;
   }
 
@@ -54,7 +53,6 @@ export class DocumentAutosave {
     if (this.dirty || this.flight || revision < this.revision) return false;
     this.adopt(draft, revision);
     this.draft = draft;
-    this.draftPrint = this.saved;
     this.state = 'saved';
     this.notify();
     return true;
@@ -84,10 +82,7 @@ export class DocumentAutosave {
     if (!own && !merged) return null;
     clearTimeout(this.conflictTimer);
     this.adopt(remote, revision);
-    if (merged) {
-      this.draft = merged.draft;
-      this.draftPrint = JSON.stringify(merged.draft);
-    }
+    if (merged) this.draft = merged.draft;
     this.error = null;
     this.state = this.dirty ? 'pending' : 'saved';
     this.notify();
@@ -102,7 +97,6 @@ export class DocumentAutosave {
     clearTimeout(this.conflictTimer);
     this.adopt(draft, revision);
     this.draft = draft;
-    this.draftPrint = this.saved;
     this.state = 'saved';
     this.error = null;
     this.notify();
@@ -111,7 +105,6 @@ export class DocumentAutosave {
 
   change(draft: DocumentDraft): void {
     this.draft = draft;
-    this.draftPrint = JSON.stringify(draft);
     clearTimeout(this.timer);
     const dirty = this.dirty;
     if (this.state !== 'saving') this.state = dirty ? 'pending' : 'saved';
@@ -127,7 +120,7 @@ export class DocumentAutosave {
       return this.flush();
     }
     if (!this.dirty) return true;
-    const draft = { ...this.draft }, fingerprint = this.draftPrint;
+    const draft = { title: this.draft.title, content: this.draft.content };
     this.state = 'saving';
     this.error = null;
     this.notify();
@@ -135,7 +128,7 @@ export class DocumentAutosave {
     this.flight = Promise.resolve().then(() => this.persist(draft, this.revision)).then((result) => {
       this.recovered = null;
       this.base = draft;
-      this.saved = fingerprint;
+      this.saved = draft;
       this.revision = result.revision;
       this.state = this.dirty ? 'pending' : 'saved';
       return true;

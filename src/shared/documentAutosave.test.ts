@@ -27,6 +27,24 @@ describe('document autosave', () => {
     expect(save.dirty).toBe(false);
   });
 
+  it('treats typing back to the saved version as saved, comparing the title and text rather than a copy of them', async () => {
+    vi.useFakeTimers();
+    const persist = vi.fn().mockResolvedValue({ revision: 1, updatedAt: 100 });
+    const save = new DocumentAutosave(initial, 0, persist, () => {});
+    save.change({ ...initial, content: 'original!' });
+    expect(save.dirty).toBe(true);
+    expect(save.state).toBe('pending');
+    save.change({ title: 'Notes', content: ['orig', 'inal'].join('') });
+    expect(save.dirty).toBe(false);
+    expect(save.state).toBe('saved');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(persist).not.toHaveBeenCalled();
+    save.change({ title: 'Notes ', content: 'original' });
+    expect(save.dirty).toBe(true);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(persist).toHaveBeenCalledExactlyOnceWith({ title: 'Notes ', content: 'original' }, 0);
+  });
+
   it('serializes in-flight saves and flushes changes typed while saving', async () => {
     const first = deferred(), second = deferred();
     const persist = vi.fn().mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);

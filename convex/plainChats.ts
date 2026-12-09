@@ -1,4 +1,4 @@
-// Agents › Chats: a plain conversation with a model, like ChatGPT or Claude, for quick questions. It has nothing from
+// Agents › Chats: a plain conversation with a model, for quick questions. It has nothing from
 // yoji in it, so it can't read or change tasks, the calendar or the Inbox, but it can search the web and read pages
 // (convex/webSearch.ts) while a Firecrawl key is set and web search is on, on every model: its calls show as the reply's
 // steps and the pages its answer cites as its sources. A plain chat is an agentChats row

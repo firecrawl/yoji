@@ -12,8 +12,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** The packages the deploy needs: the Convex CLI and what convex/ imports, with their dependencies. */
-export const ROOTS = ['convex', '@convex-dev/auth', '@auth/core'];
+/** The packages the deploy needs: the Convex CLI and what convex/ imports (unpdf reads PDFs for yoji Agent), with their dependencies. */
+export const ROOTS = ['convex', '@convex-dev/auth', '@auth/core', 'unpdf'];
 
 /** What the kit leaves out: tests, fixtures and source maps. */
 export const skipped = (path) => /\.(test|fixture)\.tsx?$/.test(path) || path.endsWith('.map');

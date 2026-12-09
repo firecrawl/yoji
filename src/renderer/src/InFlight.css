@@ -9,6 +9,22 @@
 /* With yoji Agent docked after it, its column (and the 8 px past it) comes off the same width first. */
 .cards:has(>.ya-col):has(>.panel>.views>.view>.ibx-body>.ibx-list)>.flight{width:clamp(240px,calc(100% - var(--list-user,380px) - 326px - var(--agent-user,400px)),300px)}
 .cards:has(>.ya-col):has(>.panel>.views>.view>.ibx-body>.ibx-list:not(.ag-list))>.flight{width:clamp(240px,calc(100% - 706px - var(--agent-user,400px)),300px)}
+/* Beside a task page, which keeps TASK_MIN (522 px with its border, taskLayout.ts): yoji Agent narrows to 320 px first,
+   then In flight to 240 px, and only then the page. 538 px is the page and the 16 px of margin after it and In flight;
+   with yoji Agent docked, its 320 px floor and margin come off too. */
+.cards:has(>.panel>.views>.view.tp)>.flight{width:clamp(240px,calc(100% - 538px),300px)}
+.cards:has(>.ya-col):has(>.panel>.views>.view.tp)>.flight{width:clamp(240px,calc(100% - 866px),300px)}
+.cards:has(>.flight):not(:has(>.ya-col)):has(>.panel>.views>.view.tp)>.panel{min-width:min(522px,calc(100% - 256px))}
+/* Narrower still, where the page at its 522 px no longer fits beside both at their floors (1106 px: 522 + 240 + 320 and
+   three 8 px margins), In flight docks on top of yoji Agent in one 320 px column, as tall as its rows up to 45%, so the
+   page keeps its width and nothing covers anything. */
+.frame{container:frame/inline-size}
+@container frame (width < 1106px){
+  .frame>.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.view.tp){display:grid;grid-template-columns:minmax(0,1fr) 328px;grid-template-rows:fit-content(45%) minmax(0,1fr)}
+  .frame>.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.view.tp)>.panel{grid-row:1/3;min-width:0}
+  .frame>.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.view.tp)>.flight{width:auto}
+  .frame>.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.view.tp)>.ya-col{min-width:0;max-width:none}
+}
 /* When the chat can't spare its width (FLIGHT_CHAT_MIN in InFlight.tsx), the same panel is a sheet over the chat instead:
    under the tab bar, so its toggle stays in reach, on the panel's right edge, over a scrim that closes it. Only its
    position changes, so a resize across the line keeps its scroll and doesn't replay flight-in. */

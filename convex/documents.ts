@@ -22,6 +22,8 @@ export const documentFields = {
   head: v.optional(v.array(v.object({ kind: v.union(...HEAD_KINDS.map((kind) => v.literal(kind))), text: v.optional(v.string()), level: v.optional(v.number()), checked: v.optional(v.boolean()), src: v.optional(v.string()), docId: v.optional(v.string()) }))),
   /** The document it's a sub-page of; when that one is deleted, its sub-pages move up to its parent. */
   parentId: v.optional(v.id('documents')),
+  /** Who saved this revision when it wasn't you in an editor: yoji Agent, at your request. Your next save in an editor clears it. */
+  editedBy: v.optional(v.literal('agent')),
 };
 
 /** What list shows of a document, kept in step at every write so list reads no document text (summarize). */
@@ -35,6 +37,7 @@ export const documentSummaryFields = {
   rank: v.optional(v.number()),
   preview: v.string(),
   parentId: v.optional(v.id('documents')),
+  editedBy: v.optional(v.literal('agent')),
 };
 
 export const folderFields = {
@@ -77,12 +80,15 @@ async function summarize(ctx: MutationCtx, { _id, _creationTime, content, head: 
   return true;
 }
 
+/** Every document without its text, in list order: what documents:list answers, and what yoji Agent lists. */
+export async function listDocuments(ctx: QueryCtx) {
+  if (await summarized(ctx)) return arranged((await ctx.db.query('documentSummaries').withIndex('by_updated').order('desc').collect()).map(({ _id: _row, _creationTime, document, ...summary }) => ({ _id: document, ...summary })), (d) => d.updatedAt);
+  return arranged((await ctx.db.query('documents').withIndex('by_updated').order('desc').collect()).map(({ _creationTime, content, head: _head, ...document }) => ({ ...document, preview: document.preview ?? documentPreview(content) })), (d) => d.updatedAt);
+}
+
 export const list = userQuery({
   args: {},
-  handler: async (ctx) => {
-    if (await summarized(ctx)) return arranged((await ctx.db.query('documentSummaries').withIndex('by_updated').order('desc').collect()).map(({ _id: _row, _creationTime, document, ...summary }) => ({ _id: document, ...summary })), (d) => d.updatedAt);
-    return arranged((await ctx.db.query('documents').withIndex('by_updated').order('desc').collect()).map(({ _creationTime, content, head: _head, ...document }) => ({ ...document, preview: document.preview ?? documentPreview(content) })), (d) => d.updatedAt);
-  },
+  handler: (ctx) => listDocuments(ctx),
 });
 
 const SEARCH_WORDS = 8, SEARCH_HITS = 20;
@@ -93,20 +99,23 @@ const SEARCH_WORDS = 8, SEARCH_HITS = 20;
  */
 export const search = userQuery({
   args: { query: v.string() },
-  handler: async (ctx, { query }): Promise<DocumentMatch[]> => {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, SEARCH_WORDS);
-    if (!words.length) return [];
-    const hits = await ctx.db.query('documents').withSearchIndex('search_content', (q) => q.search('content', words.join(' '))).take(SEARCH_HITS * 2);
-    const found: DocumentMatch[] = [];
-    for (const { content, head: _head, ...document } of hits) {
-      const text = documentText(content), lower = text.toLowerCase();
-      if (!words.every((word) => lower.includes(word))) continue;
-      found.push({ ...document, preview: document.preview ?? documentPreview(content), snippet: documentSnippet(text, words) });
-      if (found.length === SEARCH_HITS) break;
-    }
-    return found;
-  },
+  handler: (ctx, { query }) => searchText(ctx, query),
 });
+
+/** What documents:search answers, and what yoji Agent searches. */
+export async function searchText(ctx: QueryCtx, query: string, most = SEARCH_HITS): Promise<DocumentMatch[]> {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, SEARCH_WORDS);
+  if (!words.length) return [];
+  const hits = await ctx.db.query('documents').withSearchIndex('search_content', (q) => q.search('content', words.join(' '))).take(SEARCH_HITS * 2);
+  const found: DocumentMatch[] = [];
+  for (const { content, head: _head, ...document } of hits) {
+    const text = documentText(content), lower = text.toLowerCase();
+    if (!words.every((word) => lower.includes(word))) continue;
+    found.push({ ...document, preview: document.preview ?? documentPreview(content), snippet: documentSnippet(text, words) });
+    if (found.length === most) break;
+  }
+  return found;
+}
 
 const HEADS = 100;
 /** The first blocks of these documents for their cards, with the revision they were worked out at; missing ids are left out. */
@@ -134,16 +143,20 @@ export const get = userQuery({
 export const create = userMutation({
   args: { title: v.optional(v.string()), content: v.optional(v.string()), folderId: v.optional(v.string()), parentId: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const content = args.content ?? EMPTY_DOCUMENT;
-    const title = validate(args.title ?? '', content), now = Date.now();
     const parent = args.parentId ? await existingDocument(ctx, args.parentId) : undefined;
     const folderId = args.folderId ? await existingFolder(ctx, args.folderId) : parent?.folderId;
-    const document = { title, content, revision: 0, createdAt: now, updatedAt: now, rank: -now, preview: documentPreview(content), head: documentHead(content), ...(folderId ? { folderId } : {}), ...(parent ? { parentId: parent._id } : {}) };
-    const id = await ctx.db.insert('documents', document);
-    await summarize(ctx, { _id: id, ...document });
-    return id;
+    return insertDocument(ctx, { title: args.title ?? '', content: args.content ?? EMPTY_DOCUMENT, folderId, parentId: parent?._id });
   },
 });
+
+/** Makes a document from checked parts, the way documents:create does; yoji Agent's createDocument comes through here too. */
+export async function insertDocument(ctx: MutationCtx, args: { title: string; content: string; folderId?: Id<'folders'>; parentId?: Id<'documents'>; editedBy?: 'agent' }): Promise<Id<'documents'>> {
+  const title = validate(args.title, args.content), now = Date.now(), { content } = args;
+  const document = { title, content, revision: 0, createdAt: now, updatedAt: now, rank: -now, preview: documentPreview(content), head: documentHead(content), ...(args.folderId ? { folderId: args.folderId } : {}), ...(args.parentId ? { parentId: args.parentId } : {}), ...(args.editedBy ? { editedBy: args.editedBy } : {}) };
+  const id = await ctx.db.insert('documents', document);
+  await summarize(ctx, { _id: id, ...document });
+  return id;
+}
 
 /** Moves a document into a folder, or to the top level with no folder. Its revision and edit time stay as they are. */
 export const move = userMutation({
@@ -151,26 +164,35 @@ export const move = userMutation({
   handler: async (ctx, { id, folderId }) => {
     const did = ctx.db.normalizeId('documents', id), current = did && await ctx.db.get(did);
     if (!current) throw new ConvexError('This document no longer exists');
-    const patch = { folderId: folderId ? await existingFolder(ctx, folderId) : undefined, rank: -Date.now() };
-    await ctx.db.patch(current._id, patch);
-    await summarize(ctx, { ...current, ...patch });
+    await moveDocument(ctx, current, folderId ? await existingFolder(ctx, folderId) : undefined);
     return null;
   },
 });
 
+/** Puts a document in a folder (undefined: the top level) on top of it, as documents:move does. */
+export async function moveDocument(ctx: MutationCtx, current: Doc<'documents'>, folderId: Id<'folders'> | undefined): Promise<void> {
+  const patch = { folderId, rank: -Date.now() };
+  await ctx.db.patch(current._id, patch);
+  await summarize(ctx, { ...current, ...patch });
+}
+
+export const listFolders = async (ctx: QueryCtx) => arranged((await ctx.db.query('folders').collect()).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })), (f) => f.createdAt);
+
 export const folders = userQuery({
   args: {},
-  handler: async (ctx) => arranged((await ctx.db.query('folders').collect()).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })), (f) => f.createdAt),
+  handler: (ctx) => listFolders(ctx),
 });
 
 export const createFolder = userMutation({
   args: { name: v.string(), parentId: v.optional(v.string()) },
-  handler: async (ctx, { name, parentId }) => {
-    const parent = parentId ? await existingFolder(ctx, parentId) : undefined;
-    const now = Date.now();
-    return ctx.db.insert('folders', { name: folderName(name), createdAt: now, rank: -now, ...(parent ? { parentId: parent } : {}) });
-  },
+  handler: async (ctx, { name, parentId }) => insertFolder(ctx, name, parentId ? await existingFolder(ctx, parentId) : undefined),
 });
+
+/** Makes a folder, as documents:createFolder does; yoji Agent's createFolder comes through here too. */
+export async function insertFolder(ctx: MutationCtx, name: string, parent: Id<'folders'> | undefined): Promise<Id<'folders'>> {
+  const now = Date.now();
+  return ctx.db.insert('folders', { name: folderName(name), createdAt: now, rank: -now, ...(parent ? { parentId: parent } : {}) });
+}
 
 export const renameFolder = userMutation({
   args: { id: v.string(), name: v.string() },
@@ -234,27 +256,42 @@ export const removeFolder = userMutation({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
     const fid = ctx.db.normalizeId('folders', id), folder = fid && await ctx.db.get(fid);
-    if (!folder) return null;
-    for (const child of await ctx.db.query('folders').withIndex('by_parent', (q) => q.eq('parentId', folder._id)).collect()) await ctx.db.patch(child._id, { parentId: folder.parentId });
-    for (const document of await ctx.db.query('documents').withIndex('by_folder', (q) => q.eq('folderId', folder._id)).collect()) {
-      await ctx.db.patch(document._id, { folderId: folder.parentId });
-      await summarize(ctx, { ...document, folderId: folder.parentId });
-    }
-    await ctx.db.delete(folder._id);
+    if (folder) await dropFolder(ctx, folder);
     return null;
   },
 });
 
-async function existingDocument(ctx: MutationCtx, id: string) {
+/** Deletes a folder and moves what it held up to its parent, as documents:removeFolder does. */
+export async function dropFolder(ctx: MutationCtx, folder: Doc<'folders'>): Promise<void> {
+  for (const child of await ctx.db.query('folders').withIndex('by_parent', (q) => q.eq('parentId', folder._id)).collect()) await ctx.db.patch(child._id, { parentId: folder.parentId });
+  for (const document of await ctx.db.query('documents').withIndex('by_folder', (q) => q.eq('folderId', folder._id)).collect()) {
+    await ctx.db.patch(document._id, { folderId: folder.parentId });
+    await summarize(ctx, { ...document, folderId: folder.parentId });
+  }
+  await ctx.db.delete(folder._id);
+}
+
+export async function existingDocument(ctx: MutationCtx, id: string) {
   const did = ctx.db.normalizeId('documents', id), document = did && await ctx.db.get(did);
   if (!document) throw new ConvexError('This document no longer exists');
   return document;
 }
 
-async function existingFolder(ctx: MutationCtx, id: string): Promise<Id<'folders'>> {
+export async function existingFolder(ctx: MutationCtx, id: string): Promise<Id<'folders'>> {
   const fid = ctx.db.normalizeId('folders', id), folder = fid && await ctx.db.get(fid);
   if (!folder) throw new ConvexError('This folder no longer exists');
   return folder._id;
+}
+
+/** Whether two versions differ only by empty lines at the end, as an editor adds when you click below the last block. */
+function sameText(a: string, b: string): boolean {
+  const blocks = (content: string) => {
+    const all = parseDocument(content).content as { type: string; content?: unknown[] }[];
+    let end = all.length;
+    while (end > 0 && all[end - 1]!.type === 'paragraph' && !all[end - 1]!.content?.length) end--;
+    return JSON.stringify(all.slice(0, end));
+  };
+  try { return blocks(a) === blocks(b); } catch { return false; }
 }
 
 export const update = userMutation({
@@ -263,14 +300,24 @@ export const update = userMutation({
     const did = ctx.db.normalizeId('documents', args.id), current = did && await ctx.db.get(did);
     if (!current) throw new ConvexError('This document no longer exists');
     if (current.revision !== args.revision) throw new ConvexError('This document changed in another window. Save a copy or reload the latest version.');
-    const title = validate(args.title, args.content);
-    const revision = current.revision + 1, updatedAt = Math.max(Date.now(), current.updatedAt + 1);
-    const patch = { title, content: args.content, revision, updatedAt, preview: documentPreview(args.content), head: documentHead(args.content) };
-    await ctx.db.patch(current._id, patch);
-    await summarize(ctx, { ...current, ...patch });
-    return { revision, updatedAt };
+    const agents = current.editedBy === 'agent' && args.title === current.title && sameText(args.content, current.content);
+    return saveDocument(ctx, current, { title: args.title, content: args.content, ...(agents ? { editedBy: 'agent' as const } : {}) });
   },
 });
+
+/**
+ * Saves a new revision of a document, as an editor's save does: the revision goes up by one, so every open editor takes
+ * it as a newer version (merging it with any unsaved typing) and a save still based on the old revision is refused.
+ * yoji Agent's edits come through here with editedBy 'agent'; your own saves clear it, unless all they add is empty lines at the end.
+ */
+export async function saveDocument(ctx: MutationCtx, current: Doc<'documents'>, next: { title: string; content: string; editedBy?: 'agent' }): Promise<{ revision: number; updatedAt: number }> {
+  const title = validate(next.title, next.content);
+  const revision = current.revision + 1, updatedAt = Math.max(Date.now(), current.updatedAt + 1);
+  const patch = { title, content: next.content, revision, updatedAt, preview: documentPreview(next.content), head: documentHead(next.content), editedBy: next.editedBy };
+  await ctx.db.patch(current._id, patch);
+  await summarize(ctx, { ...current, ...patch });
+  return { revision, updatedAt };
+}
 
 export const remove = userMutation({
   args: { id: v.string(), revision: v.number() },
@@ -278,16 +325,36 @@ export const remove = userMutation({
     const did = ctx.db.normalizeId('documents', id), current = did && await ctx.db.get(did);
     if (!current) return null;
     if (current.revision !== revision) throw new ConvexError('This document changed in another window. Reload before deleting it.');
-    for (const child of await ctx.db.query('documents').withIndex('by_parent', (q) => q.eq('parentId', current._id)).collect()) {
-      await ctx.db.patch(child._id, { parentId: current.parentId });
-      await summarize(ctx, { ...child, parentId: current.parentId });
-    }
-    await ctx.db.delete(current._id);
-    const summary = await ctx.db.query('documentSummaries').withIndex('by_document', (q) => q.eq('document', current._id)).unique();
-    if (summary) await ctx.db.delete(summary._id);
+    await deleteDocument(ctx, current);
     return null;
   },
 });
+
+/** Deletes a document and its summary; its sub-pages move up to its parent. Answers the sub-pages as they were. */
+export async function deleteDocument(ctx: MutationCtx, current: Doc<'documents'>): Promise<Doc<'documents'>[]> {
+  const children = await ctx.db.query('documents').withIndex('by_parent', (q) => q.eq('parentId', current._id)).collect();
+  for (const child of children) {
+    await ctx.db.patch(child._id, { parentId: current.parentId });
+    await summarize(ctx, { ...child, parentId: current.parentId });
+  }
+  await ctx.db.delete(current._id);
+  const summary = await ctx.db.query('documentSummaries').withIndex('by_document', (q) => q.eq('document', current._id)).unique();
+  if (summary) await ctx.db.delete(summary._id);
+  return children;
+}
+
+/** Writes a document's fields back as they were (yoji Agent's Undo), keeping its summary in step. */
+export async function putDocument(ctx: MutationCtx, id: Id<'documents'>, fields: Omit<Doc<'documents'>, '_id' | '_creationTime'>): Promise<void> {
+  await ctx.db.replace(id, fields);
+  await summarize(ctx, { _id: id, ...fields });
+}
+
+/** Brings back a deleted document under a new id (yoji Agent's Undo of a delete). */
+export async function restoreDocument(ctx: MutationCtx, fields: Omit<Doc<'documents'>, '_id' | '_creationTime'>): Promise<Id<'documents'>> {
+  const id = await ctx.db.insert('documents', fields);
+  await summarize(ctx, { _id: id, ...fields });
+  return id;
+}
 
 const BACKFILL_PAGE = 25;
 /**

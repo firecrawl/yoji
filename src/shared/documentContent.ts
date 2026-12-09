@@ -3,7 +3,7 @@ import { idOf, type Status } from './types';
 export const EMPTY_DOCUMENT = '{"type":"doc","content":[{"type":"paragraph"}]}';
 export const MAX_DOCUMENT_LENGTH = 250_000;
 export const MAX_DOCUMENT_TITLE = 200;
-export interface DocumentSummary { _id: string; title: string; revision: number; createdAt: number; updatedAt: number; folderId?: string; rank?: number; /** The start of its text, for the list (documentPreview). */ preview?: string; /** The document it's a sub-page of. */ parentId?: string }
+export interface DocumentSummary { _id: string; title: string; revision: number; createdAt: number; updatedAt: number; folderId?: string; rank?: number; /** The start of its text, for the list (documentPreview). */ preview?: string; /** The document it's a sub-page of. */ parentId?: string; /** Set when yoji Agent saved this revision (at your request); your next save clears it. */ editedBy?: 'agent' }
 /** A search hit in a document's text: the document and the words around the first match. */
 export interface DocumentMatch extends DocumentSummary { snippet: string }
 export interface FolderSummary { _id: string; name: string; parentId?: string; createdAt: number; rank?: number }

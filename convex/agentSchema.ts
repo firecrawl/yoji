@@ -8,6 +8,8 @@ import { undoEntry } from './validators';
 export const changeLine = v.object({
   key: v.string(),
   task: v.optional(v.string()),
+  doc: v.optional(v.string()),
+  inDocs: v.optional(v.boolean()),
   label: v.optional(v.string()),
   text: v.string(),
   from: v.optional(v.string()),
@@ -94,7 +96,7 @@ export const skillFields = {
   updatedAt: v.number(),
 };
 
-export const sourceLink = v.object({ kind: v.union(v.literal('task'), v.literal('project'), v.literal('item'), v.literal('url')), id: v.string(), label: v.string() });
+export const sourceLink = v.object({ kind: v.union(v.literal('task'), v.literal('project'), v.literal('item'), v.literal('url'), v.literal('doc')), id: v.string(), label: v.string() });
 
 export const agentTables = {
   agentChats: defineTable({

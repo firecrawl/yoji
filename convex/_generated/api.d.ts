@@ -13,6 +13,8 @@ import type * as adapters_capy from "../adapters/capy.js";
 import type * as adapters_mcp from "../adapters/mcp.js";
 import type * as adapters_mcpClient from "../adapters/mcpClient.js";
 import type * as agent from "../agent.js";
+import type * as agentDocuments from "../agentDocuments.js";
+import type * as agentFiles from "../agentFiles.js";
 import type * as agentGuidance from "../agentGuidance.js";
 import type * as agentSchema from "../agentSchema.js";
 import type * as agentTables from "../agentTables.js";
@@ -91,6 +93,8 @@ declare const fullApi: ApiFromModules<{
   "adapters/mcp": typeof adapters_mcp;
   "adapters/mcpClient": typeof adapters_mcpClient;
   agent: typeof agent;
+  agentDocuments: typeof agentDocuments;
+  agentFiles: typeof agentFiles;
   agentGuidance: typeof agentGuidance;
   agentSchema: typeof agentSchema;
   agentTables: typeof agentTables;

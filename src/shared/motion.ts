@@ -32,7 +32,7 @@ export function slideAt(t: number): number {
   return at(y1, y2, (lo + hi) / 2);
 }
 
-// The card → decided-line morph: a spring, as in Sileo, where the slide is a bezier. The bezier puts half its
+// The card → decided-line morph: a spring, where the slide is a bezier. The bezier puts half its
 // travel in the first 50 ms, which reads as a jump on a shape this big; a spring leaves from rest and slows all the way in,
 // so the card, the pill and the chat below move as one body. Mass 1, stiffness 500, damping 38 (damping ratio 0.85):
 // 0.6% overshoot, within 1% by 200 ms and 0.5% by 300 ms. The phone runs it as a Reanimated spring; the Mac runs the

@@ -34,6 +34,7 @@ import { inTextField } from './textField';
 import { splitMin } from './splitModel';
 import { LIST_DEFAULT, LIST_MIN } from './ListRail';
 import { AGENT_MIN } from './AgentColumn';
+import { TASK_MIN } from './taskLayout';
 import './InFlight.css';
 import { CANVAS } from '../../shared/canvasAgent';
 import { t, type Key } from '../../shared/i18n';
@@ -92,13 +93,16 @@ export function flightRoom(win: number, view: number, list: boolean, floor: numb
 
 /**
  * What In flight shares the window with: a split view (beta) as a whole, which side by side keeps both panes at their
- * minimum (`floor`); else a view's list and chat (Agents, Inbox); else the whole view.
+ * minimum (`floor`); else a view's list and chat (Agents, Inbox); else the whole view, which on a task page keeps
+ * TASK_MIN.
  */
 export function flightView(panel: HTMLElement): { el: HTMLElement; list: boolean; floor?: number } {
   const split = panel.querySelector<HTMLElement>('.split.on');
   if (split) return { el: split, list: false, floor: split.classList.contains('split-row') ? splitMin('row') : undefined };
   const body = panel.querySelector<HTMLElement>('.ibx-pane')?.parentElement;
   if (body?.querySelector(':scope > .ibx-list')) return { el: body, list: true };
+  const task = panel.querySelector<HTMLElement>('.views > .view.tp');
+  if (task) return { el: task, list: false, floor: TASK_MIN };
   return { el: panel.querySelector<HTMLElement>('.views > .view') ?? panel.querySelector<HTMLElement>('.split-pane.live > .view') ?? panel, list: false };
 }
 

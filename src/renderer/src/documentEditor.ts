@@ -47,7 +47,8 @@ export function matchingCommands(query: string, inTable = false): BlockCommand[]
   return inTable ? [...fit.filter((item) => item.inTable), ...fit.filter((item) => !item.inTable)] : fit;
 }
 
-export interface SlashState { items: BlockCommand[]; selected: number; range: Range; rect: DOMRect | null }
+/** `select` moves the highlight, for the pointer; Enter and a click pick the highlighted item. */
+export interface SlashState { items: BlockCommand[]; selected: number; range: Range; rect: DOMRect | null; select?: (index: number) => void }
 export const slashKey = new PluginKey('yoji-document-slash');
 
 export function selectBlock(editor: Editor, item: BlockCommand, range?: Range): void {
@@ -72,7 +73,7 @@ export interface TaskMentions {
   create?: (title: string) => Promise<string | null>;
 }
 
-export interface MentionState { items: MentionItem[]; selected: number; range: Range; rect: DOMRect | null }
+export interface MentionState { items: MentionItem[]; selected: number; range: Range; rect: DOMRect | null; select?: (index: number) => void }
 export const mentionKey = new PluginKey('yoji-document-mention');
 
 const STATUS_SVG: Record<Status, string> = {
@@ -177,6 +178,8 @@ export function pageLinkTitle(pages: PageLinks | undefined, id: string, saved: s
 
 const PAGE_ID = /^[\w-]{1,64}$/;
 const LISTS = new Set(['bulletList', 'orderedList', 'taskList']), ITEMS = new Set(['listItem', 'taskItem']);
+/** How far left of the text the + and grip sit: their 46 px, and a 4 px gap. */
+export const HANDLE_OFFSET = 50;
 const PLUS = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M8 3.25v9.5M3.25 8h9.5"/></svg>';
 const GRIP = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1.1"/><circle cx="10" cy="4" r="1.1"/><circle cx="6" cy="8" r="1.1"/><circle cx="10" cy="8" r="1.1"/><circle cx="6" cy="12" r="1.1"/><circle cx="10" cy="12" r="1.1"/></svg>';
 
@@ -207,7 +210,7 @@ export function caretAfterDrag(state: EditorState): Transaction | null {
 }
 
 /**
- * + and a drag grip in the gutter beside the block or list item under the pointer, as in Craft. + adds a block below and
+ * + and a drag grip in the gutter beside the block or list item under the pointer. + adds a block below and
  * opens the / menu (or a new item below an item); dragging the grip moves it, and clicking it selects it. Sub-page cards
  * drag themselves.
  */
@@ -280,7 +283,7 @@ function blockHandles() {
             const box = line.getBoundingClientRect(), base = page.getBoundingClientRect(), text = view.dom.getBoundingClientRect();
             const height = Math.min(parseFloat(getComputedStyle(line).lineHeight) || 24, box.height || 24);
             at = offset;
-            bar.style.transform = 'translate(' + Math.round(text.left - base.left - 48) + 'px,' + Math.round(box.top - base.top + (height - 24) / 2) + 'px)';
+            bar.style.transform = 'translate(' + Math.round(text.left - base.left - HANDLE_OFFSET) + 'px,' + Math.round(box.top - base.top + (height - 24) / 2) + 'px)';
             bar.classList.add('on');
           };
           const move = (event: MouseEvent) => {
@@ -679,6 +682,20 @@ function imageUpload(options: RichOptions) {
   });
 }
 
+/**
+ * A web address pasted on its own at the caret, as one link over the whole address and one undo step. Tiptap's own
+ * paste rule finds what was pasted by diffing the document, so text before the caret that ends like the address
+ * ("bare" before .../bare) was left out of the link. With text selected, Tiptap links the selection instead.
+ */
+export function pastedUrl(state: EditorState, text: string): Transaction | null {
+  const type = state.schema.marks.link, address = text.trim();
+  if (!type || !state.selection.empty || !/^(https?:\/\/|mailto:|www\.)\S+$/i.test(address)) return null;
+  const href = linkHref(address);
+  if (!href) return null;
+  const at = state.selection.from, start = at + text.length - text.trimStart().length;
+  return state.tr.insertText(text, at).addMark(start, start + address.length, type.create({ href }));
+}
+
 /** Markdown pasted as plain text (a ChatGPT answer, a README) becomes blocks, headings past level 3 paste as level 3, and with `onTooLarge` a paste that would take the document past its size limit is refused whole. */
 function pasting(options: RichOptions) {
   return Extension.create({
@@ -690,6 +707,15 @@ function pasting(options: RichOptions) {
           transformPastedHTML: (html) => html.replace(/<(\/?)h[4-6](?=[\s>])/gi, '<$1h3'),
           handlePaste: (view, event, slice) => {
             const data = event.clipboardData, text = data?.getData('text/plain') ?? '';
+            const url = !data?.types.includes('text/html') && !view.state.selection.$from.parent.type.spec.code ? pastedUrl(view.state, text) : null;
+            if (url) {
+              if (options.onTooLarge) {
+                const length = JSON.stringify(url.doc.toJSON()).length;
+                if (length > MAX_DOCUMENT_LENGTH) { options.onTooLarge(length); return true; }
+              }
+              view.dispatch(url.scrollIntoView().setMeta('paste', true));
+              return true;
+            }
             let pasted: Slice | null = null;
             if (text && !data?.types.includes('text/html') && !view.state.selection.$from.parent.type.spec.code && looksLikeMarkdown(text)) {
               try {
@@ -713,12 +739,34 @@ function pasting(options: RichOptions) {
   });
 }
 
+/** The text a link is being added to while the link field has focus, still drawn as selected. */
+export const linkPendingKey = new PluginKey<DecorationSet>('yoji-link-pending');
+
+/** Keeps `range` looking selected while the link field is open; null clears it. Outside the undo history. */
+export function markLinkPending(editor: Editor, range: { from: number; to: number } | null): void {
+  if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(linkPendingKey, range).setMeta('addToHistory', false));
+}
+
 /** ⌘K turns the selected text into a link, or edits the link the caret is in; anywhere else it falls through to the command menu. */
 function linkKey(options: RichOptions) {
   return Extension.create({
     name: 'yojiLinks',
     addCommands() {
       return { editLink: () => () => { options.onLinkKey?.(); return !!options.onLinkKey; } };
+    },
+    addProseMirrorPlugins() {
+      return [new Plugin<DecorationSet>({
+        key: linkPendingKey,
+        state: {
+          init: () => DecorationSet.empty,
+          apply: (tr, set) => {
+            const range = tr.getMeta(linkPendingKey) as { from: number; to: number } | null | undefined;
+            if (range === undefined) return set.map(tr.mapping, tr.doc);
+            return range && range.from < range.to ? DecorationSet.create(tr.doc, [Decoration.inline(range.from, range.to, { class: 'docs-link-pending' })]) : DecorationSet.empty;
+          },
+        },
+        props: { decorations: (state) => linkPendingKey.getState(state) },
+      })];
     },
     addKeyboardShortcuts() {
       return { 'Mod-k': ({ editor }) => (!editor.state.selection.empty || !!linkAt(editor.state, editor.state.selection.from)) && editor.commands.editLink() };
@@ -789,8 +837,13 @@ export function documentExtensions(onSlash: (state: SlashState | null) => void, 
     name: 'documentSlash',
     addProseMirrorPlugins() {
       let current: SuggestionProps<BlockCommand> | null = null, selected = 0;
+      const select = (index: number) => {
+        if (!current || index === selected || index < 0 || index >= current.items.length) return;
+        selected = index;
+        publish();
+      };
       const publish = () => {
-        if (current) onSlash({ items: current.items, selected, range: current.range, rect: current.clientRect?.() ?? null });
+        if (current) onSlash({ items: current.items, selected, range: current.range, rect: current.clientRect?.() ?? null, select });
       };
       return [Suggestion<BlockCommand>({
         editor: this.editor,
@@ -826,8 +879,13 @@ export function documentExtensions(onSlash: (state: SlashState | null) => void, 
     addProseMirrorPlugins() {
       if (!tasks || !onMention) return [];
       let current: SuggestionProps<MentionItem> | null = null, selected = 0;
+      const select = (index: number) => {
+        if (!current || index === selected || index < 0 || index >= current.items.length) return;
+        selected = index;
+        publish();
+      };
       const publish = () => {
-        if (current) onMention({ items: current.items, selected, range: current.range, rect: current.clientRect?.() ?? null });
+        if (current) onMention({ items: current.items, selected, range: current.range, rect: current.clientRect?.() ?? null, select });
       };
       return [Suggestion<MentionItem>({
         editor: this.editor,

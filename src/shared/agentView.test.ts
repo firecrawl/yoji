@@ -30,6 +30,8 @@ describe('yoji Agent steps in plain words', () => {
     expect(cardStep(card({ state: 'proposed' }))).toMatchObject({ icon: 'propose', verb: 'Proposed' });
     expect(cardStep(card({ lines: [{ key: 'a', text: 'Post about icons', plus: true }] }))).toMatchObject({ icon: 'create', verb: 'Created' });
     expect(cardStep(card({ kind: 'delete', state: 'proposed' }))).toMatchObject({ icon: 'delete', verb: 'Asked before deleting', detail: '1 task' });
+    expect(cardStep(card({ kind: 'delete', state: 'proposed', lines: [{ key: 'a', doc: 'd1', label: 'Launch plan', text: 'Launch plan' }] }))).toMatchObject({ icon: 'delete', detail: '1 document' });
+    expect(cardStep(card({ state: 'proposed', lines: [{ key: 'a', plus: true, inDocs: true, text: 'Q3 field notes' }] }))).toMatchObject({ icon: 'propose', verb: 'Proposed', detail: '1 document' });
     expect(cardStep(card({ kind: 'reply', state: 'drafted', lines: [], draft: { to: 'Theo Park', text: 'On it' } }))).toMatchObject({ icon: 'draft', verb: 'Drafted a reply', detail: 'to Theo Park' });
   });
 

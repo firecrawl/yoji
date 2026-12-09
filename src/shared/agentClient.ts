@@ -240,7 +240,7 @@ export function handoffChip(card: AgentCard): { id: string; name: string; label:
 export function cardTitle(card: AgentCard): string {
   if (card.draft) return draftTitle(card);
   const creates = card.lines.filter((l) => l.plus && !l.sub).length;
-  if (card.kind === 'delete') return t(card.state === 'applied' ? 'agents.change.deleted' : card.state === 'proposed' ? (card.lines.filter((l) => !l.sub).length === 1 ? 'agents.change.deleteOne' : 'agents.change.deleteMany') : card.state === 'undone' ? 'agents.change.deleteUndone' : 'agents.change.kept');
+  if (card.kind === 'delete') return t(card.state === 'applied' ? 'agents.change.deleted' : card.state === 'proposed' ? (card.lines.filter((l) => !l.sub).length === 1 ? (docCard(card) ? 'agents.change.deleteDocOne' : 'agents.change.deleteOne') : docCard(card) ? 'agents.change.deleteDocMany' : 'agents.change.deleteMany') : card.state === 'undone' ? 'agents.change.deleteUndone' : 'agents.change.kept');
   if (card.state === 'proposed') return t('agents.change.proposed');
   if (card.state === 'discarded') return t('agents.change.discardedTitle');
   if (card.state === 'undone') return t('agents.change.undone');
@@ -248,15 +248,19 @@ export function cardTitle(card: AgentCard): string {
   return t(creates && creates === card.lines.filter((l) => !l.sub).length ? 'agents.change.created' : 'agents.change.changed');
 }
 
+/** A card about your Documents (yoji Agent's Documents tools): every line names a document, or a folder it made. */
+export const docCard = (card: Pick<AgentCard, 'lines'>): boolean => card.lines.length > 0 && card.lines.every((l) => !!l.doc || !!l.inDocs);
+
 /** A proposal's footer: "1 task · 7 subtasks · 8 dates". */
 export function cardSummary(card: AgentCard, skip: readonly string[]): string {
   const on = card.lines.filter((l) => !skip.includes(l.key) && !skip.includes(l.key.split('.')[0]));
   const tasks = new Set(on.filter((l) => !l.sub).map((l) => l.task ?? l.key)).size, subs = on.filter((l) => l.sub).length, dates = on.filter((l) => l.when).length;
+  if (docCard(card)) return tasks ? t('agents.change.documents', { count: tasks }) : t('agents.change.nothingSelected');
   return [tasks ? t(card.kind === 'delete' ? 'agents.change.tasks' : 'agents.change.changes', { count: tasks }) : '', subs ? t('agents.change.subtasks', { count: subs }) : '', dates ? t('agents.change.dates', { count: dates }) : ''].filter(Boolean).join(' · ') || t('agents.change.nothingSelected');
 }
 
 /** A card's lines for one task: its heading (a new task, or a task named by its id) and the changes under it. */
-export interface LineGroup { id: string; label?: string; task?: string; title?: string; plus?: boolean; when?: string; check?: ChangeLine['check']; rows: ChangeLine[]; keys: string[] }
+export interface LineGroup { id: string; label?: string; task?: string; doc?: string; title?: string; plus?: boolean; when?: string; check?: ChangeLine['check']; rows: ChangeLine[]; keys: string[] }
 
 /**
  * A card's lines grouped under each task, so a proposal reads task by task: a new task with its subtasks, an existing
@@ -275,8 +279,8 @@ export function groupLines(lines: readonly ChangeLine[]): LineGroup[] {
       if (l.from !== undefined) last.rows.push(l);
       add(last);
     } else if (l.plus || l.from === undefined) {
-      out.push({ id: l.key, label: l.label, task: l.task, title: l.text, plus: l.plus, when: l.when, ...(l.check ? { check: l.check } : {}), rows: [], keys: [top] });
-    } else out.push({ id: l.key, label: l.label, task: l.task, rows: [l], keys: [top] });
+      out.push({ id: l.key, label: l.label, task: l.task, ...(l.doc ? { doc: l.doc } : {}), title: l.text, plus: l.plus, when: l.when, ...(l.check ? { check: l.check } : {}), rows: [], keys: [top] });
+    } else out.push({ id: l.key, label: l.label, task: l.task, ...(l.doc ? { doc: l.doc } : {}), rows: [l], keys: [top] });
   }
   return out;
 }
@@ -291,6 +295,7 @@ export const FOLD_LINES = 6;
 export function cardBrief(card: AgentCard, skip: readonly string[] = []): string {
   const kept = card.lines.filter((l) => !skip.includes(l.key) && !skip.includes(l.key.split('.')[0]!));
   const groups = groupLines(kept);
+  if (docCard(card)) return groups.length ? t('agents.change.documents', { count: groups.length }) : t('agents.change.nothingSelected');
   const subs = groups.reduce((n, g) => n + g.rows.filter((r) => r.sub).length, 0), dates = kept.filter((l) => l.when || l.text === 'Date').length;
   const checks = kept.filter((l) => l.check).length;
   return [groups.length ? t('agents.change.tasks', { count: groups.length }) : '', subs ? t('agents.change.subtasks', { count: subs }) : '', dates ? t('agents.change.dates', { count: dates }) : '', checks ? t('agents.change.checks', { count: checks }) : ''].filter(Boolean).join(' · ') || t('agents.change.nothingSelected');

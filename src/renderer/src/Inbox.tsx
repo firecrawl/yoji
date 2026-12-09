@@ -52,7 +52,7 @@ import { useDropInto } from './paneDrop';
 import { CANVAS, CANVAS_NAME } from '../../shared/canvasAgent';
 import { ChannelPicker, chipRuns, useChannelTags, withChannelChips } from './ChannelTags';
 
-/** The tabs, after ClickUp's Primary, Later and Cleared: read items stay in Primary until you put them in Later or archive them; Slack and Asana are a filter beside them. */
+/** The tabs, Primary, Later and Cleared: read items stay in Primary until you put them in Later or archive them; Slack and Asana are a filter beside them. */
 const TABS: { id: InboxView; label: Key }[] = [
   { id: 'primary', label: 'inbox.tab.primary' },
   { id: 'later', label: 'inbox.tab.later' },
@@ -448,7 +448,7 @@ export function Inbox({ onOpenSettings }: { onOpenSettings?: () => void }): Reac
   const win = useListWindow(listRef, rows.map((r) => r.key), { estimate: ROW_ESTIMATE });
   useLayoutEffect(() => win.reveal(rows.findIndex((r) => r.key === current?._id)), [current?._id]);
   const laterCount = filterInbox(items, filter, null, 'later', now).length;
-  /** What a row offers on hover, as ClickUp's Inbox does: read or unread, Later, and archive (or back to the Inbox). */
+  /** What a row offers on hover: read or unread, Later, and archive (or back to the Inbox). */
   const quickActions = (src: IntegrationsSource, item: InboxItem): Action[] => {
     const [read, archive] = actions(src, item);
     return item.archived ? [archive!] : [read!, laterAction(item), archive!];

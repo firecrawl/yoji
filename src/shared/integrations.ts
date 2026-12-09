@@ -1988,7 +1988,7 @@ export function allDayForDay(events: readonly ExternalEvent[], day: string): Ext
 /** Which source the Inbox shows: every one, or Slack, Asana or the agent alone. */
 export type InboxFilter = 'all' | Provider;
 /**
- * The Inbox's tabs, after ClickUp's Inbox: Primary (everything not archived or in Later, unread in bold, or
+ * The Inbox's tabs: Primary (everything not archived or in Later, unread in bold, or
  * unread and pinned alone with `unreadOnly`), Later (snoozed until a time, soonest first) and Archived (from inbox:archived).
  */
 export type InboxView = 'primary' | 'later' | 'archived';

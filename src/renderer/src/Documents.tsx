@@ -58,7 +58,7 @@ export function Documents(props: DocumentsProps): ReactElement {
 interface EditorHandle { flush: () => Promise<boolean>; revision: () => number; draft: () => DocumentDraft }
 
 /** Opening another document, the list or a new one never waits on the network: unsaved edits are already kept on this Mac, and the closing editor saves them on its way out. */
-interface MenuAction { label: string; icon: ReactElement; danger?: boolean; indent?: number; on?: boolean; run: () => void; /** A value item: its picker opens beside the menu on hover. */ submenu?: () => Picker }
+interface MenuAction { label: string; icon?: ReactElement; danger?: boolean; indent?: number; on?: boolean; run: () => void; /** A value item: its picker opens beside the menu on hover. */ submenu?: () => Picker }
 interface MenuState { x: number; y: number; sections: MenuAction[][]; trigger: HTMLElement | null }
 type OpenMenu = (event: React.MouseEvent<HTMLElement>, sections: MenuAction[][]) => void;
 type Dragged = { kind: 'document' | 'folder'; id: string };
@@ -480,7 +480,7 @@ export function DocumentsView({ source, selectedDocumentId, onOpenDocument, onCl
             <button className={view === 'cards' ? 'on' : ''} aria-pressed={view === 'cards'} title={t('docs.cards')} aria-label={t('docs.cards')} onClick={() => setView('cards')}>{gridIcon}</button>
             <button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} title={t('docs.list')} aria-label={t('docs.list')} onClick={() => setView('list')}>{I.list}</button>
           </div>
-          <button className="btn ghost docs-order" aria-haspopup="menu" title={t('docs.sort')} onClick={(event) => showMenu(event, [DOCUMENT_ORDERS.map(({ order: o, label }) => ({ label: t(label), icon: I.sliders, on: o === order, run: () => setOrder(o) }))])}>{I.sliders}<span>{t(DOCUMENT_ORDERS.find((o) => o.order === order)!.label)}</span></button>
+          <button className="btn ghost docs-order" aria-haspopup="menu" title={t('docs.sort')} onClick={(event) => showMenu(event, [DOCUMENT_ORDERS.map(({ order: o, label }) => ({ label: t(label), on: o === order, run: () => setOrder(o) }))])}>{I.sliders}<span>{t(DOCUMENT_ORDERS.find((o) => o.order === order)!.label)}</span></button>
           <button className="btn ghost icon" title={t('docs.newFolder')} aria-label={t('docs.newFolder')} onClick={newFolder} disabled={busy || !snapshot.ready}>{folderPlusIcon}</button>
           <button className="btn" onClick={create} disabled={busy || !snapshot.ready}>{I.plus}{t('docs.newDocument')}</button>
         </div>
@@ -742,7 +742,7 @@ const DocumentEditor = forwardRef<EditorHandle, DocumentEditorProps>(function Do
       if (editor.isDestroyed) return;
       setTitle(draft.title);
       showVersion(editor, parseDocument(draft.content));
-      if (kept) toast(t('docs.merged'), false, 'info');
+      if (kept) toast(t(document.editedBy === 'agent' ? 'docs.mergedAgent' : 'docs.merged'), false, 'info');
       if (otherTitle !== undefined) toast(t('docs.keptTitle', { title: otherTitle.trim() || t('docs.untitled') }), false, 'info', { label: t('docs.useIt'), run: () => {
         setTitle(otherTitle);
         save.change({ ...save.current, title: otherTitle });
@@ -823,12 +823,12 @@ const DocumentEditor = forwardRef<EditorHandle, DocumentEditorProps>(function Do
     <div className="vh">
       {crumbs(title.trim() || t('docs.untitled'))}
       <span className="sp" />
-      <span className="docs-edited" title={slow ? t(onThis('docs.waitingSync', 'docs.waitingSyncPc', 'docs.waitingSyncComputer')) : new Date(document.updatedAt).toLocaleString(locale())}>{save.state === 'error' ? t('docs.notSaved') : slow ? t(onThis('docs.savedOnMac', 'docs.savedOnPc', 'docs.savedOnComputer')) : t('docs.edited', { when: save.dirty ? t('time.justNow') : since(document.updatedAt, now) })}</span>
+      <span className="docs-edited" title={slow ? t(onThis('docs.waitingSync', 'docs.waitingSyncPc', 'docs.waitingSyncComputer')) : new Date(document.updatedAt).toLocaleString(locale())}>{save.state === 'error' ? t('docs.notSaved') : slow ? t(onThis('docs.savedOnMac', 'docs.savedOnPc', 'docs.savedOnComputer')) : t(!save.dirty && document.editedBy === 'agent' ? 'docs.editedByAgent' : 'docs.edited', { when: save.dirty ? t('time.justNow') : since(document.updatedAt, now) })}</span>
       <MarkdownToggle raw={raw} onToggle={toggleRaw} />
       <button className="btn ghost icon" aria-label={tr('docs.actions')} aria-haspopup="menu" disabled={busy} onClick={(event) => onMenu(event, actions)}>{I.dots}</button>
     </div>
     {children}
-    {raw && markdownError && <div className="docs-alert" role="alert"><span>This Markdown can’t be saved yet: {markdownError}</span></div>}
+    {raw && markdownError && <div className="docs-alert" role="alert"><span>{t('docs.markdownInvalid', { error: markdownError })}</span></div>}
     {(save.error || contentError || recoveryError) && <div className="docs-alert" role="alert"><span>{contentError || (save.error ? documentError(save.error) : t('docs.recoveryOff'))}</span><button onClick={() => void save.flush()} disabled={!!contentError}>{t('docs.retrySave')}</button><button onClick={() => setConfirmReload(true)}>{t('docs.reloadLatest')}</button></div>}
     {confirmReload && <div className="docs-alert" role="alert"><span>{t('docs.discardAsk')}</span><button onClick={reload}>{t('docs.discardReload')}</button><button onClick={() => setConfirmReload(false)}>{t('docs.keepEditing')}</button></div>}
     <div className="docs-canvas" ref={canvas} onScroll={(event) => { if (place.current) place.current.scroll = event.currentTarget.scrollTop; }} onContextMenu={(event) => {
@@ -845,7 +845,7 @@ const DocumentEditor = forwardRef<EditorHandle, DocumentEditorProps>(function Do
     }}>
       <article className="docs-page">
         <textarea ref={titleField} className="docs-title" aria-label={t('docs.documentTitle')} placeholder={t('docs.untitled')} rows={1} maxLength={MAX_DOCUMENT_TITLE} value={title} onChange={(event) => { const value = event.target.value.replace(/\s*\n\s*/g, ' '); setTitle(value); save.change({ ...save.current, title: value }); }} onBlur={() => void save.flush()} onKeyDown={(event) => { if (event.key === 'Enter' && editor) { event.preventDefault(); editor.view.dom.focus(); editor.commands.focus('start'); } }} />
-        <div className="docs-meta">{folder && <><i style={{ '--c': folderColour(folder._id) } as React.CSSProperties} />{folder.name}<span aria-hidden="true">·</span></>}{t('docs.edited', { when: save.dirty ? t('time.justNow') : since(document.updatedAt, now) })}</div>
+        <div className="docs-meta">{folder && <><i style={{ '--c': folderColour(folder._id) } as React.CSSProperties} />{folder.name}<span aria-hidden="true">·</span></>}{t(!save.dirty && document.editedBy === 'agent' ? 'docs.editedByAgent' : 'docs.edited', { when: save.dirty ? t('time.justNow') : since(document.updatedAt, now) })}</div>
         {raw && <MarkdownText value={markdown} field={markdownField} onChange={(value) => {
           setMarkdown(value);
           markdownText.current = value;

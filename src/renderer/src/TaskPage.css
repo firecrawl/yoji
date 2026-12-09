@@ -4,7 +4,7 @@
 .tp-scroll{flex:1;min-height:0;overflow:auto}
 .tp-wrap{display:flex;gap:48px;max-width:1120px;margin:0 auto;padding:40px 40px 96px}
 .tp-main{flex:1;min-width:0;max-width:760px;margin:0 auto}
-.tp-title{width:100%;font-size:24px;font-weight:600;line-height:1.3;letter-spacing:-.025em;overflow:hidden;cursor:text}
+.tp-title{width:100%;field-sizing:content;font-size:24px;font-weight:600;line-height:1.3;letter-spacing:-.025em;overflow:hidden;cursor:text}
 .docs-prose.tp-notes{width:100%;margin-top:18px;min-height:28px;font-size:14px;line-height:1.65;cursor:text}
 .docs-prose.tp-notes>*+*{margin-top:6px}
 .tp-subs{margin-top:36px}
@@ -51,10 +51,29 @@
 .tp-prop .trunc{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tp-ai{display:flex;align-items:center;gap:6px;margin:2px 0 10px;font-size:12px;color:var(--text-3)}
 .tp-pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:12px;border:1px solid var(--b1);font-size:12.5px}
-@media (max-width:980px){
-  .tp-wrap{flex-direction:column;gap:28px;padding:28px 24px 72px}
+/* The page lays out by its own width (the task container), not the window's, so In flight and yoji Agent beside it
+   count. Narrower than TASK_STACK (Detail.tsx: the 40 px paddings, a 400 px body, the 48 px gap and the 248 px column),
+   Properties fold into a row of chips above the title and the body takes the whole width. */
+.view.tp{container:task/inline-size}
+@container task (width < 736px){
+  .tp-wrap{flex-direction:column;gap:18px;padding:28px 24px 72px}
   .tp-main{margin:0;max-width:none}
-  .tp-side{position:static;width:auto}
+  .tp-side{order:-1;position:static;width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;padding-top:0}
+  .tp-lab,.tp-side>.tp-prop.static{display:none}
+  .tp-side .tp-prop{min-height:28px;margin-left:0;padding:0 10px;gap:7px;border:1px solid var(--b1);border-radius:14px;font-size:12.5px}
+  .tp-side .tp-prop.dim,.tp-side .tp-prop.wrap{border-color:transparent}
+  .tp-side>.tp-prop.dim{order:1}
+  .tp-side .tp-prop.wrap{padding:0 2px}
+  .tp-side .tp-link{max-width:260px}
+}
+/* A subtask's title breaks only between words (a single word wider than the row still breaks, rather than spill). Where
+   the list is too narrow for the title beside its owner, date and menu, those drop to a line of their own under it. */
+.tp-sub .subtask-text,.tp-sub>.subtask-field{overflow-wrap:break-word}
+.tp-subs{container:tp-subs/inline-size}
+@container tp-subs (width < 360px){
+  .tp-sub{flex-wrap:wrap;row-gap:2px}
+  .tp-sub>.subtask-text,.tp-sub>.subtask-field{flex:1 0 calc(100% - 30px)}
+  .tp-sub>.subtask-text+*,.tp-sub>.subtask-field+*{margin-left:30px}
 }
 
 .task-panel{position:fixed;top:8px;right:8px;bottom:8px;width:min(560px,calc(100vw - 96px));display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--b2);border-radius:12px;box-shadow:inset 0 1px 0 var(--hl),var(--sh-pop);overflow:hidden;animation:task-panel-in var(--dur-base) var(--ease-enter)}

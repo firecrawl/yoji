@@ -1,7 +1,7 @@
 {
   "name": "yoji",
   "productName": "yoji",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "private": true,
   "description": "A desktop app for your tasks, calendar, inbox and AI agents, on a Convex backend you own.",
   "license": "Apache-2.0",
@@ -63,6 +63,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
+    "unpdf": "3.0.0",
     "vite": "^8.3.8",
     "vitest": "^5.1.2"
   },

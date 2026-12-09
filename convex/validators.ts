@@ -1,4 +1,5 @@
 import { v } from 'convex/values';
+import { documentFields } from './documents';
 
 export const status = v.union(
   v.literal('backlog'),
@@ -80,4 +81,8 @@ export const undoEntry = v.union(
   v.object({ table: v.literal('projects'), id: v.string(), before: v.union(v.null(), v.object(projectFields)) }),
   v.object({ table: v.literal('tags'), id: v.string(), before: v.union(v.null(), v.object(tagFields)) }),
   v.object({ table: v.literal('counter'), before: v.number(), after: v.number() }),
+  /** A document yoji Agent changed; `after` is the title and text it saved, so Undo takes back only its own edit (convex/undo.ts). */
+  v.object({ table: v.literal('documents'), id: v.string(), before: v.union(v.null(), v.object(documentFields)), after: v.optional(v.object({ title: v.string(), content: v.string() })) }),
+  /** A folder yoji Agent made; Undo removes it and moves anything put in it since up a level. */
+  v.object({ table: v.literal('folders'), id: v.string(), before: v.null() }),
 );

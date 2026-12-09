@@ -4,7 +4,7 @@
 // Reads come from the reply's `steps`, changes and drafts from its cards, in the order they happened.
 // Also the empty chat's suggested asks, each one a thing yoji's own tools do.
 
-import { cardBrief, type AgentCard, type AgentContext, type AgentMessage } from './agentClient';
+import { cardBrief, docCard, type AgentCard, type AgentContext, type AgentMessage } from './agentClient';
 import type { AgentSend } from './agentOutbox';
 import { t, type Key } from './i18n';
 
@@ -50,7 +50,7 @@ export function stepRow(text: string, key = text): StepRow {
 export function cardStep(card: AgentCard): StepRow {
   const key = `card:${card.id}`;
   if (card.draft) return card.kind === 'reply' ? { key, icon: 'draft', verb: t('agents.panel.step.draftedReply'), detail: t('agents.panel.step.to', { name: card.draft.to }) } : { key, icon: 'draft', verb: t('agents.panel.step.wroteQuestion'), detail: t('agents.panel.step.for', { name: card.draft.to }) };
-  const tasks = card.lines.filter((l) => !l.sub).length, n = t('agents.change.tasks', { count: tasks });
+  const tasks = card.lines.filter((l) => !l.sub).length, n = t(docCard(card) ? 'agents.change.documents' : 'agents.change.tasks', { count: tasks });
   if (card.kind === 'delete') return card.state === 'applied' ? { key, icon: 'delete', verb: t('agents.panel.step.deleted'), detail: n } : { key, icon: 'delete', verb: t('agents.panel.step.askedDelete'), detail: n };
   const brief = cardBrief(card);
   if (card.state === 'proposed' || card.state === 'discarded') return { key, icon: 'propose', verb: t('agents.panel.step.proposed'), detail: brief };

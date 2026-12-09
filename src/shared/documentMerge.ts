@@ -14,6 +14,7 @@ export interface MergedDocument {
 }
 
 const blocksOf = (content: string): string[] => (parseDocument(content).content as unknown[]).map((block) => JSON.stringify(block));
+const blank = (block: string) => { const node = JSON.parse(block) as { type: string; content?: unknown[] }; return node.type === 'paragraph' && !node.content?.length; };
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 
 /** Index pairs of a longest common subsequence of `a` and `b`; a shared head and tail are matched first, so typical edits stay small. */
@@ -54,8 +55,10 @@ function mergeBlocks(base: string[], local: string[], remote: string[]): { block
         else { blocks.push(theirs[k], mine[k]); kept++; }
       }
     } else {
-      blocks.push(...theirs, ...mine.filter((block) => !theirs.includes(block)));
-      kept++;
+      const extra = mine.filter((block) => !theirs.includes(block));
+      if (!was.length && theirs.every(blank)) blocks.push(...extra, ...theirs);
+      else blocks.push(...theirs, ...extra);
+      if (was.length || !(mine.every(blank) || theirs.every(blank))) kept++;
     }
   };
   for (let i = 0; i < base.length; i++) {

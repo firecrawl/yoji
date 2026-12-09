@@ -21,6 +21,9 @@
 .cards:has(>.ya-col):has(>.panel>.views>.view>.ibx-body>.ibx-list)>.panel{min-width:min(622px,calc(100% - 336px))}
 .cards:has(>.ya-col):has(>.flight)>.panel{min-width:min(422px,calc(100% - 584px))}
 .cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.view>.ibx-body>.ibx-list)>.panel{min-width:min(622px,calc(100% - 584px))}
+/* A task page keeps TASK_MIN (taskLayout.ts): this column gives way to 320 first, then In flight to 240 (InFlight.css). */
+.cards:has(>.ya-col):has(>.panel>.views>.view.tp)>.panel{min-width:min(522px,calc(100% - 336px))}
+.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.view.tp)>.panel{min-width:min(522px,calc(100% - 584px))}
 .ya-ph{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 14px;border-bottom:1px solid var(--b1);font-weight:600;font-size:13px;-webkit-app-region:no-drag}
 .ya-ph .ttl{min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ya-ph .sp,.ya-ch .sp{flex:1}
@@ -169,6 +172,9 @@
 .ya-gh .id{color:var(--text-3);font-variant-numeric:tabular-nums;font-size:12px;flex:none}
 .ya-gh .id:not(:disabled):hover{color:var(--text);text-decoration:underline}
 .ya-gh .new{font-size:11px;color:var(--green);flex:none}
+.ya-gh .id.doc{flex:0 1 auto;max-width:45%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ya-gh button.t{text-align:left}
+.ya-gh button.t:hover{text-decoration:underline}
 .ya-row{padding-left:32px;color:var(--text-2)}
 .ya-row .t{flex:1;min-width:0;overflow-wrap:anywhere}
 .ya-row .dot{width:4px;height:4px;border-radius:2px;background:var(--text-3);flex:none;margin:0 4px}
