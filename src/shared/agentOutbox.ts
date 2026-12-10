@@ -9,10 +9,11 @@ import { agentSend, agentStop, getAgentChat, setAgentChat, type AgentConn, type 
 import { LANDING_WAIT_MS } from './outbox';
 import { holdQuickReconnect } from './reconnect';
 import { errorText } from './sync';
+import type { StoredFile } from './uploads';
 
 /** A question on its way: `going` is when it last went out, `sent` the chat the server put it in, kept until that chat shows it. */
-/** `model` is what the composer picked for a new chat. */
-export interface AgentSend { kind: 'send'; id: string; chat: string | null; text: string; context: AgentContext | null; model?: ChatPick; at: number; going?: number; failed?: string; sent?: { chat: string; at: number } }
+/** `model` is what the composer picked for a new chat; `files` the attachments that went up with it (uploads.ts storedFiles). */
+export interface AgentSend { kind: 'send'; id: string; chat: string | null; text: string; context: AgentContext | null; model?: ChatPick; files?: StoredFile[]; at: number; going?: number; failed?: string; sent?: { chat: string; at: number } }
 /** A Stop on its way: the reply it stops, and how many of its steps and cards were on screen when you pressed it. */
 export interface AgentStop { kind: 'stop'; id: string; chat: string; message: string; steps: number; cards: number; at: number }
 export type AgentOutboxItem = AgentSend | AgentStop;
@@ -113,7 +114,7 @@ async function pump(c: AgentConn): Promise<void> {
           dropItem(next.id);
         } else {
           patchSend(next.id, { going: Date.now() });
-          const r = await agentSend(c, next.text, next.chat, next.context, next.id, next.model);
+          const r = await agentSend(c, next.text, next.chat, next.context, next.id, next.model, next.files);
           patchSend(next.id, { sent: { chat: r.chatId, at: Date.now() } });
           if (next.chat === null && getAgentChat() === null) setAgentChat(r.chatId);
         }
@@ -128,8 +129,9 @@ async function pump(c: AgentConn): Promise<void> {
 }
 
 /** Keeps a question on this device, then sends it. Call it before clearing the box. */
-export function queueAgentSend(conn: AgentConn, send: { id: string; chat: string | null; text: string; context: AgentContext | null; model?: ChatPick }): void {
-  setOutbox([...agentOutbox(), { kind: 'send', ...send, text: send.text.trim(), at: Date.now() }]);
+export function queueAgentSend(conn: AgentConn, send: { id: string; chat: string | null; text: string; context: AgentContext | null; model?: ChatPick; files?: StoredFile[] }): void {
+  const { files, ...rest } = send;
+  setOutbox([...agentOutbox(), { kind: 'send', ...rest, ...(files?.length ? { files } : {}), text: send.text.trim(), at: Date.now() }]);
   void pump(conn);
 }
 

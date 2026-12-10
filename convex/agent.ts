@@ -36,6 +36,8 @@ import { asRead, endStalled, stalled, startTurn, UNFINISHED } from './turns';
 import { nudgePush } from './push';
 import { isDocRead, isDocWrite, runDocCalls, type ReadBase } from './agentDocuments';
 import { fetchFile, findFiles, readFile, type FoundFile } from './agentFiles';
+import { attachedFiles, deleteFiles, turnFiles, type MessageFile } from './chatAttachments';
+import type { AgentPick } from './models';
 
 /** A model the composer picked: a connected provider's id, or the house model's, and the model on it. */
 const chatModel = v.object({ provider: v.string(), model: v.string() });
@@ -188,7 +190,7 @@ export const messages = userQuery({
     return Promise.all(read.map(async ({ cards, files, runId: _runId, ...m }) => ({
       ...m,
       cards: cards.map(({ undo, playbooks, links, calls, bases, ...c }) => ({ ...c, undoable: !!(undo?.length || playbooks?.length || links?.length) })),
-      ...(files ? { files: await Promise.all(files.map(async ({ storageId, ...f }) => ({ ...f, url: await ctx.storage.getUrl(storageId) }))) } : {}),
+      ...(files ? { files: await Promise.all(files.map(async ({ storageId, ...f }) => ({ ...f, url: await ctx.storage.getUrl(storageId) }))), fileIds: files.map((f) => f.storageId as string) } : {}),
     })));
   },
 });
@@ -197,11 +199,12 @@ export const messages = userQuery({
  * Adds your message and a reply that fills in as the agent works. Starts a chat when there's no chatId, on `model` when
  * the composer picked one. The apps keep
  * a message on the device until this answers and send it again after a relaunch, so a requestId already here answers
- * with the turn it made instead of making another.
+ * with the turn it made instead of making another. `files` are uploaded images and PDFs, checked as a plain chat's are
+ * (chatAttachments.ts) against the model the chat runs on.
  */
 export const send = userMutation({
-  args: { chatId: v.optional(v.string()), text: v.string(), context: v.optional(agentContext), today: v.string(), timezone: v.string(), language: v.optional(v.string()), requestId: v.optional(v.string()), model: v.optional(chatModel) },
-  handler: async (ctx, { chatId, text, context, today, timezone, language, requestId, model }) => {
+  args: { chatId: v.optional(v.string()), text: v.string(), context: v.optional(agentContext), today: v.string(), timezone: v.string(), language: v.optional(v.string()), requestId: v.optional(v.string()), model: v.optional(chatModel), files: v.optional(v.array(v.object({ storageId: v.id('_storage'), name: v.string() }))) },
+  handler: async (ctx, { chatId, text, context, today, timezone, language, requestId, model, files = [] }) => {
     if (requestId) {
       const had = await ctx.db.query('agentMessages').withIndex('by_request', (q) => q.eq('requestId', requestId)).first();
       if (had) {
@@ -210,12 +213,15 @@ export const send = userMutation({
       }
     }
     const body = text.trim();
-    if (!body) throw new ConvexError('Type a message');
+    if (!body && !files.length) throw new ConvexError('Type a message');
     if (body.length > 8000) throw new ConvexError('That message is too long');
     const now = Date.now();
     let chat = chatId ? ctx.db.normalizeId('agentChats', chatId) : null;
+    const row = chat ? await ctx.db.get(chat) : null;
+    if (row?.plain) throw new ConvexError('That chat is a plain chat in Agents');
+    const pick = row ? (row.model as AgentPick | undefined) : model ? await makePick(ctx, model.provider, model.model) : null;
+    const attached = await attachedFiles(ctx, pick, files);
     if (chat) {
-      if ((await ctx.db.get(chat))?.plain) throw new ConvexError('That chat is a plain chat in Agents');
       const last = await ctx.db.query('agentMessages').withIndex('by_chat', (q) => q.eq('chatId', chat!)).order('desc').first();
       if (last?.status === 'working') {
         if (!(await stalled(ctx, last))) throw new ConvexError('yoji Agent is still answering');
@@ -223,10 +229,9 @@ export const send = userMutation({
       }
       await ctx.db.patch(chat, { updatedAt: now });
     } else {
-      const pick = model ? await makePick(ctx, model.provider, model.model) : null;
-      chat = await ctx.db.insert('agentChats', { title: body.replace(/\s+/g, ' ').slice(0, 60), createdAt: now, updatedAt: now, ...(pick ? { model: pick } : {}) });
+      chat = await ctx.db.insert('agentChats', { title: (body || files[0]!.name).replace(/\s+/g, ' ').slice(0, 60), createdAt: now, updatedAt: now, ...(pick ? { model: pick } : {}) });
     }
-    await ctx.db.insert('agentMessages', { chatId: chat, role: 'user', text: body, status: 'done', steps: [], cards: [], ...(context ? { context } : {}), ...(requestId ? { requestId } : {}), createdAt: now });
+    await ctx.db.insert('agentMessages', { chatId: chat, role: 'user', text: body, status: 'done', steps: [], cards: [], ...(context ? { context } : {}), ...(attached.length ? { files: attached } : {}), ...(requestId ? { requestId } : {}), createdAt: now });
     const reply = await ctx.db.insert('agentMessages', { chatId: chat, role: 'assistant', text: '', status: 'working', steps: [], cards: [], today, timezone, ...(isLang(language) ? { language } : {}), createdAt: now + 1 });
     await startTurn(ctx, reply, internal.agent.run);
     return { chatId: chat as string, messageId: reply as string };
@@ -426,7 +431,7 @@ export const deleteChat = userMutation({
     const id = ctx.db.normalizeId('agentChats', chatId);
     if (!id) return null;
     for (const m of await ctx.db.query('agentMessages').withIndex('by_chat', (q) => q.eq('chatId', id)).collect()) {
-      for (const f of m.files ?? []) await ctx.storage.delete(f.storageId);
+      await deleteFiles(ctx, m.files);
       await ctx.db.delete(m._id);
     }
     await ctx.db.delete(id);
@@ -704,6 +709,9 @@ async function slackDraft(ctx: ActionCtx, world: World, c: AgentCall, id: string
   return { card, result: `Shown to ${me} as a Slack message to ${to}, waiting for them to press Send on the card. Nothing was sent, and you can't send it.` };
 }
 
+/** The line naming a message's attachments for the model, which gets the images and PDFs themselves with the message. */
+const filesLine = (files: readonly MessageFile[] | undefined): string => (files?.length ? `[Attached: ${files.map((f) => f.name).join(', ')}]` : '');
+
 /** What you asked in words this turn: your newest message, or the one before it when the newest is a choice you tapped. */
 function said(before: Doc<'agentMessages'>[]): string {
   const mine = before.filter((m) => m.role === 'user'), last = mine[mine.length - 1];
@@ -865,13 +873,17 @@ export const run = internalAction({
     const specOf = (name: string): ToolSpec | undefined => (name === READ_SKILL && skills.length ? readSkillSpec : undefined) ?? specs.find((s) => s.name === name) ?? d?.tools.find((s) => s.name === name) ?? [toolSpec(name)].find((s) => s && (t.slack || s.group !== 'slack') && (!!t.captains || (s.group !== 'captain' && s.group !== 'files')));
     const promptDocs = d && { tools: d.tools, intro: d.intro, section: d.section(!!t.captains) };
     const msgs: ChatTurn[] = [{ role: 'system', content: systemPrompt(t.reply.today || world.today, t.reply.timezone || t.zone, world.me, { docs: promptDocs, sources: specs, slack: t.slack, captains: !!t.captains, captainNames: t.captains?.map((c) => c.name), language: t.language }) + guidancePrompt(t.guidance, world.me) }];
-    for (const m of t.before.slice(0, -1)) msgs.push(m.role === 'user' ? { role: 'user', content: userTurn(world, m.text, m.context) } : { role: 'assistant', content: pastReply(m) });
+    const sent = await turnFiles(ctx, t.before), attachedTo = (i: number, content: string): ChatTurn => {
+      const { files, note } = sent[i]!;
+      return { role: 'user', content: [content, filesLine(t.before[i]!.files), note].filter(Boolean).join('\n'), ...(files.length ? { files } : {}) };
+    };
+    t.before.slice(0, -1).forEach((m, i) => msgs.push(m.role === 'user' ? attachedTo(i, userTurn(world, m.text, m.context)) : { role: 'assistant', content: pastReply(m) }));
     const slash = slashSkill(ask.text, skills), invoked = slash && readSkill(skills, { args: { name: slash.skill } });
     if (invoked) loaded.add(invoked.name);
     const bound = ask.context?.kind === 'item' ? ask.context.ids?.[0] : undefined, known = bound ? world.inbox.find((x) => x._id === bound) : undefined;
     const thread = bound && (known?.provider ?? 'slack') === 'slack' ? await threadLines(ctx, bound, world.me) : undefined;
     const now = (text: string) => userTurn(world, text, ask.context, thread?.length ? thread : known && thread ? null : undefined);
-    msgs.push({ role: 'user', content: invoked ? `[${callName(world.me)} started this message with /${invoked.name}, so yoji loaded that skill]\n${invoked.text}\n\n${now(slash.rest || ask.text)}` : now(ask.text) });
+    msgs.push(attachedTo(t.before.length - 1, invoked ? `[${callName(world.me)} started this message with /${invoked.name}, so yoji loaded that skill]\n${invoked.text}\n\n${now(slash.rest || ask.text)}` : now(ask.text)));
     const started = Date.now();
     let calls = 0, cards = 0, retried = false, untrusted = t.untrusted;
     const repair = `Note from yoji, not from ${callName(world.me)}: your last try at this step wasn’t one JSON object, so nobody saw it. Answer this step again with only the JSON object. Never mention this note, JSON or the answer format to ${callName(world.me)}.`;

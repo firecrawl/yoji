@@ -165,9 +165,12 @@ export const plainDelete = (c: AgentConn, chatId: string) => c.client.mutation(a
 /** A model a picker chose, as the backend stores it: a connected provider's id, or the house model's, and the model on it. */
 export interface ChatPick { provider: string; model: string }
 
-/** Asks yoji Agent; a new chat (no chatId) starts on `model`: Settings › Chats' default, or what the Agents page's new chat picked. */
-export const agentSend = (c: AgentConn, text: string, chatId: string | null, context: AgentContext | null, requestId?: string, model?: ChatPick | null) =>
-  c.client.mutation(api.agent.send, { text, today: todayKey(), timezone: timezone(), language: lang(), ...(chatId ? { chatId } : {}), ...(context ? { context } : {}), ...(requestId ? { requestId } : {}), ...(model && !chatId ? { model } : {}) });
+/**
+ * Asks yoji Agent; a new chat (no chatId) starts on `model`: Settings › Chats' default, or what the Agents page's new chat
+ * picked. `files` are images and PDFs already in Convex storage (uploads.ts storedFiles), as a plain chat sends them.
+ */
+export const agentSend = (c: AgentConn, text: string, chatId: string | null, context: AgentContext | null, requestId?: string, model?: ChatPick | null, files?: readonly { storageId: string; name: string }[]) =>
+  c.client.mutation(api.agent.send, { text, today: todayKey(), timezone: timezone(), language: lang(), ...(chatId ? { chatId } : {}), ...(context ? { context } : {}), ...(requestId ? { requestId } : {}), ...(model && !chatId ? { model } : {}), ...(files?.length ? { files: files.map((f) => ({ storageId: f.storageId as Id<'_storage'>, name: f.name })) } : {}) });
 export const agentApply = (c: AgentConn, messageId: string, cardId: string, skip: string[]) => c.client.mutation(api.agent.applyCard, { messageId, cardId, skip });
 export const agentDiscard = (c: AgentConn, messageId: string, cardId: string) => c.client.mutation(api.agent.discardCard, { messageId, cardId });
 export const agentUndo = (c: AgentConn, messageId: string, cardId: string) => c.client.mutation(api.agent.undoCard, { messageId, cardId });

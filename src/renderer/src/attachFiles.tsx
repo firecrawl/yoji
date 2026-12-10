@@ -4,6 +4,7 @@
 import type { ReactElement } from 'react';
 import { convertedName, convertsTo, fileGlyph, fileLabel, fileSize, type FileGlyph, type UploadTarget } from '../../shared/uploads';
 import { Downloadable } from './download';
+import type { Shown } from './Inbox';
 import { bridge } from './platform';
 import { toast } from './store';
 import { t } from '../../shared/i18n';
@@ -82,5 +83,22 @@ export function SentFileChip({ name, type, bytes, page, disabled, onOpen, origin
       <span className="up-text"><span className="lab">{name}</span><span className="up-meta">{fileLabel({ name, type })}{bytes ? ` · ${fileSize(bytes)}` : ''}</span></span>
     </button>
     </Downloadable>
+  );
+}
+
+/** The images and PDFs on a message of yours in a model chat (a plain chat, yoji Agent): photos open in the lightbox, a PDF in its Mac app. */
+export function SentFiles({ files, onShow }: { files: readonly { name: string; type: string; bytes?: number; url: string | null }[]; onShow: (s: Shown) => void }): ReactElement {
+  const t = useT();
+  const pics = files.filter((f) => f.type.startsWith('image/') && f.url), images = pics.map((f) => ({ url: f.url!, name: f.name }));
+  return (
+    <div className="ag-files">
+      {files.map((f, i) => f.type.startsWith('image/') ? (
+        <button key={i} type="button" className="ag-file ag-file-pic" title={f.name} aria-label={t('agents.list.viewFile', { name: f.name })} disabled={!f.url} onClick={() => onShow({ images, start: pics.indexOf(f) })}>
+          {f.url ? <img src={f.url} alt={f.name} /> : null}
+        </button>
+      ) : (
+        <SentFileChip key={i} name={f.name} type={f.type} bytes={f.bytes} disabled={!f.url} original={f.url ? () => Promise.resolve(f.url!) : null} onOpen={() => f.url && void openFile(f.name, f.url).then((failed) => failed && toast(t('agents.list.openFailed', { name: f.name, error: failed }), false, 'error'))} />
+      ))}
+    </div>
   );
 }

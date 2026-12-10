@@ -11,6 +11,7 @@
 .ag-you:has(>.ag-files){flex-wrap:wrap}
 .ag-files{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;justify-content:flex-end}
 .ag-files.start{justify-content:flex-start;margin-top:10px}
+.ya-youfiles>.ag-files{margin-top:0}
 .ag-files .ibx-audio{flex-basis:320px}
 .ag-file{display:inline-flex;align-items:center;gap:6px;max-width:220px;height:28px;padding:0 9px;border:1px solid var(--b1);border-radius:8px;background:var(--section);font-size:12px;color:var(--text-2)}
 .ag-file span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

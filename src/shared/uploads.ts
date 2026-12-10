@@ -6,7 +6,7 @@
 import type { CanvasSend, CanvasSendFile, IntegrationsSource } from './integrations';
 import { attachType, type AttachType } from './newChat';
 import { CANVAS } from './canvasAgent';
-import { CHAT_FILES_MAX, chatAccept, chatFileRefusal } from './chatFiles';
+import { CHAT_FILES_MAX, chatAccept, chatFileRefusal, type ChatFileKind } from './chatFiles';
 import { t } from './i18n';
 
 /** Where the files go: an agent chat (a reply or a new chat), a Capy Captain, or a plain chat with a model (src/shared/chatFiles.ts). */
@@ -210,6 +210,27 @@ export function uploadsBlock(list: readonly Upload[]): string | null {
   return null;
 }
 
+/**
+ * Why a model chat's composer (a plain chat's, or yoji Agent's) can't send its chips yet, or null: `misfit` is a chip the
+ * model it runs on can't read (its model changed after it was attached), said by name, or `off` for a model that reads
+ * text only; otherwise an upload that failed or is still going.
+ */
+export function modelFilesBlock(takes: readonly ChatFileKind[], list: readonly Upload[], off: string): { misfit: Upload | null; block: string | null } {
+  const misfit = list.find((u) => chatFileRefusal(takes, { name: u.name, type: u.type, size: 1 })) ?? null;
+  return { misfit, block: misfit ? (takes.length ? chatFileRefusal(takes, { name: misfit.name, type: misfit.type, size: 1 }) : off) : uploadsBlock(list) };
+}
+
+/**
+ * What a model chat's composer takes of the files a pick, a paste or a drop brought: none on a model that reads text only
+ * (refused with `off`), and no PDFs on one that reads images only (the first refused by name). Everything else goes on to
+ * the chips, whose own checks (type, size, count) still apply.
+ */
+export function modelAttach<F extends { name: string; type: string; size: number }>(takes: readonly ChatFileKind[], files: readonly F[], off: string): { take: F[]; refused: string | null } {
+  if (!takes.length) return { take: [], refused: off };
+  const pdfs = takes.includes('pdf') ? [] : files.filter((f) => mediaTypeOf(f) === 'application/pdf');
+  return { take: files.filter((f) => !pdfs.includes(f)), refused: pdfs[0] ? chatFileRefusal(takes, { name: pdfs[0].name, type: 'application/pdf', size: pdfs[0].size }) : null };
+}
+
 /** An agent message as yoji keeps it once sent: the text, and a line saying how many files went with it. */
 export const withFiles = (text: string, files: number): string => (files ? `${text}\n\n📎 ${files === 1 ? '1 attachment' : `${files} attachments`}` : text);
 
@@ -239,6 +260,13 @@ export async function grantUpload(source: Pick<IntegrationsSource, 'chatUpload' 
 
 /** A plain chat send's files, as plainChats:send takes them. */
 export const plainFiles = (list: readonly Upload[]): { storageId: string; name: string }[] => list.flatMap((u) => (u.fileId ? [{ storageId: u.fileId, name: u.name }] : []));
+/** A file in Convex storage on a question to yoji Agent, as the outbox keeps it: what send takes, and what Edit needs to put the chip back. */
+export interface StoredFile { storageId: string; name: string; type: string; bytes: number }
+/** A yoji Agent question's files, kept with it in the outbox until the server has it. */
+export const storedFiles = (list: readonly Upload[]): StoredFile[] => list.flatMap((u) => (u.fileId ? [{ storageId: u.fileId, name: u.name, type: u.type, bytes: u.bytes }] : []));
+/** A kept question's files as composer chips again, already uploaded. */
+export const storedUploads = (files: readonly StoredFile[] | undefined): Upload[] =>
+  (files ?? []).map((f) => ({ id: f.storageId, name: f.name, type: f.type, bytes: f.bytes, progress: 1, fileId: f.storageId }));
 /** A Captain send's files, as Capy's POST /threads/{id}/message takes them. */
 export const captainFiles = (list: readonly Upload[]): { fileId: string; name: string }[] => list.flatMap((u) => (u.fileId ? [{ fileId: u.fileId, name: u.name }] : []));
 /** An agent reply's files as the outbox keeps them: the upload ids chat_send takes, and what Edit needs to put the chips back. */

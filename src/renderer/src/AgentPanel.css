@@ -7,6 +7,8 @@
 .ya-col{position:relative;flex:0 1 var(--agent-user,400px);min-width:320px;max-width:640px;display:flex;justify-content:flex-end;margin:0 var(--inset) var(--inset) 0}
 .ya-col.in,.ya-col.out{overflow:hidden}
 .ya-col.in>.ya-panel,.ya-col.out>.ya-panel{flex:none;width:var(--ya-w)}
+.ya-panel.pane-drop{position:relative}
+.ya-panel.pane-drop::after{content:"";position:absolute;inset:6px;border-radius:10px;background:var(--acc-soft);box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--acc) 55%,transparent);pointer-events:none;z-index:30}
 .ya-col.in{animation:ya-col-in var(--dur-slow) var(--ease-standard)}
 .ya-col.out{animation:ya-col-out var(--dur-base) var(--ease-standard) forwards;pointer-events:none}
 @keyframes ya-col-in{from{flex-basis:0;min-width:0;margin-right:0}}
@@ -99,6 +101,8 @@
 .ya-list :is(.ya-sum,.ya-btn,.ya-fold,.ya-acts,.ya-start){user-select:none;-webkit-user-select:none}
 .ya-you{align-self:flex-end;max-width:82%;padding:7px 12px 8px;border-radius:12px;background:var(--sec);font-size:13.5px;line-height:1.45;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
 .ya-you.fresh{animation:ya-in var(--dur-slow) var(--ease-standard) both}
+.ya-youfiles{align-self:flex-end;max-width:82%}
+.ya-youfiles.fresh{animation:ya-in var(--dur-slow) var(--ease-standard) both}
 .ya-stopwait .send-line{justify-content:flex-start}
 .ya-youctx{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-3);margin:1px 0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ya-youctx svg{flex:none;width:12px;height:12px}
@@ -281,7 +285,7 @@
 .ya-chat:is(:hover,:focus-visible){max-width:138px}
 .ya-chat:is(:hover,:focus-visible) .x{width:18px;margin:0 -4px 0 -2px;opacity:1}
 .ya-chat .x:hover{background:var(--sec-h);color:var(--text)}
-@media (prefers-reduced-motion:reduce){.ya-panel{animation:none}.ya-you.fresh,.ya-msg.fresh .ya-card,.ya-msg.fresh .ya-error,.ya-msg.fresh .ya-acts,.ya-jump{animation:ya-fade var(--dur-fast) linear both}.ya-st.fresh{animation:ya-fade var(--dur-fast) linear both}.ya-wk-body{transition:opacity var(--dur-fast) linear}.ya-sum .chev{transition:none}.ya-text.reveal{-webkit-mask-image:none;mask-image:none;animation:ya-fade var(--dur-base) linear both}:is(.ya-ib,.ya-btn,.ya-sum,.ya-sug,.ya-jump,.ya-acts button,.ya-ctx .x):active{transform:none}.ya-chat,.ya-chat .x{transition:none}.ya-spin{animation-duration:2.4s}.ya-mk.live .c{animation:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.ya-panel{animation:none}.ya-you.fresh,.ya-youfiles.fresh,.ya-msg.fresh .ya-card,.ya-msg.fresh .ya-error,.ya-msg.fresh .ya-acts,.ya-jump{animation:ya-fade var(--dur-fast) linear both}.ya-st.fresh{animation:ya-fade var(--dur-fast) linear both}.ya-wk-body{transition:opacity var(--dur-fast) linear}.ya-sum .chev{transition:none}.ya-text.reveal{-webkit-mask-image:none;mask-image:none;animation:ya-fade var(--dur-base) linear both}:is(.ya-ib,.ya-btn,.ya-sum,.ya-sug,.ya-jump,.ya-acts button,.ya-ctx .x):active{transform:none}.ya-chat,.ya-chat .x{transition:none}.ya-spin{animation-duration:2.4s}.ya-mk.live .c{animation:none;opacity:1}}
 .ya-start .ya-connect{margin-top:14px}
 /* Applied: the standing instructions and skills a reply ran with, as one quiet line that opens to the list. */
 .ya-ap{display:flex;flex-direction:column;align-items:flex-start;margin-top:-4px}

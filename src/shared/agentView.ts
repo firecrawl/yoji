@@ -6,6 +6,7 @@
 
 import { cardBrief, docCard, type AgentCard, type AgentContext, type AgentMessage } from './agentClient';
 import type { AgentSend } from './agentOutbox';
+import type { StoredFile } from './uploads';
 import { t, type Key } from './i18n';
 
 export type StepIcon = 'search' | 'read' | 'inbox' | 'doc' | 'change' | 'create' | 'propose' | 'delete' | 'draft' | 'day';
@@ -134,11 +135,11 @@ export function pendingReply(send: Pick<AgentSend, 'id' | 'chat' | 'at' | 'going
   return { _id: answerKey(send.id) as AgentMessage['_id'], _creationTime: send.at, chatId: (send.sent?.chat ?? send.chat ?? '') as AgentMessage['chatId'], role: 'assistant', text: '', status: 'working', steps: [], cards: [], createdAt: send.going ?? send.at };
 }
 
-/** What Try again sends: the question the failed reply was answering, with the context it was asked with. */
-export function retryOf(messages: readonly AgentMessage[], replyId: string): { text: string; context: AgentContext | null } | null {
+/** What Try again sends: the question the failed reply was answering, with the context and files it was asked with. */
+export function retryOf(messages: readonly AgentMessage[], replyId: string): { text: string; context: AgentContext | null; files?: StoredFile[] } | null {
   for (let i = messages.findIndex((m) => m._id === replyId) - 1; i >= 0; i--) {
     const m = messages[i]!;
-    if (m.role === 'user') return { text: m.text, context: m.context ?? null };
+    if (m.role === 'user') return { text: m.text, context: m.context ?? null, ...(m.files?.length && m.fileIds?.length === m.files.length ? { files: m.files.map((f, j) => ({ storageId: m.fileIds![j]!, name: f.name, type: f.type, bytes: f.bytes })) } : {}) };
   }
   return null;
 }

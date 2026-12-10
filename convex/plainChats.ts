@@ -11,17 +11,14 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import { internalAction, internalQuery, type QueryCtx } from './_generated/server';
 import { nudgePush } from './push';
-import type { Doc } from './_generated/dataModel';
 import { generate, type ChatTurn } from './ai';
 import { webTools } from './webSearch';
 import { chatLeaked, chatReply, webOffPrompt, webOnPrompt } from '../src/shared/webSearch';
 import { endStalled, stalled, startTurn, UNFINISHED } from './turns';
 import { reasoningMode } from './integrationsSchema';
 import { userMutation, userQuery } from './lib';
-import { chatRuns, defaultReasoning, makePick, type AgentPick } from './models';
-import type { TurnFile } from './providers/models';
-import { CHAT_FILES_MAX, chatFileRefusal, chatTakes } from '../src/shared/chatFiles';
-import { mediaTypeOf, UPLOAD_MAX } from '../src/shared/uploads';
+import { defaultReasoning, makePick, type AgentPick } from './models';
+import { attachedFiles, deleteFiles, turnFiles } from './chatAttachments';
 import { plainText } from '../src/shared/markdown';
 
 /** How many earlier messages a reply sees. */
@@ -123,7 +120,7 @@ export const remove = userMutation({
     const id = ctx.db.normalizeId('agentChats', chatId), row = id && (await ctx.db.get(id));
     if (!id || !row?.plain) return null;
     for (const m of await ctx.db.query('agentMessages').withIndex('by_chat', (q) => q.eq('chatId', id)).collect()) {
-      for (const f of m.files ?? []) if (await ctx.db.system.get(f.storageId)) await ctx.storage.delete(f.storageId);
+      await deleteFiles(ctx, m.files);
       await ctx.db.delete(m._id);
     }
     await ctx.db.delete(id);
@@ -157,24 +154,12 @@ export const send = userMutation({
     const body = text.trim();
     if (!body && !files.length) throw new ConvexError('Type a message');
     if (body.length > 20000) throw new ConvexError('That message is too long');
-    if (files.length > UPLOAD_MAX) throw new ConvexError(`Attach at most ${UPLOAD_MAX} files to one message`);
     const now = Date.now();
     let chat = chatId ? ctx.db.normalizeId('agentChats', chatId) : null;
     const row = chat ? await ctx.db.get(chat) : null;
     if (chat && !row?.plain) throw new ConvexError('That chat was deleted');
     const pick = row ? (row.model as AgentPick | undefined) : model ? await makePick(ctx, model.provider, model.model) : null;
-    const attached: NonNullable<Doc<'agentMessages'>['files']> = [];
-    if (files.length) {
-      const runs = await chatRuns(ctx, pick), takes = runs ? chatTakes(runs.kind, runs.model) : [];
-      for (const f of files) {
-        const meta = await ctx.db.system.get(f.storageId);
-        if (!meta) throw new ConvexError(`${f.name} didn’t upload. Attach it again.`);
-        const type = meta.contentType || mediaTypeOf({ name: f.name }), why = chatFileRefusal(takes, { name: f.name, type, size: meta.size });
-        if (why) throw new ConvexError(why);
-        attached.push({ storageId: f.storageId, name: f.name, type, bytes: meta.size });
-      }
-      if (attached.reduce((n, f) => n + f.bytes, 0) > CHAT_FILES_MAX) throw new ConvexError(`One message’s files can add up to ${CHAT_FILES_MAX / 1024 / 1024} MB`);
-    }
+    const attached = await attachedFiles(ctx, pick, files);
     if (chat) {
       const last = await ctx.db.query('agentMessages').withIndex('by_chat', (q) => q.eq('chatId', chat!)).order('desc').first();
       if (last?.status === 'working') {
@@ -236,13 +221,6 @@ export const turn = internalQuery({
   },
 });
 
-function base64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
 export const run = internalAction({
   args: { messageId: v.id('agentMessages') },
   handler: async (ctx, { messageId }) => {
@@ -250,19 +228,11 @@ export const run = internalAction({
     if (!t) return;
     const end = (text: string, status: 'done' | 'error', sources: { kind: 'url'; id: string; label: string }[] = []) => ctx.runMutation(internal.agent.finish, { messageId, text, status, ...(sources.length ? { sources } : {}) });
     try {
-      let room = CHAT_FILES_MAX;
-      const sent = new Set<string>();
-      for (const m of [...t.before].reverse()) for (const f of m.files) if (f.bytes <= room) (room -= f.bytes), sent.add(f.storageId);
-      const turns = await Promise.all(t.before.map(async (m): Promise<ChatTurn> => {
-        const files: TurnFile[] = [], left: string[] = [];
-        for (const f of m.files) {
-          const blob = sent.has(f.storageId) ? await ctx.storage.get(f.storageId) : null;
-          if (blob) files.push({ type: f.type, name: f.name, data: base64(await blob.arrayBuffer()) });
-          else left.push(f.name);
-        }
-        const content = [m.text, left.length ? `(Attached ${left.join(', ')} earlier, not sent again with this message.)` : ''].filter(Boolean).join('\n\n');
-        return { role: m.role, content, ...(files.length ? { files } : {}) };
-      }));
+      const sent = await turnFiles(ctx, t.before);
+      const turns = t.before.map((m, i): ChatTurn => {
+        const { files, note } = sent[i]!;
+        return { role: m.role, content: [m.text, note].filter(Boolean).join('\n\n'), ...(files.length ? { files } : {}) };
+      });
       const web = await webTools(ctx, messageId);
       const messages: ChatTurn[] = [{ role: 'system', content: system(t.today, t.timezone, 'kit' in web ? webOnPrompt(t.today) : webOffPrompt(web.off)) }, ...turns];
       const r = await generate(ctx, messages, t.reasoning ? { effort: t.reasoning } : {}, { chat: t.chatId }, 'kit' in web ? web.kit : undefined);

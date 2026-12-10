@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The yoji Agent panel's composer is the Agents chats' composer (ibx-reply cap-reply-beta), with no model pill: the
-// model is Settings → Models' yoji Agent model. The mic sits where Send goes until you type, as in Agents chats.
+// model is Settings → Models' yoji Agent model. The paperclip leads the row, as in a plain chat. The mic sits where Send
+// goes until you type, as in Agents chats.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act, createElement } from 'react';
@@ -61,9 +62,9 @@ describe('yoji Agent panel composer', () => {
     expect($('.ya-panel [aria-label^="Model"]')).toHaveLength(0);
 
     const trailing = () => [...comp.querySelectorAll(':scope > .cap-reply-row > button')].map((b) => [b.getAttribute('aria-label'), (b as HTMLButtonElement).disabled]);
-    expect(trailing()).toEqual([['Voice input', false], ['Send', true]]);
+    expect(trailing()).toEqual([['Attach files', true], ['Voice input', false], ['Send', true]]);
     type(comp.querySelector('textarea')!, 'What’s due today?');
-    expect(trailing()).toEqual([['Voice input', false], ['Send', false]]);
+    expect(trailing()).toEqual([['Attach files', true], ['Voice input', false], ['Send', false]]);
   });
 
   it('keeps only its place in the panel from its own CSS, and no styles of its own for the box', () => {
