@@ -17,32 +17,34 @@ function render(checklist: ChecklistItem[]) {
     priority: 0, tags: [], length: 60, link: '', checklist, createdAt: 1, updatedAt: 1,
   };
   vi.mocked(useModel).mockReturnValue(new Model({ tasks: [task], sessions: [], tags: [], nextNum: 13 }));
-  vi.mocked(useUI).mockReturnValue({ detail: task._id } as ReturnType<typeof useUI>);
+  vi.mocked(useUI).mockReturnValue({ detail: task._id, picked: [] as string[] } as ReturnType<typeof useUI>);
   return renderToStaticMarkup(createElement(Detail));
 }
 
 beforeEach(() => vi.clearAllMocks());
 
 describe('subtask detail controls', () => {
-  it('uses Subtasks and Add subtask labels for an empty checklist', () => {
+  it('shows only a muted Add subtasks row for an empty checklist, under the paperclip', () => {
     const html = render([]);
     expect(html).toContain('aria-label="Subtasks"');
-    expect(html).toContain('aria-label="Add subtask"');
-    expect(html).toContain('placeholder="Add subtask…"');
+    expect(html).toMatch(/<button[^>]*class="tp-subs-add"[^>]*>.*<span>Add subtasks<\/span><\/button>/);
+    expect(html).toMatch(/<button[^>]*class="tp-ib tp-clip"[^>]*aria-label="Attach files"/);
+    expect(html).not.toContain('tp-subhead');
     expect(html).not.toContain('Checklist');
     expect(html).not.toContain('Add item');
+    expect(html).not.toMatch(/sub-issue/i);
   });
 
   it('renders an accessible date picker for a legacy undated item', () => {
     const html = render([{ text: 'Review', done: false }]);
-    expect(html).toMatch(/<button[^>]*role="checkbox"[^>]*aria-checked="false"[^>]*aria-label="Subtask 1: Review"/);
+    expect(html).toMatch(/<button[^>]*aria-haspopup="menu"[^>]*aria-label="Status of subtask 1: Review, Todo"/);
     expect(html).toMatch(/<button[^>]*aria-label="Date for subtask 1: Review"[^>]*data-value=""/);
     expect(html).not.toContain('type="date"');
   });
 
   it('keeps a completed item date editable and shows its date', () => {
     const html = render([{ text: 'Review', done: true, date: '2026-10-14' }]);
-    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain('aria-label="Status of subtask 1: Review, Done"');
     expect(html).toMatch(/<button[^>]*aria-label="Date for subtask 1: Review"[^>]*data-value="2026-10-14"/);
     expect(html).not.toContain('disabled');
   });
@@ -54,6 +56,11 @@ describe('subtask detail controls', () => {
     expect(html).toMatch(/class="tp-progress[^"]*"><svg[^>]*class="ring "[^>]*>.*?<\/svg>1\/2</);
     for (const label of ['Properties', 'Labels', 'Project']) expect(html).toContain(`<div class="tp-lab">${label}</div>`);
     expect(html).toContain('Add description…');
+  });
+
+  it('marks each property in the sidebar so its card opens under it', () => {
+    const html = render([]);
+    for (const kind of ['status', 'prio', 'when', 'link', 'owner', 'tags', 'project']) expect(html).toMatch(new RegExp(`<button[^>]*class="tp-prop[^>]*data-prop="${kind}" data-prop-for="task"`));
   });
 
   it('distinguishes date inputs for identically named subtasks', () => {

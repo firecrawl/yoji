@@ -161,9 +161,9 @@ export const read = internalQuery({
 });
 
 /** What one write tool did, for its change card and the model. */
-export interface DocResult { lines: ChangeLine[]; undo: UndoEntry[]; touched: { id: string; title: string }[] }
+export interface DocResult { lines: ChangeLine[]; undo: UndoEntry[]; touched: { id: string; title: string }[]; read: ReadBase[] }
 
-const asEdit = (a: Record<string, unknown>): DocumentEdit => ({ action: str(a.action) as DocumentEdit['action'], ...(a.heading !== undefined ? { heading: str(a.heading) } : {}), ...(a.block !== undefined && a.block !== null ? { block: Number(a.block) } : {}), ...(a.through !== undefined && a.through !== null ? { through: Number(a.through) } : {}), ...(typeof a.markdown === 'string' ? { markdown: a.markdown } : {}) });
+export const asEdit = (a: Record<string, unknown>): DocumentEdit => ({ action: str(a.action) as DocumentEdit['action'], ...(a.heading !== undefined ? { heading: str(a.heading) } : {}), ...(a.block !== undefined && a.block !== null ? { block: Number(a.block) } : {}), ...(a.through !== undefined && a.through !== null ? { through: Number(a.through) } : {}), ...(typeof a.markdown === 'string' ? { markdown: a.markdown } : {}) });
 
 /**
  * Checks Documents write calls and, unless \`dry\`, runs them in order: what a change card shows, its undo (newest
@@ -171,7 +171,7 @@ const asEdit = (a: Record<string, unknown>): DocumentEdit => ({ action: str(a.ac
  * for Apply). Throws a CallError naming the call that can't run; the mutation then changes nothing.
  */
 export async function runDocCalls(ctx: MutationCtx, calls: AgentCall[], bases: ReadBase[] = [], dry = false, skip: string[] = []): Promise<DocResult> {
-  const lines: ChangeLine[] = [], undo: UndoEntry[][] = [], touched: { id: string; title: string }[] = [], made: Folder[] = [];
+  const lines: ChangeLine[] = [], undo: UndoEntry[][] = [], touched: { id: string; title: string }[] = [], made: Folder[] = [], read: ReadBase[] = [];
   const touch = (id: string, title: string) => void (touched.some((x) => x.id === id) || touched.push({ id, title }));
   for (const [i, call] of calls.entries()) {
     const key = String(i), a = call.args ?? {};
@@ -208,6 +208,7 @@ export async function runDocCalls(ctx: MutationCtx, calls: AgentCall[], bases: R
         case 'editDocument': {
           const d = await findDocument(ctx, a.doc), edit = asEdit(a), base = bases.find((b) => b.id === d._id);
           if (usesBlockNumbers(edit) && !base) throw new CallError('block numbers come from getDocument: read ' + quote(d.title) + ' first in this turn, or name a section by its heading');
+          if (!read.some((r) => r.id === d._id)) read.push(base ?? { id: d._id, revision: d.revision, title: d.title, content: d.content });
           let content: string, line: string;
           try {
             const done = applyEdit(base ? base.content : d.content, edit);
@@ -278,7 +279,7 @@ export async function runDocCalls(ctx: MutationCtx, calls: AgentCall[], bases: R
       throw e;
     }
   }
-  return { lines, undo: undo.reverse().flat(), touched };
+  return { lines, undo: undo.reverse().flat(), touched, read };
 }
 
 /** A saved Captain file as a document: the file itself first, then its text when asked to import it as text. */

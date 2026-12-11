@@ -10,7 +10,7 @@
 .mv-day.today .mv-num{background:var(--acc-fill);color:var(--on-acc);font-weight:600}
 .mv-ev{height:20px;flex:none;display:flex;align-items:center;gap:6px;padding:0 5px;border-radius:4px;font-size:11.5px;color:var(--text-2);min-width:0}
 .mv-ev i{width:6px;height:6px;border-radius:50%;background:var(--c);flex:none}
-.mv-ev.all{background:color-mix(in oklab,var(--c) 14%,transparent);box-shadow:inset 2px 0 0 var(--c);color:var(--text)}
+.mv-ev.all{background:color-mix(in oklab,var(--c) 14%,transparent);color:var(--text)}
 .mv-ev.dim{opacity:.55}
 .mv-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mv-time{flex:none;color:var(--text-3);font-size:11px;letter-spacing:0}
@@ -21,4 +21,4 @@
 .mv .mv-ev.lifted{opacity:.35}
 .mv-day.drop{background:oklch(100% 0 0/.045);box-shadow:inset 0 0 0 1px var(--b2)}
 .mv-ghost{position:fixed;z-index:90;pointer-events:none;background:var(--popover);box-shadow:inset 0 0 0 1px var(--b2),var(--sh-pop);color:var(--text)}
-.mv-ghost.all{background:color-mix(in oklab,var(--c) 14%,var(--popover));box-shadow:inset 2px 0 0 var(--c),inset 0 0 0 1px var(--b2),var(--sh-pop)}
+.mv-ghost.all{background:color-mix(in oklab,var(--c) 14%,var(--popover))}

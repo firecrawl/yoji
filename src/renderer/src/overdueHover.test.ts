@@ -14,7 +14,7 @@ type Item = Parameters<typeof TasksNav>[0]['overdue'][number];
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let host: HTMLDivElement, root: ReturnType<typeof createRoot>;
 const onOpen = vi.fn(), onPick = vi.fn();
-const items = (n: number): Item[] => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, title: `Overdue task ${i}`, status: 'todo', when: 'Yesterday', meta: '30m' }));
+const items = (n: number): Item[] => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, title: `Overdue task ${i}`, status: 'todo', when: 'Yesterday', meta: 'Orbit' }));
 const draw = (overdue: Item[]) => act(() => root.render(createElement(TasksNav, { on: false, overdue, onOpen, onPick })));
 const $ = (sel: string) => host.ownerDocument.querySelector<HTMLElement>(sel);
 const card = () => $('[role="dialog"]');
@@ -24,7 +24,10 @@ const hover = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent('m
 const unhover = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })));
 const key = (k: string) => act(() => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
 
-beforeAll(() => vi.useFakeTimers());
+beforeAll(() => {
+  vi.useFakeTimers();
+  Object.assign(window, { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) });
+});
 afterAll(() => vi.useRealTimers());
 beforeEach(() => {
   host = document.body.appendChild(document.createElement('div'));
@@ -83,7 +86,7 @@ describe('the overdue card’s hover target', () => {
 });
 
 describe('the overdue card', () => {
-  it('shows one overdue task in In flight’s card: its title, when it was due and its length', () => {
+  it('shows one overdue task in In flight’s card: its title, when it was due and its project', () => {
     draw(items(1));
     hover(hit());
     wait(350);
@@ -93,7 +96,7 @@ describe('the overdue card', () => {
     const rows = c.querySelectorAll('.od-row');
     expect(rows).toHaveLength(1);
     expect(rows[0]!.querySelector('.flight-t')!.textContent).toBe('Overdue task 0');
-    expect(rows[0]!.querySelector('.flight-w')!.innerHTML).toBe('<span class="over">Yesterday</span> · 30m');
+    expect(rows[0]!.querySelector('.flight-w')!.innerHTML).toBe('<span class="over">Yesterday</span> · Orbit');
     expect(c.querySelector('.flight-tip-f')).toBeNull();
     expect(c.textContent).not.toMatch(/open/);
   });
@@ -230,14 +233,14 @@ describe('the overdue card from the keyboard', () => {
 });
 
 describe('overdueItems', () => {
-  it('lists the overdue tasks, the longest overdue first, with when each was due, its length and its project', () => {
+  it('lists the overdue tasks, the longest overdue first, with when each was due and its project, never its length', () => {
     const day = (n: number) => dkey(addDays(new Date(), n));
     const task = (num: number, title: string, d: string | undefined, status: Task['status'] = 'todo'): Task => ({ _id: `t${num}`, _creationTime: 0, num, title, notes: '', status, priority: 0, tags: [], length: 45, link: '', checklist: [], createdAt: 0, updatedAt: 0, project: num === 2 ? 'p1' : undefined, ...(d ? { day: d } : {}) });
     const m = new Model({ tasks: [task(1, 'Yesterday’s', day(-1)), task(2, 'A week ago', day(-10)), task(3, 'Today', day(0)), task(4, 'Done', day(-4), 'done'), task(5, 'Unscheduled', undefined), task(6, 'Three days', day(-3))], sessions: [], tags: [], projects: [{ _id: 'p1', _creationTime: 0, name: 'Orbit', order: 0 } as never], nextNum: 7 });
     const out = overdueItems(m);
     expect(out.map((t) => t.title)).toEqual(['A week ago', 'Three days', 'Yesterday’s']);
-    expect(out[2]).toEqual({ id: 't1', title: 'Yesterday’s', status: 'todo', when: 'Yesterday', meta: '45m' });
-    expect(out[0]!.meta).toBe('45m · Orbit');
+    expect(out[2]).toEqual({ id: 't1', title: 'Yesterday’s', status: 'todo', when: 'Yesterday', meta: '' });
+    expect(out[0]!.meta).toBe('Orbit');
   });
 
   it('lists only what the Tasks list shows: its project tab, filters and hidden statuses', () => {

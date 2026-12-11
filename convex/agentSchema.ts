@@ -76,10 +76,16 @@ export const agentCard = v.object({
   appliedAt: v.optional(v.number()),
   /** On a Documents proposal: the version of each document the agent read, which its block numbers refer to. */
   bases: v.optional(v.array(readBase)),
+  /** On a proposal that only edits documents: each one's hunks, reviewed one by one in the page (convex/agentReview.ts). */
+  review: v.optional(v.array(v.object({ doc: v.string(), title: v.string(), hunks: v.number() }))),
+  /** Each hunk you accepted or rejected ("<doc>:<n>"), with the step it was decided in; ⌘Z takes a step back whole. */
+  decided: v.optional(v.array(v.object({ hunk: v.string(), state: v.union(v.literal('accepted'), v.literal('rejected')), step: v.string() }))),
+  /** What each step that accepted hunks changed, for its undo. */
+  reviewSteps: v.optional(v.array(v.object({ id: v.string(), undo: v.array(undoEntry) }))),
 });
 
 export const agentContext = v.object({
-  kind: v.union(v.literal('task'), v.literal('tasks'), v.literal('project'), v.literal('inbox'), v.literal('item'), v.literal('view')),
+  kind: v.union(v.literal('task'), v.literal('tasks'), v.literal('project'), v.literal('inbox'), v.literal('item'), v.literal('view'), v.literal('doc')),
   label: v.string(),
   ids: v.optional(v.array(v.string())),
 });
@@ -155,6 +161,8 @@ export const agentTables = {
     createdAt: v.number(),
   }).index('by_chat', ['chatId']).index('by_request', ['requestId']),
   playbooks: defineTable(playbookFields).index('by_name', ['name']),
+  /** Which proposals edit which document, so an open document finds the ones waiting for review in it. */
+  agentReviews: defineTable({ doc: v.string(), messageId: v.id('agentMessages'), cardId: v.string() }).index('by_doc', ['doc']),
   /** Standing instructions, one row per level that was edited; a workspace with no row uses the built-in default. */
   agentInstructions: defineTable({ scope: v.union(v.literal('workspace'), v.literal('personal')), text: v.string(), updatedAt: v.number() }).index('by_scope', ['scope']),
   agentSkills: defineTable(skillFields).index('by_name', ['name']),

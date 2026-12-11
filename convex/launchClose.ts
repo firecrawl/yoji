@@ -24,7 +24,7 @@ export const run = internalMutation({
       if (closesToday(task, session, today)) due.push({ task, day: launchDay(task, session)! });
     }
     if (!due.length) return [];
-    await runOps(ctx, [{ kind: 'setStatus', ids: due.map((x) => x.task._id), status: 'done' }]);
+    await runOps(ctx, [{ kind: 'setStatus', ids: due.map((x) => x.task._id), status: 'done' }], 'yoji');
     for (const { task, day } of due) await ctx.db.patch(task._id, { autoClosed: { at: now, day } });
     const nums = due.map((x) => x.task.num);
     console.log(`Closed automatically the day after launch: ${nums.map((n) => `YJ-${n}`).join(', ')}`);

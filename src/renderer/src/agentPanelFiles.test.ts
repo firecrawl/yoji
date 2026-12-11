@@ -37,6 +37,7 @@ const { setAgentChat } = await import('../../shared/agentClient');
 const { drafts } = await import('./drafts');
 const { setUI } = await import('./store');
 const { AgentPanel } = await import('./AgentPanel');
+const { guardFileDrops } = await import('./paneDrop');
 
 let root: Root | null = null;
 afterEach(() => {
@@ -75,9 +76,11 @@ function paste(target: EventTarget, files: File[]): Event {
   act(() => void target.dispatchEvent(e));
   return e;
 }
-function drag(target: EventTarget, type: string, files: File[]): Event {
+function drag(target: EventTarget, type: string, files: File[], at = { x: 200, y: 520 }): Event {
   const e = new Event(type, { bubbles: true, cancelable: true });
   Object.defineProperty(e, 'dataTransfer', { value: { types: ['Files'], files: fileList(files), dropEffect: 'none' } });
+  Object.defineProperty(e, 'clientX', { value: at.x });
+  Object.defineProperty(e, 'clientY', { value: at.y });
   act(() => void target.dispatchEvent(e));
   return e;
 }
@@ -111,15 +114,28 @@ describe('yoji Agent panel attachments', () => {
     expect(paste(box, []).defaultPrevented).toBe(false);
   });
 
-  it('highlights while files are held over the panel and attaches them on drop', async () => {
-    const panel = await open();
-    const body = panel.querySelector('.ya-body')!;
-    expect(drag(body, 'dragover', [photo()]).defaultPrevented).toBe(true);
-    expect(panel.classList.contains('pane-drop')).toBe(true);
-    drag(body, 'drop', [photo('dropped.png')]);
-    await settle();
-    expect(panel.classList.contains('pane-drop')).toBe(false);
-    expect(chips(panel)).toEqual(['Remove dropped.png']);
+  it('highlights only the composer while files are held over it and attaches them on drop, and ignores a drop elsewhere on the panel', async () => {
+    const undo = guardFileDrops();
+    try {
+      const panel = await open();
+      const comp = panel.querySelector<HTMLElement>('.ya-comp')!, body = panel.querySelector('.ya-body')!;
+      const r = { left: 0, top: 500, right: 400, bottom: 560 };
+      comp.getBoundingClientRect = () => ({ ...r, x: 0, y: 500, width: 400, height: 60, toJSON: () => r }) as DOMRect;
+      expect(drag(body, 'dragover', [photo()], { x: 200, y: 100 }).defaultPrevented).toBe(true);
+      expect(panel.querySelector('.file-drop')).toBeNull();
+      drag(body, 'drop', [photo('missed.png')], { x: 200, y: 100 });
+      await settle();
+      expect(chips(panel)).toEqual([]);
+      expect(drag(comp, 'dragover', [photo()]).defaultPrevented).toBe(true);
+      expect(comp.classList.contains('file-drop')).toBe(true);
+      expect(panel.classList.contains('file-drop')).toBe(false);
+      drag(comp, 'drop', [photo('dropped.png')]);
+      await settle();
+      expect(comp.classList.contains('file-drop')).toBe(false);
+      expect(chips(panel)).toEqual(['Remove dropped.png']);
+    } finally {
+      undo();
+    }
   });
 
   it('refuses a PDF by name on a model that reads only images', async () => {

@@ -160,13 +160,13 @@ describe('the Favorites section', () => {
     expect(getUI()).toMatchObject({ agent: true, agentMin: false });
   });
 
-  it('offers Open and Remove from Favorites on a right-click', () => {
+  it('offers Open in new tab, Copy link, Remove from Favorites and Archive on a right-click, and no Open', () => {
     addFavorite('capy:c1');
     addFavorite('capy:c2');
     render(createElement(Sidebar));
     rightClick(rows()[1]!);
-    expect(menuItems().map((b) => b.textContent)).toEqual(['Open', 'Remove from Favorites']);
-    act(() => menuItems()[1]!.click());
+    expect(menuItems().map((b) => b.querySelector('.lab')!.textContent)).toEqual(['Open in new tab', 'Copy link', 'Remove from Favorites', 'Archive']);
+    act(() => menuItems()[2]!.click());
     expect(favorites()).toEqual(['capy:c1']);
     expect(titles()).toEqual(['Halcyon']);
   });

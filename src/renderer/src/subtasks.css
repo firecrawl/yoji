@@ -18,7 +18,7 @@
 .ring-track{stroke:color-mix(in oklab,var(--text) 18%,transparent)}
 .ring-arc{stroke:var(--acc)}
 .ring.full .ring-arc{stroke:var(--green)}
-.subc{height:22px;display:inline-flex;align-items:center;gap:5px;padding:0 8px 0 5px;border:1px solid var(--b1);border-radius:11px;font-size:12px;letter-spacing:0;color:var(--text-2);white-space:nowrap;font-variant-numeric:tabular-nums;flex:none}
+.subc{height:24px;display:inline-flex;align-items:center;gap:6px;padding:0 9px 0 6px;border:1px solid var(--b1);border-radius:12px;font-size:12.5px;letter-spacing:0;color:var(--text-2);white-space:nowrap;font-variant-numeric:tabular-nums;flex:none}
 .card-meta .subc{height:20px;padding:0 7px 0 4px;border-radius:6px;font-size:11.5px}
 .subc.fold{padding-right:6px}
 .subc.fold:hover{background:var(--sec)}
@@ -42,7 +42,7 @@
 
 .row .sub-add{flex:none;width:20px;height:20px;display:grid;place-items:center;border-radius:5px;color:var(--text-3);opacity:0}
 .row .sub-add svg{width:13px;height:13px}
-.row:hover .sub-add,.row .sub-add:focus-visible{opacity:1}
+.row[data-hov] .sub-add,.row .sub-add:focus-visible{opacity:1}
 .row .sub-add:hover{background:var(--sec);color:var(--text)}
 .sub-adding .subck{color:var(--text-3);cursor:default}
 .sub-adding .subck svg{width:13px;height:13px}

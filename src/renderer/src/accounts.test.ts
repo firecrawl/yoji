@@ -62,6 +62,15 @@ describe('the account switcher', () => {
     expect(rows()).toEqual(['Settings⌘,', 'Keyboard shortcuts?', 'Switch account']);
   });
 
+  it('keeps every row end alike, the check in its own slot on the account in use and the shortcuts in one column', () => {
+    render(AccountMenu, { left: 0, bottom: 0, width: 240 });
+    press('Switch account');
+    const all = [...host.querySelectorAll('[role="menu"] .opt')];
+    const ends = all.map((r) => [...r.querySelector(':scope > .row-end')!.children].map((c) => [...c.classList].filter((k) => k !== 'ctx-check').sort().join('.')));
+    for (const e of ends) expect(e).toEqual(ends[0]);
+    expect([...host.querySelectorAll('.acct-row')].map((r) => !!r.querySelector('.row-check svg'))).toEqual([true, false, false]);
+  });
+
   it('opens Switch account from the keyboard on the account in use, and goes back with ←', () => {
     render(AccountMenu, { left: 0, bottom: 0, width: 240 });
     key('ArrowUp');

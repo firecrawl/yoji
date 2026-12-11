@@ -35,6 +35,19 @@ export function activeRoute(state: TabsState): TabRoute {
   return state.tabs.find((route) => routeKey(route) === state.active) ?? state.tabs[0] ?? { kind: 'tasks' };
 }
 
+/**
+ * Where the tab strip's keys move: ← and → to the previous or next tab, Home and End to the ends. On the calendar
+ * ← and → page the calendar instead, so they return null and the key goes on to the app.
+ */
+export function stripKeyTarget(state: TabsState, key: string): number | null {
+  if (!state.tabs.length) return null;
+  if (key === 'Home') return 0;
+  if (key === 'End') return state.tabs.length - 1;
+  if ((key !== 'ArrowLeft' && key !== 'ArrowRight') || activeRoute(state).kind === 'cal') return null;
+  const index = Math.max(0, state.tabs.findIndex((route) => routeKey(route) === state.active));
+  return (index + (key === 'ArrowRight' ? 1 : -1) + state.tabs.length) % state.tabs.length;
+}
+
 /** The + menu: a new tab, or the existing one if that route is already open. */
 export function addRoute(state: TabsState, route: TabRoute): TabsState {
   const active = routeKey(route);

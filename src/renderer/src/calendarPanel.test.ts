@@ -35,6 +35,8 @@ const { installDrag } = await import('./drag');
 const { CalendarView } = await import('./CalendarView');
 const { Sidebar } = await import('./Sidebar');
 const { setUI } = await import('./store');
+const { tabsStore } = await import('./tabsStore');
+const { activeRoute } = await import('./tabsModel');
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -88,11 +90,12 @@ describe('Calendar without the task list', () => {
     expect(host.textContent).not.toContain('To schedule');
   });
 
-  it('opens a block on click', () => {
+  it('opens the task a block holds on click', () => {
     react(() => root.render(createElement(CalendarView)));
     pointer(block()!, 'pointerdown', 10.5 * HOUR);
     pointer(document, 'pointerup', 10.5 * HOUR);
-    expect(openBlockPop).toHaveBeenCalledWith('blk');
+    expect(activeRoute(tabsStore.getState())).toMatchObject({ kind: 'task', id: 'sched' });
+    expect(openBlockPop).not.toHaveBeenCalled();
   });
 
   it('moves a block by dragging it, and resizes it by its edge', () => {

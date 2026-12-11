@@ -54,6 +54,8 @@ export interface TaskFields {
   aiDraft?: 'claude';
   /** Who owns it: a Slack person, shown by their avatar and never notified. */
   owner?: TaskOwner;
+  /** The task this one is a subtask of (one level deep: a subtask has no subtasks of its own). */
+  parent?: string;
   /** The task for a launch itself, closed the day after its date (launchTasks.ts). */
   launch?: boolean;
   /** Set when yoji closed it the day after its launch: when, and the launch day it closed for. */

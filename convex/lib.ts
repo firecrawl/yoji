@@ -1,13 +1,15 @@
 import { ConvexError, type Infer, type ObjectType, type PropertyValidators } from 'convex/values';
 import type { FunctionReference, WithoutSystemFields } from 'convex/server';
 import { getAuthSessionId, getAuthUserId } from '@convex-dev/auth/server';
-import { applyOp, Draft, opDeps, type Change, type Op, type OpResult } from '../src/shared/ops';
+import { applyOp, Draft, numbersFor, opDeps, type Change, type Op, type OpResult } from '../src/shared/ops';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { action, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { sessionMirror, undoEntry } from './validators';
 import { localBackend } from './net';
 import { withProject } from './taskProject';
+import { recordChanges } from './taskEvents';
+import type { ActivityActor } from '../src/shared/taskActivity';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -136,11 +138,21 @@ async function loadTask(ctx: MutationCtx, d: Draft, id: string): Promise<void> {
   if (t.sessionId) await loadSession(ctx, d, t.sessionId);
 }
 
+/** A task's subtasks, so deleting it takes them along and a new one goes after them. */
+async function loadChildren(ctx: MutationCtx, d: Draft, id: string): Promise<void> {
+  const tid = ctx.db.normalizeId('tasks', id);
+  if (!tid) return;
+  for (const t of await ctx.db.query('tasks').withIndex('by_parent', (q) => q.eq('parent', tid)).collect()) {
+    d.addTask(t);
+    if (t.sessionId) await loadSession(ctx, d, t.sessionId);
+  }
+}
+
 type TaskDoc = WithoutSystemFields<Doc<'tasks'>>;
 type SessionDoc = WithoutSystemFields<Doc<'sessions'>>;
 
-/** Writes a draft's changes and records each document's prior state for undo. */
-async function commit(ctx: MutationCtx, changes: Change[], undo: UndoEntry[]): Promise<Map<string, string>> {
+/** Writes a draft's changes, records each document's prior state for undo, and records each task's Activity (taskEvents.ts). */
+async function commit(ctx: MutationCtx, changes: Change[], undo: UndoEntry[], actor: ActivityActor): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
   for (const c of changes) {
     if (c.table !== 'sessions' || !c.after) continue;
@@ -156,6 +168,7 @@ async function commit(ctx: MutationCtx, changes: Change[], undo: UndoEntry[]): P
   for (const c of changes) {
     if (c.table !== 'tasks') continue;
     if (c.after?.sessionId) c.after.sessionId = ids.get(c.after.sessionId) ?? c.after.sessionId;
+    if (c.after?.parent) c.after.parent = ids.get(c.after.parent) ?? c.after.parent;
     if (c.after) c.after = await withProject(ctx, c.after);
     if (!c.before && c.after) {
       const id = await ctx.db.insert('tasks', c.after as TaskDoc);
@@ -174,6 +187,7 @@ async function commit(ctx: MutationCtx, changes: Change[], undo: UndoEntry[]): P
     await ctx.db.delete(c.id as Id<'sessions'>);
     undo.push({ table: 'sessions', id: c.id, before: c.before as SessionDoc });
   }
+  await recordChanges(ctx, changes, ids, actor);
   return ids;
 }
 
@@ -204,34 +218,37 @@ export interface OpReturn {
   sessionId?: string;
 }
 
-/** Loads what an op touches, applies the shared rules, writes the result. */
-export const runOp = (ctx: MutationCtx, op: Op): Promise<OpReturn> => runOps(ctx, [op]);
+/** Loads what an op touches, applies the shared rules, writes the result. `actor` is who the task Activity names. */
+export const runOp = (ctx: MutationCtx, op: Op, actor: ActivityActor = 'you'): Promise<OpReturn> => runOps(ctx, [op], actor);
 
 /**
  * Runs several ops as one transaction on one draft, so a bulk edit is one write per document and one undo step
  * whose entries hold each document as it was before the first op. Returns the last op's new ids.
  */
-export async function runOps(ctx: MutationCtx, ops: Op[]): Promise<OpReturn> {
+export async function runOps(ctx: MutationCtx, ops: Op[], actor: ActivityActor = 'you'): Promise<OpReturn> {
   const d = new Draft();
   for (const op of ops) {
     const deps = opDeps(op);
     for (const id of deps.sessions) await loadSession(ctx, d, id);
     for (const id of deps.tasks) await loadTask(ctx, d, id);
+    const parent = op.kind === 'deleteTask' ? op.id : op.kind === 'createTask' ? op.task.parent : undefined;
+    if (parent) await loadChildren(ctx, d, parent);
   }
   const now = Date.now(), undo: UndoEntry[] = [];
   let res: OpResult = {};
   for (const op of ops) {
     let num: number | undefined;
-    if (op.kind === 'createTask') {
+    const count = numbersFor(op);
+    if (count) {
       const c = await counter(ctx);
       num = c.value + 1;
-      await ctx.db.patch(c._id, { value: num });
-      undo.push({ table: 'counter', before: c.value, after: num });
+      await ctx.db.patch(c._id, { value: c.value + count });
+      undo.push({ table: 'counter', before: c.value, after: c.value + count });
     }
     res = applyOp(d, op, { now, num });
   }
   const changes = d.changes(now);
-  const ids = await commit(ctx, changes, undo);
+  const ids = await commit(ctx, changes, undo, actor);
   const touched: string[] = [], gone: Mirror[] = [];
   for (const c of changes) {
     if (c.table === 'sessions') {

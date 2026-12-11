@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeLine } from './agent';
-import { cardBrief, cardSummary, cardTitle, FOLD_LINES, groupLines, toggleSkip, type AgentCard } from './agentClient';
+import { cardBrief, cardSummary, cardTitle, FOLD_LINES, groupLines, reviewFace, toggleSkip, type AgentCard } from './agentClient';
 import { MARK_PETALS } from './agentMark';
 
 const lines: ChangeLine[] = [
@@ -81,5 +81,20 @@ describe('the mark', () => {
     const coords = MARK_PETALS.flatMap((p) => p.d.match(/-?\d+(\.\d+)?/g)!.map(Number));
     expect(coords.every((n) => n >= 0 && n <= 16)).toBe(true);
     expect(new Set(MARK_PETALS.map((p) => p.phase)).size).toBe(5);
+  });
+});
+
+describe('a proposal reviewed in the document, as its chat card', () => {
+  const review = [{ doc: 'd1', title: 'Launch plan', hunks: 4 }];
+  const face = (state: AgentCard['state'], decided: { hunk: string; state: 'accepted' | 'rejected'; step: string }[] = []) => reviewFace({ state, review, decided });
+  it('counts the edits and says where the review stands', () => {
+    expect(face('proposed')).toEqual({ title: '4 edits to Launch plan', status: 'Waiting for review', state: 'waiting', doc: 'd1' });
+    expect(face('proposed', [{ hunk: 'd1:0', state: 'rejected', step: 's1' }])).toMatchObject({ status: '1 of 4 rejected', state: 'waiting' });
+    expect(face('proposed', [{ hunk: 'd1:0', state: 'rejected', step: 's1' }, { hunk: 'd1:1', state: 'accepted', step: 's2' }])).toMatchObject({ status: '1 of 4 applied', state: 'partly' });
+    const all = ['0', '1', '2', '3'].map((n) => ({ hunk: 'd1:' + n, state: 'accepted' as const, step: 's' }));
+    expect(face('applied', all)).toMatchObject({ status: 'Applied', state: 'applied' });
+    expect(face('applied', [...all.slice(0, 3), { hunk: 'd1:3', state: 'rejected', step: 's' }])).toMatchObject({ status: '3 applied, 1 rejected', state: 'partly' });
+    expect(face('discarded', all.map((d) => ({ ...d, state: 'rejected' as const })))).toMatchObject({ status: 'Rejected', state: 'rejected' });
+    expect(reviewFace({ state: 'proposed', review: [...review, { doc: 'd2', title: 'Notes', hunks: 1 }], decided: [] }).title).toBe('5 edits to 2 documents');
   });
 });

@@ -38,10 +38,56 @@ export const taskFields = {
   aiDraft: v.optional(v.literal('claude')),
   /** Who owns it: a Slack person, shown by their avatar and never notified. */
   owner: v.optional(taskOwner),
+  /** The task this one is a subtask of, a tasks id (one level deep). */
+  parent: v.optional(v.string()),
   /** The task for a launch itself, closed the day after its date (launchClose.ts). */
   launch: v.optional(v.boolean()),
   /** Set when yoji closed it the day after its launch: when, and the launch day it closed for. */
   autoClosed: v.optional(v.object({ at: v.number(), day: v.string() })),
+};
+
+/** Who made a task change (src/shared/taskActivity.ts). */
+export const activityActor = v.union(v.literal('you'), v.literal('agent'), v.literal('yoji'));
+
+/**
+ * One entry in a task's Activity (convex/taskActivity.ts): what changed and who changed it. `task` is a string so an
+ * entry outlives a delete that undo may take back (undo moves it to the task's new id).
+ */
+export const taskEventFields = {
+  task: v.string(),
+  at: v.number(),
+  actor: activityActor,
+  kind: v.union(
+    v.literal('created'),
+    v.literal('notes'),
+    v.literal('status'),
+    v.literal('priority'),
+    v.literal('owner'),
+    v.literal('due'),
+    v.literal('project'),
+    v.literal('title'),
+    v.literal('link'),
+    v.literal('subtaskRenamed'),
+    v.literal('labels'),
+    v.literal('subtaskAdded'),
+    v.literal('subtaskDone'),
+    v.literal('subtaskReopened'),
+    v.literal('subtaskRemoved'),
+  ),
+  from: v.optional(v.string()),
+  to: v.optional(v.string()),
+  added: v.optional(v.array(v.string())),
+  removed: v.optional(v.array(v.string())),
+};
+
+/** A comment on a task, with the files attached to it (in Convex storage, uploaded as a chat's are). A reply has the comment it answers as `parent`. */
+export const taskCommentFields = {
+  task: v.string(),
+  parent: v.optional(v.id('taskComments')),
+  at: v.number(),
+  text: v.string(),
+  editedAt: v.optional(v.number()),
+  files: v.optional(v.array(v.object({ storageId: v.id('_storage'), name: v.string(), type: v.string(), bytes: v.number() }))),
 };
 
 /** The Google event showing a session on the task-sessions calendar, and the name and times it was last sent. */

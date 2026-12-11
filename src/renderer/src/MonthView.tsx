@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElemen
 import { createPortal } from 'react-dom';
 import { dkey, monthDay, tshort, todayKey, weekDays } from '../../shared/time';
 import { useT } from '../../shared/i18n/react';
-import { openBlockPop } from './actions';
+import { openBlock } from './actions';
 import { useModel } from './data';
 import { justDragged, pillPos, startMonthDrag } from './drag';
 import { eventMenu, EventPop, useDeleteKey } from './ExternalEvents';
@@ -78,7 +78,7 @@ export function MonthView({ days, month, external }: { days: Date[]; month: numb
                     ev.stopPropagation();
                     if (justDragged()) return;
                     if (x.ext) setOpen({ id: x.id, rect: ev.currentTarget.getBoundingClientRect() });
-                    else openBlockPop(x.id);
+                    else openBlock(x.id);
                   }}
                   onContextMenu={(ev) => {
                     if (!x.ext) return;
@@ -115,7 +115,7 @@ export function MonthView({ days, month, external }: { days: Date[]; month: numb
 
 const ItemBody = ({ x }: { x: Item }): ReactElement => (
   <>
-    {x.all ? null : <i />}
+    <i />
     <span className="mv-t">{x.label}</span>
     {x.time ? <span className="mv-time">{x.time}</span> : null}
   </>

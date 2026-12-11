@@ -5,7 +5,7 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import { snap15, snapEdge, snapMove } from '../../shared/calendar';
 import { t as tr } from '../../shared/i18n';
 import { dayLabel, dayTime, daysBetween, plusDays, range, trunc, tshort } from '../../shared/time';
-import { closeBlockPop, draftOpen, HOUR, newBlock, openBlockPop, touchDraft } from './actions';
+import { closeBlockPop, draftOpen, HOUR, newBlock, openBlock, touchDraft } from './actions';
 import { act, getModel } from './data';
 import { moveAllDay, moveEvent, moveEventDays } from './editEvents';
 import { findEvent, type ExternalEvent } from './integrationsData';
@@ -220,7 +220,7 @@ function onUp() {
     const mv = getUI().moving;
     if (!d.moved || !mv) {
       setUI({ lift: null, moving: null });
-      if (d.type === 'move') openBlockPop(d.id);
+      if (d.type === 'move') openBlock(d.id);
       return;
     }
     if (mv.day === d.orig.day && mv.start === d.orig.start && mv.end === d.orig.end) return setUI({ lift: null, moving: null });

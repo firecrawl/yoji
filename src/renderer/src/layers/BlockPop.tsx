@@ -7,12 +7,12 @@ import { idOf, PREFIX, STATUS_KEY, type Task } from '../../../shared/types';
 import { useT } from '../../../shared/i18n/react';
 import { Rich } from './SettingsLanguage';
 import { delSel, revealTask, toggleTaskDone, touchDraft } from '../actions';
-import { subtaskStatus, toggledSubtask } from '../../../shared/tasksModel';
+import { finished, subtaskStatus, taskProgress, toggledSubtask } from '../../../shared/tasksModel';
 import { act, getModel, run, useModel } from '../data';
 import { I, StatusIcon } from '../icons';
 import { removeLayer, setUI, toast, useUI } from '../store';
 import { CalendarChoice } from './CalendarChoice';
-import { openSubtask } from '../Detail';
+import { openChild, openSubtask } from '../TaskSubtasks';
 import { Calendar } from '../DatePicker';
 
 type Sugg = { s: Suggestion } | { create: string };
@@ -183,7 +183,7 @@ export function BlockPop({ id, focus, layerKey }: { id: string; focus?: 'title' 
   }, [position]);
 
   if (!b) return null;
-  const c = m.sessionColor(b), sum = ts.reduce((a, task) => a + (task.length || 0), 0), L = b.end - b.start;
+  const c = m.sessionColor(b), L = b.end - b.start;
   const allDone = ts.length > 0 && ts.every((task) => task.status === 'done');
   const curTag = b.tag || (t0 && t0.tags[0]) || null;
 
@@ -330,7 +330,6 @@ export function BlockPop({ id, focus, layerKey }: { id: string; focus?: 'title' 
       <div className="bp-sep" />
       <div className="bp-lab">
         <span>{isSolo ? t('tasks.session.solo') : t('tasks.session.tasks')}</span>
-        <span className={sum > L ? 'warn' : ''}>{ts.length > 1 ? t(sum > L ? 'tasks.session.fillOver' : 'tasks.session.fill', { used: dur(sum), length: dur(L) }) : ''}</span>
       </div>
       {isSolo
         ? null
@@ -342,7 +341,7 @@ export function BlockPop({ id, focus, layerKey }: { id: string; focus?: 'title' 
                 <span className="t" onClick={() => revealTask(getModel().task(task._id))}>
                   {task.title}
                 </span>
-                <span style={{ fontSize: 12, color: over ? 'var(--orange)' : 'var(--text-3)' }}>{over ? t('tasks.session.overdue') : dur(task.length)}</span>
+                {over ? <span style={{ fontSize: 12, color: 'var(--orange)' }}>{t('tasks.session.overdue')}</span> : null}
                 <button
                   className="x"
                   title={t('tasks.session.remove')}
@@ -360,9 +359,19 @@ export function BlockPop({ id, focus, layerKey }: { id: string; focus?: 'title' 
               </div>
             );
           })}
-      {ts.some((task) => task.checklist.length) ? (
+      {ts.some((task) => taskProgress(m, task).total) ? (
         <>
-          <div className="bp-sublab">{t('tasks.subtasks')} <span>{ts.reduce((n, task) => n + task.checklist.filter((x) => x.done).length, 0)}/{ts.reduce((n, task) => n + task.checklist.length, 0)}</span></div>
+          <div className="bp-sublab">{t('tasks.subtasks')} <span>{ts.reduce((n, task) => n + taskProgress(m, task).done, 0)}/{ts.reduce((n, task) => n + taskProgress(m, task).total, 0)}</span></div>
+          {ts.flatMap((task) => m.children(task._id).filter((c) => !ts.includes(c)).map((c) => {
+            const day = m.sessionOf(c)?.day ?? c.day, on = day === b.day;
+            return (
+              <div key={c._id} className={`bp-subtask ${finished(c) ? 'done' : ''}`}>
+                <button type="button" role="checkbox" aria-checked={finished(c)} aria-label={t(finished(c) ? 'tasks.session.reopenItem' : 'tasks.session.completeItem', { title: c.title })} onClick={() => toggleTaskDone(c._id)}><StatusIcon s={c.status} /></button>
+                <button type="button" className="bp-subtext" title={t('tasks.session.open', { title: c.title })} onClick={() => openChild(c)}>{c.title}</button>
+                <button type="button" className={`bp-plan ${on ? 'on' : ''}`} title={on ? t('tasks.session.offCalendar') : t('tasks.session.addOn', { date: longDate(b.day) })} onClick={() => void act(on ? { kind: 'unschedule', id: c._id } : { kind: 'setDay', id: c._id, day: b.day })}>{on ? t('tasks.session.scheduled') : t('tasks.schedule')}</button>
+              </div>
+            );
+          }))}
           {ts.flatMap((task) => task.checklist.map((item, index) => (
             <div key={`${task._id}:${index}`} className={`bp-subtask ${item.done ? 'done' : ''}`}>
               <button type="button" role="checkbox" aria-checked={item.done} aria-label={t(item.done ? 'tasks.session.reopenItem' : 'tasks.session.completeItem', { title: item.text })} onClick={() => {

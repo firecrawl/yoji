@@ -13,9 +13,11 @@ import { MAX_DOCUMENT_LENGTH, MAX_DOCUMENT_TITLE, MAX_FILE_BYTES, mentionItems, 
 import { looksLikeMarkdown, markdownBlocks } from '../../shared/documentMarkdown';
 import { idOf, type Status } from '../../shared/types';
 import { mediaTypeOf } from '../../shared/uploads';
+import { linkHref } from '../../shared/webLink';
 import { blockLabel } from '../../shared/documentBlocks';
 import { t } from '../../shared/i18n';
 import { ListEditing } from './documentLists';
+import { imageSize } from './imageSizes';
 
 /** inTable: an action on the table the cursor is in, offered only there (and Table itself only outside one). */
 export interface BlockCommand { id: string; label: string; shortcut: string; icon: string; keywords: string; run: (editor: Editor) => void; inTable?: true }
@@ -554,12 +556,14 @@ export function insertImages(editor: Editor, files: File[], upload: ImageUploade
     try {
       if (file.size > MAX_FILE_BYTES) throw new Error(t('docs.upload.overLimit', { name: file.name }));
       const src = await upload(file), image = mediaTypeOf(file).startsWith('image/');
+      let size: { width: number; height: number } | null = null;
       if (image) {
         const loading = new globalThis.Image();
         loading.src = src;
         await loading.decode().catch(() => undefined);
+        if (loading.naturalWidth > 0 && loading.naturalHeight > 0) size = { width: loading.naturalWidth, height: loading.naturalHeight };
       }
-      node = image ? { type: 'image', attrs: { src, alt: file.name } } : { type: 'fileAttachment', attrs: { src, name: file.name || 'File', size: file.size } };
+      node = image ? { type: 'image', attrs: { src, alt: file.name, ...size } } : { type: 'fileAttachment', attrs: { src, name: file.name || 'File', size: file.size } };
     } catch (error) {
       onError(error);
     }
@@ -775,15 +779,7 @@ function linkKey(options: RichOptions) {
   });
 }
 
-/** An http(s) or mailto link from what someone typed; bare domains get https. */
-export function linkHref(input: string): string | null {
-  const value = input.trim();
-  if (!value) return null;
-  if (/^(https?:\/\/|mailto:)/i.test(value)) return value;
-  if (/^localhost(:\d+)?(\/\S*)?$/.test(value)) return `http://${value}`;
-  if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(value)) return `https://${value}`;
-  return null;
-}
+export { linkHref };
 
 /** A whole link in the document: where it starts and ends, and where it goes. */
 export interface LinkSpan { from: number; to: number; href: string }
@@ -824,11 +820,27 @@ export const RawBlock = Node.create({
   renderHTML({ HTMLAttributes }) { return ['pre', mergeAttributes(HTMLAttributes, { 'data-raw': '', class: 'docs-raw-block' }), ['code', 0]]; },
 });
 
+/**
+ * A picture drawn with its width and height, from the document (pictures added since they carry it) or from what this
+ * Mac saw (imageSizes.ts), so its space is held before it loads and the text under it doesn't move when it does.
+ */
+const SizedImage = Image.extend({
+  renderHTML({ HTMLAttributes }) {
+    return ['img', sized(HTMLAttributes)];
+  },
+});
+
+function sized(attrs: Record<string, unknown>): Record<string, unknown> {
+  if (Number(attrs.width) > 0 && Number(attrs.height) > 0) return attrs;
+  const size = imageSize(String(attrs.src ?? ''));
+  return size ? { ...attrs, width: size[0], height: size[1] } : attrs;
+}
+
 /** A file's pictures: a web address shows the picture; a path on this Mac (./shot.png) shows its name, and stays as written. */
 const LocalImage = Image.extend({
   renderHTML({ HTMLAttributes }) {
     const src = String(HTMLAttributes.src ?? '');
-    if (/^(https?:|data:)/i.test(src)) return ['img', HTMLAttributes];
+    if (/^(https?:|data:)/i.test(src)) return ['img', sized(HTMLAttributes)];
     return ['figure', { class: 'docs-image-local', title: src }, String(HTMLAttributes.alt || src.split('/').pop() || src)];
   },
 });
@@ -919,7 +931,7 @@ export function documentExtensions(onSlash: (state: SlashState | null) => void, 
   return [
     StarterKit.configure({ heading: { levels: file ? [1, 2, 3, 4, 5, 6] : [1, 2, 3] }, link: { openOnClick: true, autolink: true, linkOnPaste: true, defaultProtocol: 'https', protocols: ['mailto'] } }),
     Placeholder.configure({ placeholder: () => options.placeholder ?? t('docs.placeholder') }),
-    (file ? LocalImage : Image).configure({ inline: false, allowBase64: false }),
+    (file ? LocalImage : SizedImage).configure({ inline: false, allowBase64: false }),
     ...(file ? [RawBlock] : []),
     fileAttachment(options),
     imageUpload(options),

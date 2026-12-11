@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GAP, GRACE, inTriangle, MARGIN, OPEN_DELAY, placeSubmenu, safeTriangle, SubmenuIntent, type Box, type Side } from './submenuIntent';
+import { GAP, GRACE, inTriangle, MARGIN, OPEN_DELAY, placeBelow, placeSubmenu, placeUnder, safeTriangle, SubmenuIntent, type Box, type Side } from './submenuIntent';
 
 const view = { width: 1200, height: 800 };
 const size = { width: 240, height: 200 };
@@ -26,6 +26,18 @@ describe('placing the card', () => {
     const placed = placeSubmenu(box(150, 160, 232, 28), box(146, 100, 240, 300), size, narrow);
     expect(placed.side).toBe('right');
     expect(placed.left + size.width).toBeLessThanOrEqual(narrow.width - MARGIN);
+  });
+
+  it('opens under a pill, left edges level, and above it when the bottom has no room', () => {
+    expect(placeBelow(box(300, 400, 90, 26), size, view)).toEqual({ left: 300, top: 426 + GAP, side: 'right' });
+    expect(placeBelow(box(300, 700, 90, 26), size, view)).toEqual({ left: 300, top: 700 - GAP - 200, side: 'right' });
+    expect(placeBelow(box(1100, 400, 90, 26), size, view).left).toBe(view.width - size.width - MARGIN);
+  });
+
+  it('hangs a property card from its pill by the right edge when the left edges cannot be level', () => {
+    expect(placeUnder(box(300, 400, 90, 26), size, view)).toEqual({ left: 300, top: 426 + GAP, side: 'right' });
+    expect(placeUnder(box(1000, 400, 180, 26), size, view)).toEqual({ left: 1180 - 240, top: 426 + GAP, side: 'right' });
+    expect(placeUnder(box(10, 400, 100, 26), { width: 1190, height: 200 }, view).left).toBe(MARGIN);
   });
 });
 

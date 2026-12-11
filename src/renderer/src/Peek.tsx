@@ -1,12 +1,13 @@
 // Hold Space over a task to peek at it without opening its page.
 import { useLayoutEffect, useState, type ReactElement } from 'react';
-import { dur, longDate } from '../../shared/time';
+import { longDate } from '../../shared/time';
 import { idOf, PRIO_KEY, STATUS_KEY } from '../../shared/types';
 import { useT } from '../../shared/i18n/react';
 import { useModel } from './data';
 import { Dot, I, PrioIcon, StatusIcon } from './icons';
 import { useUI } from './store';
 import { notesText } from '../../shared/documentContent';
+import { finished, taskProgress } from '../../shared/tasksModel';
 
 export function Peek(): ReactElement | null {
   const ui = useUI(), m = useModel(), t = useT(), task = m.task(ui.peek);
@@ -20,7 +21,11 @@ export function Peek(): ReactElement | null {
     setPos({ left: Math.max(12, Math.min(r.left + 40, window.innerWidth - w - 12)), top: below ? r.bottom + 6 : Math.max(12, r.top - h - 6) });
   }, [task]);
   if (!task || !pos) return null;
-  const done = task.checklist.filter((x) => x.done).length, when = m.whenLabel(task);
+  const when = m.whenLabel(task), p = taskProgress(m, task);
+  const subs = [
+    ...m.children(task._id).map((c) => ({ key: c._id, text: c.title, done: finished(c), date: m.sessionOf(c)?.day ?? c.day ?? c.due })),
+    ...task.checklist.map((it, i) => ({ key: String(i), text: it.text, done: it.done, date: it.date })),
+  ];
   return (
     <div className="pop peek" style={pos} role="dialog" aria-label={t('tasks.peek.label', { title: task.title })}>
       <div className="peek-id">
@@ -52,25 +57,21 @@ export function Peek(): ReactElement | null {
             {when}
           </span>
         ) : null}
-        <span>
-          {I.len}
-          {dur(task.length)}
-        </span>
       </div>
       {task.notes ? <div className="peek-notes">{notesText(task.notes)}</div> : null}
-      {task.checklist.length ? (
+      {subs.length ? (
         <div className="peek-subs">
           <div className="peek-lab">
-            {t('tasks.subtasks')} {done}/{task.checklist.length}
+            {t('tasks.subtasks')} {p.done}/{p.total}
           </div>
-          {task.checklist.slice(0, 5).map((it, i) => (
-            <div key={i} className={`peek-sub ${it.done ? 'on' : ''}`}>
+          {subs.slice(0, 5).map((it) => (
+            <div key={it.key} className={`peek-sub ${it.done ? 'on' : ''}`}>
               <span className={`cb ${it.done ? 'on' : ''}`} />
               <span className="t">{it.text}</span>
               {it.date ? <span className="d">{longDate(it.date)}</span> : null}
             </div>
           ))}
-          {task.checklist.length > 5 ? <div className="peek-more">{t('tasks.peek.more', { count: task.checklist.length - 5 })}</div> : null}
+          {subs.length > 5 ? <div className="peek-more">{t('tasks.peek.more', { count: subs.length - 5 })}</div> : null}
         </div>
       ) : null}
     </div>

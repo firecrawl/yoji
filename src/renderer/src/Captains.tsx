@@ -23,7 +23,7 @@ import { bridge } from './platform';
 import { Downloadable } from './download';
 import { originalLink } from '../../shared/downloads';
 import { keepPreview, UploadChips, useUploads, type Uploads } from './uploads';
-import { DropPane, useDropInto } from './paneDrop';
+import { useFileDropTarget } from './paneDrop';
 import { captainDraftKey, useDraft, useDraftFocus } from '../../shared/drafts';
 import { drafts, draftSync, useKeepCaret } from './drafts';
 import { cardDraftKey, focusedCard, useHeldCards, writingIn } from './cardDrafts';
@@ -457,9 +457,10 @@ function CaptainComposer({ id, draftKey, box, ups, block, models, send, tagsRef 
   useImperativeHandle(tagsRef, () => tags);
   const dictation = useDictation(box, text, setText), listening = dictation.voice.state.phase !== 'idle' && dictation.voice.state.phase !== 'error';
   useEffect(() => dictation.voice.discard(), [id]);
-  useDropInto((files) => (ups.add(files), box.current?.focus()));
+  const reply = useRef<HTMLDivElement>(null);
+  const drop = useFileDropTarget(reply, (files) => (ups.add(files), box.current?.focus()));
   return (
-    <div className="ibx-reply cap-reply cap-reply-beta">
+    <div ref={reply} className={`ibx-reply cap-reply cap-reply-beta${drop ? ' file-drop' : ''}`}>
       <div className="ibx-reply-main">
         <UploadChips up={ups} />
         <ChannelPicker tags={tags} />
@@ -701,7 +702,7 @@ export function CaptainPane({ id, fallback, source, onChanged, via, thread = fal
   const capId = c?.id, capName = c?.name;
   const media = useMemo((): NoteMedia => ({ source, captainId: id, onShow: setShownMedia, captains: capId === undefined || capName === undefined ? [] : [{ id: capId, name: capName }], drive }), [source, id, capId, capName, drive]);
   return (
-    <DropPane className="ibx-pane ag-pane" label={c?.name ?? 'Captain'}>
+    <article className="ibx-pane ag-pane" aria-label={c?.name ?? 'Captain'}>
       <AgentPaneHead face={c ? <CaptainFace c={c} size={20} /> : null} title={c?.name ?? 'Captain'} via={via}>
         {c ? <span className="cap-status">{c.crewCount ? t('agents.captain.withCrew', { status: CAPTAIN_STATUS[c.status], count: c.crewCount }) : CAPTAIN_STATUS[c.status]}</span> : null}
         {extra}
@@ -779,6 +780,6 @@ export function CaptainPane({ id, fallback, source, onChanged, via, thread = fal
       <AgentButton />
       {shownMedia ? <Lightbox images={shownMedia.images} start={shownMedia.start} onClose={() => setShownMedia(null)} /> : null}
       {crewMenu ? <Menu x={crewMenu.x} y={crewMenu.y} sections={[[{ label: t('agents.captain.markAnswered'), icon: I.check, keys: ['A'], run: () => void markCrew(crewMenu.id) }, { label: t('agents.captain.openInCapy'), icon: externalIcon, keys: ['O'], run: () => openExternal(captainUrl(crewMenu.id)) }]]} onClose={() => setCrewMenu(null)} /> : null}
-    </DropPane>
+    </article>
   );
 }

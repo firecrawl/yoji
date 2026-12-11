@@ -3,6 +3,7 @@
 // is sent as <#id|name> (src/shared/channelTags.ts). With no Slack connection, # is just a #.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { channelChips, channelQuery, channelRuns, chipAt, findChannels, fromChannelIds, taggedRuns, withChannelIds, type Channel } from '../../shared/channelTags';
+import { mentionChips, type Mention } from '../../shared/agentMentions';
 import { useT } from '../../shared/i18n/react';
 import { useSlackChannels, type ChannelsState } from '../../shared/slackChannels';
 import { I } from './icons';
@@ -150,9 +151,11 @@ export function ChannelPicker({ tags }: { tags: ChannelTags }): ReactElement | n
  * the caret and selection stay the textarea's own. Without chips in the text the copy isn't drawn and the field is
  * as it was.
  */
-export function ChipField({ tags, children }: { tags: ChannelTags; children: ReactElement }): ReactElement {
+export function ChipField({ tags, children, mentions }: { tags: ChannelTags; children: ReactElement; mentions?: { picked: readonly Mention[]; runs: (text: string, plain: (text: string) => ReactNode) => ReactNode } }): ReactElement {
   const mirror = useRef<HTMLDivElement>(null);
-  const chips = tags.on && tags.picked.length > 0 && channelChips(tags.text, tags.picked).length > 0;
+  const named = !!mentions && mentionChips(tags.text, mentions.picked).length > 0;
+  const chips = named || (tags.on && tags.picked.length > 0 && channelChips(tags.text, tags.picked).length > 0);
+  const plain = (text: string) => (tags.on && tags.picked.length ? chipRuns(text, tags.picked) : text);
   useEffect(() => {
     const el = tags.box.current;
     if (!chips || !el) return;
@@ -165,7 +168,7 @@ export function ChipField({ tags, children }: { tags: ChannelTags; children: Rea
     <div className={`ibx-ta ch-ta ${chips ? 'chips' : ''}`} onFocus={tags.on ? tags.wanted : undefined}>
       {chips ? (
         <div className="ibx-ta-mirror" ref={mirror} dir="auto" aria-hidden="true">
-          {chipRuns(tags.text, tags.picked)}
+          {named ? mentions!.runs(tags.text, plain) : chipRuns(tags.text, tags.picked)}
           {'\u200b'}
         </div>
       ) : null}

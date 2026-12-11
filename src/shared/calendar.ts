@@ -6,7 +6,7 @@ import type { Model } from './model';
 import type { NewTask, Op } from './ops';
 import { parseQuick } from './parse';
 import { locale, t } from './i18n';
-import { addDays, capitalize, monthName, monthYear, tshort, weekCol, weekStartOf } from './time';
+import { addDays, capitalize, longWeekdayMonthDay, monthName, monthYear, tshort, weekCol, weekStartOf } from './time';
 import type { ChecklistItem, Session, Task } from './types';
 
 /** A date the calendar was moved to, kept in memory with the day that was today when it moved. */
@@ -80,6 +80,22 @@ export function monthGrid(anchor: Date): Date[] {
 /** "October 2026", or "Oct – Nov 2026" when the range crosses a month. */
 export const rangeTitle = (first: Date, last: Date): string =>
   first.getMonth() === last.getMonth() ? capitalize(monthYear(first)) : capitalize(monthRange(first, last));
+
+/**
+ * Every title a calendar view can show in the current language, one per shape: each month, each month boundary a week
+ * can cross (December into January too), and each weekday in each month with a two digit date. The header reserves
+ * the widest, so paging never moves what sits after the title. Digits are tabular there, so the year doesn't matter.
+ */
+export function viewTitles(view: 'day' | 'week' | 'month', year = 2026): string[] {
+  const at = (m: number, d: number) => new Date(year, m, d), months = Array.from({ length: 12 }, (_, m) => m);
+  const all =
+    view === 'month'
+      ? months.map((m) => capitalize(monthYear(at(m, 1))))
+      : view === 'week'
+      ? months.flatMap((m) => [rangeTitle(at(m, 1), at(m, 7)), rangeTitle(at(m, 28), at(m + 1, 3))])
+      : months.flatMap((m) => Array.from({ length: 7 }, (_, i) => capitalize(longWeekdayMonthDay(at(m, 10 + i)))));
+  return [...new Set(all)];
+}
 
 /** "Oct – Nov 2026" through Intl's range format, or the two month names and the year where the runtime has none (Hermes). */
 function monthRange(first: Date, last: Date): string {

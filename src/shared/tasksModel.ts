@@ -1,6 +1,5 @@
 // The Tasks view's grouping, ordering and filters, shared by the list and the board on desktop and mobile.
 import type { Model } from './model';
-import { isOverdue } from './ops';
 import { addDays, fromKey, nowMin, todayKey } from './time';
 import { t } from './i18n';
 import { PRIO_KEY, STATUS_KEY, type ChecklistItem, type Status, type Task } from './types';
@@ -90,7 +89,7 @@ export function passes(m: Model, t: Task, f: Filters | undefined, today = todayK
   if (f.date.length) {
     const d = m.whenDay(t), week = addDays(fromKey(today), 7);
     const hit = f.date.some((k) =>
-      k === 'overdue' ? m.overdue(t) : k === 'today' ? d === today : k === 'week' ? !!d && d >= today && fromKey(d) < week : !d,
+      k === 'overdue' ? m.overdue(t, today) : k === 'today' ? d === today : k === 'week' ? !!d && d >= today && fromKey(d) < week : !d,
     );
     if (!hit) return false;
   }
@@ -103,13 +102,13 @@ export const filterCount = (f: Filters): number => f.status.length + f.prio.leng
 export const rankOf = (t: Task): number => t.rank ?? t.num * 1024;
 
 /** Tasks in the current tag, project and filters, whatever their status. */
-function inView(m: Model, ui: Pick<TaskView, 'tag'> & Partial<Pick<TaskView, 'filters' | 'project' | 'pjTab'>>): Task[] {
+function inView(m: Model, ui: Pick<TaskView, 'tag'> & Partial<Pick<TaskView, 'filters' | 'project' | 'pjTab'>>, today = todayKey()): Task[] {
   const project = ui.project || overviewTab(m, ui);
-  return m.tasks.filter((t) => (!ui.tag || t.tags.includes(ui.tag)) && (!project || t.project === project) && passes(m, t, ui.filters));
+  return m.tasks.filter((t) => !m.parentOf(t) && (!ui.tag || t.tags.includes(ui.tag)) && (!project || t.project === project) && passes(m, t, ui.filters, today));
 }
 
-export function visibleTasks(m: Model, ui: Pick<TaskView, 'tag' | 'hidden'> & Partial<Pick<TaskView, 'filters' | 'project' | 'pjTab'>>): Task[] {
-  return inView(m, ui).filter((t) => !ui.hidden.includes(t.status));
+export function visibleTasks(m: Model, ui: Pick<TaskView, 'tag' | 'hidden'> & Partial<Pick<TaskView, 'filters' | 'project' | 'pjTab'>>, today = todayKey()): Task[] {
+  return inView(m, ui, today).filter((t) => !ui.hidden.includes(t.status));
 }
 
 /** What the Tasks list opened from the sidebar (or the phone's All tasks) shows: its project tab, filters and hidden statuses, with no tag or project page. */
@@ -117,7 +116,7 @@ export type TasksScope = Pick<TaskView, 'hidden'> & Partial<Pick<TaskView, 'filt
 
 /** The overdue tasks that list shows, so "N overdue" counts only tasks you can find there. */
 export function overdueInView(m: Model, scope: TasksScope, today = todayKey(), now = nowMin()): Task[] {
-  return visibleTasks(m, { tag: null, project: null, hidden: scope.hidden, filters: scope.filters, pjTab: scope.pjTab }).filter((t) => isOverdue(t, m.sessionOf(t), today, now));
+  return visibleTasks(m, { tag: null, project: null, hidden: scope.hidden, filters: scope.filters, pjTab: scope.pjTab }, today).filter((t) => m.overdue(t, today, now));
 }
 
 /** The Hidden tray: each hidden status that holds tasks in this view, with how many. */
@@ -278,6 +277,16 @@ export function movedSubtask<T>(list: readonly T[], from: number, to: number): T
   return next;
 }
 
+/**
+ * ⌥↑ / ⌥↓ on the subtask at `from` of `count`: the slot (as movedSubtask counts it) that puts it past its neighbour,
+ * and the index it ends up at; null at either end.
+ */
+export function nudgedSubtask(count: number, from: number, dir: 1 | -1): { to: number; at: number } | null {
+  const next = from + dir;
+  if (from < 0 || from >= count || next < 0 || next >= count) return null;
+  return dir > 0 ? { to: next + 1, at: next } : { to: next, at: next };
+}
+
 /** Ticks a subtask off, or reopens it as Todo. */
 export const toggledSubtask = (it: ChecklistItem): ChecklistItem => withSubtaskStatus(it, it.done ? 'todo' : 'done');
 
@@ -287,6 +296,31 @@ export function subtaskProgress(items: readonly { done: boolean }[]): { done: nu
   return { done, total, ratio: total ? done / total : 0 };
 }
 
+/** Whether a subtask counts as finished: Done or Canceled. */
+export const finished = (t: Pick<Task, 'status'>): boolean => t.status === 'done' || t.status === 'canceled';
+
+/** How far through its subtasks a task is: its subtasks, then any checklist items it still has from before subtasks were tasks. */
+/** What a task's progress counts: its subtasks, then any checklist items left from before subtasks were tasks. */
+export const progressItems = (m: Model, t: Task): { done: boolean }[] => [...m.children(t._id).map((c) => ({ done: finished(c) })), ...t.checklist];
+
+export const taskProgress = (m: Model, t: Task): { done: number; total: number; ratio: number } =>
+  subtaskProgress([...m.children(t._id).map((c) => ({ done: finished(c) })), ...t.checklist]);
+
+/**
+ * The rank that puts the subtask at `from` into slot `to` (0 is first, `length` is last, counted before the move) among
+ * its siblings in order: halfway between its new neighbours, or one past the end.
+ */
+export function rankAt(siblings: readonly Pick<Task, 'rank' | 'num'>[], from: number, to: number): number | null {
+  if (to === from || to === from + 1) return null;
+  const rest = siblings.filter((_, i) => i !== from), at = to > from ? to - 1 : to;
+  const r = (x: Pick<Task, 'rank' | 'num'> | undefined) => (x ? x.rank ?? x.num : undefined);
+  const before = r(rest[at - 1]), after = r(rest[at]);
+  if (before === undefined && after === undefined) return null;
+  if (before === undefined) return after! - 1;
+  if (after === undefined) return before + 1;
+  return (before + after) / 2;
+}
+
 /** Task ids in display order, skipping collapsed groups (for J/K). */
 export function flatRows(m: Model, ui: View & Pick<TaskView, 'collapsed' | 'layout'>): string[] {
   return groups(m, ui)
@@ -294,9 +328,9 @@ export function flatRows(m: Model, ui: View & Pick<TaskView, 'collapsed' | 'layo
     .flatMap((g) => g.items.map((t) => t._id));
 }
 
-/** The list's rows in the order shown: each task, then its subtask rows (as "<task id>:<index>") while subtasks show and it isn't folded. */
+/** The list's rows in the order shown: each task, then its subtasks (their own ids, then any checklist items as "<task id>:<index>") while subtasks show and it isn't folded. */
 export function listRows(m: Model, ui: View & Pick<TaskView, 'collapsed' | 'layout'> & { showSubtasks: boolean; folded: Record<string, boolean> }): string[] {
   return groups(m, ui)
     .filter((g) => ui.layout === 'board' || !groupShut(ui.collapsed, g))
-    .flatMap((g) => g.items.flatMap((t) => [t._id, ...(ui.layout === 'list' && ui.showSubtasks && !ui.folded[t._id] ? t.checklist.map((_, i) => `${t._id}:${i}`) : [])]));
+    .flatMap((g) => g.items.flatMap((t) => [t._id, ...(ui.layout === 'list' && ui.showSubtasks && !ui.folded[t._id] ? [...m.children(t._id).map((c) => c._id), ...t.checklist.map((_, i) => `${t._id}:${i}`)] : [])]));
 }

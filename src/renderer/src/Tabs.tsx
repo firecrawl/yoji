@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, 
 import { flushSync } from 'react-dom';
 import { I, ProjectIcon, StatusIcon } from './icons';
 import { GridIcon } from './agentsUi';
-import { activeRoute, dragSlot, pageKey, routeKey, tabAt, tabShortcut, type TabRoute, type TabView } from './tabsModel';
+import { activeRoute, dragSlot, pageKey, routeKey, stripKeyTarget, tabAt, tabShortcut, type TabRoute, type TabView } from './tabsModel';
 import { tabsStore } from './tabsStore';
 import { useModel } from './data';
 import { fileName, filePathOf, isFileDocument } from './MarkdownView';
@@ -259,11 +259,11 @@ export function Tabs({ onNavigate, documents = [], chats = [], shortcutsEnabled 
         event.preventDefault();
         event.stopPropagation();
       }} onKeyDown={(event) => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        const next = stripKeyTarget(state, event.key);
+        if (next === null) return;
         event.preventDefault();
         event.stopPropagation();
-        const index = state.tabs.findIndex((route) => routeKey(route) === state.active);
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? state.tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + state.tabs.length) % state.tabs.length;
         tabsStore.select(routeKey(state.tabs[next]));
         root.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
       }}>

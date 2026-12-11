@@ -11,7 +11,7 @@
 .acct-sw .ci{width:28px}
 .acct-back .ci{display:grid;place-items:center;flex:none;color:var(--icon)}
 .acct-back:hover{background:var(--sec);color:var(--text-2)}
-.ctxm .opt.acct-row{height:auto;min-height:44px;padding:7px 10px;gap:10px}
+.ctxm .opt.acct-row{height:auto;min-height:44px;padding:7px 8px 7px 10px;gap:10px}
 .acct-av{flex:none;display:grid;place-items:center}
 .acct-row .acct-t{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .acct-row .acct-t b{font-weight:500;line-height:16px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

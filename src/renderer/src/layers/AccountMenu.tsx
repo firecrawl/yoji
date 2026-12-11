@@ -8,6 +8,7 @@ import { showKeys } from '../actions';
 import { I } from '../icons';
 import { accountChord, inElectron, keyCap } from '../platform';
 import { closeTop, openSettings } from '../store';
+import { RowEnd } from './Submenu';
 import { useT } from '../../../shared/i18n/react';
 
 interface Item {
@@ -128,13 +129,7 @@ export function AccountMenu({ left, bottom }: { left: number; bottom: number }):
                 >
                   <span className={it.cls ? 'acct-av' : 'ci'}>{it.icon}</span>
                   <span className={it.cls ? 'acct-t' : 'lab'}>{it.label}</span>
-                  <span className="keys">
-                    {(it.keys ?? []).map((k, j) => (
-                      <kbd key={j}>{keyCap(k)}</kbd>
-                    ))}
-                  </span>
-                  {it.cls ? <span className="ctx-check">{it.on ? I.check : null}</span> : null}
-                  {it.opens ? <span className="ctx-more">{chevron('right')}</span> : null}
+                  <RowEnd check={!!it.on} slot={it.cls ? 'ctx-check' : undefined} keys={(it.keys ?? []).map((k, j) => <kbd key={j}>{keyCap(k)}</kbd>)} more={!!it.opens} moreRoom={items.some((x) => x.opens)} />
                 </button>
               ),
             )}

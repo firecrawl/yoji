@@ -185,6 +185,59 @@ export const agentSlackDelete = (c: AgentConn, messageId: string, cardId: string
 export const agentDeleteChat = (c: AgentConn, chatId: string) => c.client.mutation(api.agent.deleteChat, { chatId });
 export const agentStop = (c: AgentConn, chatId: string, stop?: { messageId: string; seen: { steps: number; cards: number; at: number } }) => c.client.mutation(api.agent.stop, { chatId, ...stop });
 
+/* ---------- proposals you review in the document ---------- */
+
+export type DocReviewRow = FunctionReturnType<typeof api.agentReview.forDocument>[number];
+
+/** The proposals waiting for review in a document, newest first. */
+export function useDocReviews(conn: AgentConn | null, doc: string | null): DocReviewRow[] | undefined {
+  const store = useMemo(() => watch(conn, api.agentReview.forDocument, doc ? { doc } : null), [conn, doc]);
+  return useSyncExternalStore(store.subscribe, store.get);
+}
+
+/** A proposal's own key in the page: its message and card. */
+export const reviewId = (messageId: string, cardId: string): string => messageId + ':' + cardId;
+const reviewParts = (id: string) => { const at = id.lastIndexOf(':'); return { messageId: id.slice(0, at), cardId: id.slice(at + 1) }; };
+const hunkNumber = (key: string) => Number(key.slice(key.lastIndexOf(':') + 1));
+
+/** Accepts or rejects hunks of a proposal in one document: one step, answered with its id and the hunks that were stale. */
+export async function reviewDecide(c: AgentConn, id: string, doc: string, decision: 'accept' | 'reject', hunks: number[]): Promise<{ ok: boolean; step: string | null; stale: number[] }> {
+  const r = await c.client.mutation(decision === 'accept' ? api.agentReview.accept : api.agentReview.reject, { ...reviewParts(id), doc, hunks });
+  return { ok: r.ok, step: r.step, stale: r.stale.map(hunkNumber) };
+}
+/** Takes a review step back: what it accepted leaves the document and its hunks wait for review again. */
+export const reviewUndo = (c: AgentConn, id: string, step: string) => c.client.mutation(api.agentReview.undoStep, { ...reviewParts(id), step }).then((r) => r.ok);
+
+/** Where a proposal reviewed in the page stands, for its chat card. */
+export function reviewFace(card: Pick<AgentCard, 'state' | 'review' | 'decided'>): { title: string; status: string; state: 'waiting' | 'partly' | 'applied' | 'rejected' | 'undone'; doc: string | null } {
+  const docs = card.review ?? [], count = docs.reduce((n, r) => n + r.hunks, 0), decided = card.decided ?? [];
+  const accepted = decided.filter((d) => d.state === 'accepted').length, rejected = decided.length - accepted;
+  const title = docs.length === 1 ? t('agents.review.edits', { count, doc: docs[0]!.title }) : t('agents.review.editsDocs', { count, docs: docs.length });
+  const doc = docs[0]?.doc ?? null;
+  if (card.state === 'undone') return { title, status: t('agents.change.undone'), state: 'undone', doc };
+  if (card.state === 'proposed') return accepted ? { title, status: t('agents.review.partly', { done: accepted, count }), state: 'partly', doc } : rejected ? { title, status: t('agents.review.partlyRejected', { done: rejected, count }), state: 'waiting', doc } : { title, status: t('agents.review.waiting'), state: 'waiting', doc };
+  if (!accepted) return { title, status: t('agents.review.rejected'), state: 'rejected', doc };
+  return rejected ? { title, status: t('agents.review.mixed', { accepted, rejected }), state: 'partly', doc } : { title, status: t('agents.review.applied'), state: 'applied', doc };
+}
+
+/** A press on a proposal's chat card: the document it opens, and the proposal to bring to its first hunk there. */
+export interface ReviewFocus { doc: string; review: string; at: number }
+let reviewFocus: ReviewFocus | null = null;
+const focusListeners = new Set<() => void>();
+export function requestReviewFocus(doc: string, messageId: string, cardId: string): void {
+  reviewFocus = { doc, review: reviewId(messageId, cardId), at: Date.now() };
+  for (const l of focusListeners) l();
+}
+/** The latest card press, until the document it names takes it (clearReviewFocus). */
+export function useReviewFocus(): ReviewFocus | null {
+  return useSyncExternalStore((l) => { focusListeners.add(l); return () => void focusListeners.delete(l); }, () => reviewFocus);
+}
+export function clearReviewFocus(at: number): void {
+  if (reviewFocus?.at !== at) return;
+  reviewFocus = null;
+  for (const l of focusListeners) l();
+}
+
 /* ---------- which chat is open ---------- */
 
 let openChat: string | null = null;

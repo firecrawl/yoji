@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { commands, ui, layer, hovered, setUI, settings, closeTop } = vi.hoisted(() => ({
+const { commands, ui, layer, hovered, setUI, settings, closeTop, found } = vi.hoisted(() => ({
   hovered: { current: [] as { dataset: Record<string, string> }[] },
   setUI: vi.fn(),
   closeTop: vi.fn(),
   settings: { openSettings: vi.fn(), toggleSidebar: vi.fn(), toggleFlight: vi.fn() },
   commands: Object.fromEntries([
-    'openAgents', 'addToBlock', 'boardStep', 'copyId', 'delSel', 'goPage', 'goToday', 'moveSel', 'openCmdk', 'openFilters', 'openQuick', 'openSel', 'pick', 'pickAll', 'pickSubtaskDate', 'removeFromCalendar', 'renameSel', 'renameSubtask', 'shiftView', 'showKeys', 'toggleDone', 'toggleLayout', 'togglePick', 'setCalView', 'undo',
+    'openAgents', 'addToBlock', 'boardStep', 'clearPicks', 'copyId', 'delSel', 'goPage', 'goToday', 'moveSel', 'openCmdk', 'openFilters', 'openQuick', 'openSel', 'pick', 'pickAll', 'pickSubtaskDate', 'removeFromCalendar', 'renameSel', 'renameSubtask', 'shiftView', 'showKeys', 'toggleDone', 'toggleLayout', 'togglePick', 'setCalView', 'undo',
   ].map((name) => [name, vi.fn()])),
   ui: { page: 'cal', flight: false, layers: [], sel: null as null | { kind: string; id: string }, picked: [] as string[], peek: null, editing: null },
   layer: { current: null as { kind: string } | null },
+  found: { current: null as string | null },
 }));
 
 vi.mock('./actions', () => commands);
@@ -44,12 +45,14 @@ beforeEach(() => {
   ui.flight = false;
   ui.flightOffered = true;
   layer.current = null;
+  found.current = null;
   ui.sel = null;
   hovered.current = [];
   vi.stubGlobal('document', {
     addEventListener: (type: string, fn: (event: unknown) => void) => handlers.set(type, fn),
     removeEventListener: (type: string) => handlers.delete(type),
     querySelectorAll: () => hovered.current,
+    querySelector: (selector: string) => (found.current && selector.split(', ').includes(found.current) ? {} : null),
   });
   cleanup = installKeyboard();
 });
@@ -94,6 +97,54 @@ describe('calendar deletion shortcuts', () => {
   it.each([{ repeat: true }, { defaultPrevented: true }, { isComposing: true }, { altKey: true }, { shiftKey: true }])('ignores protected keyboard input %j', (options) => {
     press('Backspace', options);
     expect(commands.removeFromCalendar).not.toHaveBeenCalled();
+  });
+});
+
+describe('calendar paging keys', () => {
+  it.each([['ArrowLeft', -1], ['ArrowRight', 1]] as const)('pages the calendar with %s, like the arrow buttons', (key, n) => {
+    const event = press(key);
+    expect(commands.shiftView).toHaveBeenCalledExactlyOnceWith(n);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it('pages from a focused tab, since the tab strip passes ← and → on to the calendar', () => {
+    press('ArrowRight', { target: { closest: (selector: string) => (selector.includes('.tabs-strip') ? {} : null) } });
+    expect(commands.shiftView).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it.each(['input', 'textarea', '[contenteditable]', '[role="combobox"]'])('leaves the keys to a focused %s', (field) => {
+    press('ArrowLeft', { target: { closest: (selector: string) => selector.split(',').includes(field) } });
+    expect(commands.shiftView).not.toHaveBeenCalled();
+  });
+
+  it.each(['popover', 'modal'])('leaves the keys to an open %s (menus, pickers and the session editor)', (kind) => {
+    layer.current = { kind };
+    const event = press('ArrowRight');
+    expect(commands.shiftView).not.toHaveBeenCalled();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it.each(['.xev-pop', '#cal-card:focus-within'])('leaves the keys to %s', (selector) => {
+    found.current = selector;
+    press('ArrowLeft');
+    expect(commands.shiftView).not.toHaveBeenCalled();
+  });
+
+  it.each(['moving', 'lift', 'ghost', 'pill'] as const)('does not page in the middle of a drag (%s)', (key) => {
+    (ui as Record<string, unknown>)[key] = 'x';
+    press('ArrowLeft');
+    (ui as Record<string, unknown>)[key] = null;
+    expect(commands.shiftView).not.toHaveBeenCalled();
+  });
+
+  it.each([{ metaKey: true }, { altKey: true }, { ctrlKey: true }])('leaves modified arrows alone %j', (options) => {
+    press('ArrowRight', options);
+    expect(commands.shiftView).not.toHaveBeenCalled();
+  });
+
+  it('keeps T for today', () => {
+    press('t');
+    expect(commands.goToday).toHaveBeenCalledOnce();
   });
 });
 
@@ -355,3 +406,39 @@ describe('In flight key', () => {
   });
 });
 
+describe('keys on picked rows', () => {
+  beforeEach(() => {
+    ui.page = 'tasks';
+    ui.picked = ['t1', 't2', 't1:0'];
+  });
+  afterEach(() => {
+    ui.picked = [];
+  });
+
+  it('opens every property for the picks, whether or not the bulk bar shows it', () => {
+    const keys: [string, Record<string, unknown>, string][] = [
+      ['s', {}, 'status'],
+      ['D', { shiftKey: true }, 'when'],
+      ['h', {}, 'when'],
+      ['o', {}, 'owner'],
+      ['p', {}, 'prio'],
+      ['l', {}, 'tags'],
+      ['P', { shiftKey: true }, 'project'],
+    ];
+    for (const [key, mods, kind] of keys) {
+      commands.pick.mockClear();
+      press(key, mods);
+      expect(commands.pick, key).toHaveBeenCalledWith(kind);
+    }
+  });
+
+  it('deletes and copies the picks, and Escape clears them', () => {
+    press('Backspace', { metaKey: true });
+    expect(commands.delSel).toHaveBeenCalledOnce();
+    press('.', { metaKey: true });
+    press('.', { metaKey: true, shiftKey: true });
+    expect(commands.copyId.mock.calls).toEqual([[false], [true]]);
+    press('Escape');
+    expect(commands.clearPicks).toHaveBeenCalledOnce();
+  });
+});

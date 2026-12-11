@@ -1,5 +1,5 @@
 // Read-side helpers over a snapshot, ported from the mockup's "derived" section.
-import { isOverdue } from './ops';
+import { byRank, isOverdue } from './ops';
 import { t } from './i18n';
 import { dayLabel, fromKey, nowMin, todayKey } from './time';
 import { NEUTRAL, type Project, type Session, type Snapshot, type Tag, type Task } from './types';
@@ -19,6 +19,7 @@ export class Model {
   private readonly sessionMap = new Map<string, Session>();
   private readonly tagMap = new Map<string, Tag>();
   private readonly inSession = new Map<string, Task[]>();
+  private readonly kids = new Map<string, Task[]>();
 
   constructor(snap: Snapshot) {
     this.tasks = snap.tasks;
@@ -30,6 +31,13 @@ export class Model {
     for (const t of this.tasks) this.taskMap.set(t._id, t);
     for (const s of this.sessions) this.sessionMap.set(s._id, s);
     for (const g of this.tags) this.tagMap.set(g.name, g);
+    for (const t of this.tasks) {
+      if (!t.parent || !this.taskMap.has(t.parent)) continue;
+      const list = this.kids.get(t.parent);
+      if (list) list.push(t);
+      else this.kids.set(t.parent, [t]);
+    }
+    for (const list of this.kids.values()) list.sort(byRank);
     for (const t of this.tasks) {
       if (!t.sessionId || t.status === 'canceled') continue;
       const list = this.inSession.get(t.sessionId);
@@ -62,6 +70,16 @@ export class Model {
     return id ? this.taskMap.get(id) : undefined;
   }
 
+  /** A task's subtasks, in their order. */
+  children(id: string | null | undefined): Task[] {
+    return (id && this.kids.get(id)) || [];
+  }
+
+  /** The task a subtask belongs to, while that task is there; a subtask whose task is gone stands on its own. */
+  parentOf(t: Task | undefined): Task | undefined {
+    return t?.parent ? this.taskMap.get(t.parent) : undefined;
+  }
+
   session(id: string | null | undefined): Session | undefined {
     return id ? this.sessionMap.get(id) : undefined;
   }
@@ -84,8 +102,9 @@ export class Model {
     return s.day < tk || (s.day === tk && s.end <= nowMin());
   }
 
-  overdue(t: Task): boolean {
-    return isOverdue(t, this.sessionOf(t), todayKey(), nowMin());
+  /** The one overdue rule: the sidebar's "N overdue", the Overdue filter and every overdue mark read it. */
+  overdue(t: Task, today = todayKey(), now = nowMin()): boolean {
+    return isOverdue(t, this.sessionOf(t), today, now);
   }
 
   overCount(): number {

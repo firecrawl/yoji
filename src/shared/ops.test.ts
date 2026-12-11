@@ -179,9 +179,10 @@ describe('attach and detach', () => {
   it('creates a task with the subtasks kept from a draft', () => {
     const d = new Draft(), base = { title: 'Plan launch', status: 'todo' as const, priority: 0, tags: [], length: 60, notes: '', link: '' };
     const kept = keptSubtasks([{ text: ' Write brief ', on: true }, { text: 'Book shoot', on: false }, { text: '  ', on: true }]);
-    expect(kept).toEqual([{ text: 'Write brief', done: false }]);
-    const r = applyOp(d, { kind: 'createTask', task: { ...base, checklist: kept } }, env);
-    expect(d.task(r.taskId)!.checklist).toEqual([{ text: 'Write brief', done: false }]);
+    expect(kept).toEqual([{ title: 'Write brief' }]);
+    const r = applyOp(d, { kind: 'createTask', task: { ...base, subtasks: kept } }, env);
+    expect(d.task(r.taskId)!.checklist).toEqual([]);
+    expect(d.childrenOf(r.taskId!).map((c) => [d.task(c)!.title, d.task(c)!.parent])).toEqual([['Write brief', r.taskId]]);
   });
 });
 

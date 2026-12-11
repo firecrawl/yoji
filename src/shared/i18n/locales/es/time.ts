@@ -6,6 +6,7 @@ import type en from '../en/time';
 export default {
   'time.today': 'Hoy',
   'time.tomorrow': 'Mañana',
+  'time.endOfWeek': 'Final de la semana',
   'time.yesterday': 'Ayer',
   'time.at': 'a las {time}',
   'time.onAt': 'el {date} a las {time}',
@@ -17,6 +18,9 @@ export default {
   'time.ageM': '{n} min',
   'time.ageH': '{n} h',
   'time.ageD': '{n} d',
+  'time.ageW': '{n} sem',
+  'time.ageMo': '{n} mes',
+  'time.ageY': '{n} a',
   'time.justNow': 'justo ahora',
   'time.ago': 'hace {age}',
   // Leftovers that fell between the area batches; a first pass like the rest (../../REVIEW.md).

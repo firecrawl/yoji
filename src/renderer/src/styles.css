@@ -28,7 +28,7 @@
   --b1:oklch(100% 0 0/.08);--b2:oklch(100% 0 0/.12);--b3:oklch(100% 0 0/.16);
   --sec:oklch(100% 0 0/.08);--sec-h:oklch(100% 0 0/.11);--section:oklch(100% 0 0/.035);
   --tab-h:oklch(100% 0 0/.055);
-  --hl:oklch(100% 0 0/.04);--hover:oklch(100% 0 0/.04);--row-hover:oklch(100% 0 0/.025);--faint:oklch(100% 0 0/.02);--well:oklch(100% 0 0/.022);
+  --hl:oklch(100% 0 0/.04);--hover:oklch(100% 0 0/.04);--row-hover:oklch(100% 0 0/.038);--band:color-mix(in oklab,var(--text) 3.6%,var(--panel));--faint:oklch(100% 0 0/.02);--well:oklch(100% 0 0/.022);
   --hair:oklch(100% 0 0/.06);--shine:oklch(100% 0 0/.07);--flash:oklch(100% 0 0/.09);--thumb:oklch(100% 0 0/.1);--dash:oklch(100% 0 0/.2);
   --sunken:oklch(0% 0 0/.12);--scrim:oklch(0% 0 0/.45);
   --focus:oklch(100% 0 0/.2);--sel:oklch(100% 0 0/.06);
@@ -67,7 +67,7 @@
   --b1:oklch(0% 0 0/.085);--b2:oklch(0% 0 0/.12);--b3:oklch(0% 0 0/.2);
   --sec:oklch(0% 0 0/.055);--sec-h:oklch(0% 0 0/.08);--section:oklch(0% 0 0/.03);
   --tab-h:oklch(0% 0 0/.042);
-  --hl:oklch(100% 0 0/.7);--hover:oklch(0% 0 0/.03);--row-hover:oklch(0% 0 0/.022);--faint:oklch(0% 0 0/.018);--well:oklch(0% 0 0/.03);
+  --hl:oklch(100% 0 0/.7);--hover:oklch(0% 0 0/.03);--row-hover:oklch(0% 0 0/.035);--band:color-mix(in oklab,var(--text) 3.2%,var(--panel));--faint:oklch(0% 0 0/.018);--well:oklch(0% 0 0/.03);
   --hair:oklch(0% 0 0/.065);--shine:oklch(0% 0 0/.05);--flash:oklch(0% 0 0/.06);--thumb:oklch(0% 0 0/.16);--dash:oklch(0% 0 0/.2);
   --sunken:oklch(0% 0 0/.025);--scrim:oklch(0% 0 0/.2);
   --focus:oklch(0% 0 0/.24);--sel:oklch(0% 0 0/.045);
@@ -244,16 +244,21 @@ svg{display:block;flex:none}
 .tl > .grp,.tl > .psec,.tl > .hidden-tray{max-width:1100px}
 .grp:first-child{margin-top:10px}
 .grp + .grp{margin-top:6px}
-.gh{position:sticky;top:0;z-index:2;height:36px;display:flex;align-items:center;gap:10px;padding:0 14px 0 24px;background:var(--panel);font-size:13px;font-weight:500;cursor:pointer}
+.gh{position:sticky;top:0;z-index:2;isolation:isolate;height:36px;display:flex;align-items:center;gap:8px;padding:0 18px 0 40px;background:var(--panel);font-size:13px;font-weight:500;cursor:pointer}
+.gh::before{content:"";position:absolute;inset:2px 8px;border-radius:8px;background:var(--band);z-index:-1;pointer-events:none}
 .gh .chev{color:var(--text-3);transition:transform var(--dur-fast) var(--ease-standard);margin-left:-14px;width:10px}
 .grp.collapsed .chev{transform:rotate(-90deg)}
 .rows{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--dur-base) var(--ease-enter)}
 .rows>div{min-height:0;overflow:hidden}
 .grp.collapsed .rows{grid-template-rows:0fr}
-.gh .n{color:var(--text-3);font-weight:450;font-size:12.5px}
-.gh .add{margin-left:-4px;width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--text-3);opacity:0}
-.gh:hover .add{opacity:1}
-.gh .add:hover{background:var(--sec);color:var(--text)}
+.gh .n{color:var(--text-3);font-weight:450;font-size:13px;font-variant-numeric:tabular-nums}
+.gh .add{margin-left:-4px}
+.gh .add,.col-h .add{position:relative;width:24px;height:24px;display:grid;place-items:center;color:var(--text-3);opacity:0}
+.gh .add::before,.col-h .add::before{content:"";position:absolute;inset:3px;border-radius:5px;background:var(--section);opacity:0}
+.gh .add svg,.col-h .add svg{position:relative;width:12px;height:12px}
+.gh:hover .add,.col-h:hover .add,.gh .add:focus-visible,.col-h .add:focus-visible{opacity:1}
+.gh .add:hover,.col-h .add:hover,.gh .add:focus-visible,.col-h .add:focus-visible{color:var(--text)}
+.gh .add:hover::before,.col-h .add:hover::before,.gh .add:focus-visible::before,.col-h .add:focus-visible::before{opacity:1}
 .gh .hide,.col-h .hide{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--text-3);opacity:0}
 .gh .hide{margin-left:auto}
 .gh:hover .hide,.col-h:hover .hide{opacity:1}
@@ -265,18 +270,25 @@ svg{display:block;flex:none}
 .hchip .n{color:var(--text-3)}
 .hidden-tray.col-hidden{flex:0 0 auto;flex-direction:column;align-items:stretch;padding:9px 4px;gap:6px}
 .hidden-tray.col-hidden .lbl{padding:0 6px 4px;margin:0}
-.row{height:var(--row-h);display:grid;grid-template-columns:var(--cols);column-gap:12px;align-items:center;padding:0 24px 0 24px;cursor:default}
-.row:hover{background:var(--row-hover)}
-.row.sel{background:var(--row-hover);box-shadow:inset 2px 0 0 color-mix(in oklab,var(--acc) 70%,transparent)}
+.row{height:var(--row-h);display:grid;grid-template-columns:var(--cols);column-gap:12px;align-items:center;padding:0 24px 0 40px;cursor:pointer;isolation:isolate}
+/* The highlight is a rounded card inset from the list's edges, drawn under the row's content. It swaps between rows on the
+   frame the pointer crosses, so it tracks the pointer with no trail and no lag. rowHover.ts lights it (data-hov) and puts it
+   out when the pointer leaves the list or the window, the window loses focus, or the list scrolls.
+   The selected row shows only while the keyboard is moving through the list (J/K, the arrows: rowHover.ts puts KEY_NAV on
+   the root until the mouse moves), as the same soft fill the pointer gives a row, never a ring. Coming back from a task,
+   clicking a row or closing a picker shows nothing. */
+.row::before{content:"";position:absolute;inset:1px 8px;border-radius:8px;background:var(--row-hover);opacity:0;z-index:-1;pointer-events:none}
+.row[data-hov]::before,.row.picked::before{opacity:1}
+:root.key-nav .row.sel::before{opacity:1}
 .row .pr,.row [data-act]{display:grid;place-items:center;cursor:pointer}
-.row .id{font-size:12px;color:var(--text-3)}
+.row .id,.row .id.dim{font:450 12.5px/1 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:0;color:var(--text-3)}
 .row .ti{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row.done .ti{color:var(--text-3)}
-.row.flash{animation:flash var(--dur-highlight) var(--ease-enter)}
+.row.flash::before{opacity:1;animation:flash var(--dur-highlight) var(--ease-enter)}
 @keyframes flash{0%,30%{background:var(--flash)}100%{background:transparent}}
-.meta{display:flex;align-items:center;gap:6px;font-size:12px;letter-spacing:0;color:var(--text-2)}
-.meta>.due,.meta>.tag,.meta>.pj,.meta>.len,.meta>.when{height:22px;display:inline-flex;align-items:center;gap:5px;padding:0 8px;border:1px solid var(--b1);border-radius:11px;font-size:12px;color:var(--text-2);white-space:nowrap}
-.meta>.when svg,.meta>.due svg{width:12px;height:12px;color:var(--text-3)}
+.meta{display:flex;align-items:center;gap:6px;font-size:12.5px;letter-spacing:0;color:var(--text-2)}
+.meta>.due,.meta>.tag,.meta>.pj,.meta>.len,.meta>.when{height:24px;display:inline-flex;align-items:center;gap:6px;padding:0 10px 0 8px;border:1px solid var(--b1);border-radius:12px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.meta>.when svg,.meta>.due svg{width:13px;height:13px;color:var(--text-3)}
 .meta>.late,.meta>.late svg{color:var(--red)}
 .meta>.today,.meta>.today svg{color:var(--orange)}
 .meta>.soon,.meta>.soon svg{color:var(--yellow)}
@@ -288,6 +300,11 @@ svg{display:block;flex:none}
 .cal{flex:1;min-width:0;display:flex;flex-direction:column}
 .wkn{font-size:11.5px;font-weight:500;color:var(--text-3);background:var(--section);border-radius:5px;padding:1px 6px;letter-spacing:0}
 .navarrows{display:flex;gap:0;margin-left:2px}
+/* The calendar title and week badge reserve their widest value (hidden copies in the same grid cell), so paging never moves the arrows. */
+.steady{display:inline-grid;font-variant-numeric:tabular-nums}
+.steady>*{grid-area:1/1;white-space:nowrap}
+.steady>.ghost{visibility:hidden;user-select:none}
+.wkn.steady{justify-items:center}
 .dhead,.adrow{display:grid;grid-template-columns:var(--gut) var(--days);flex:none;padding-right:var(--sbw,0px)}
 .dhead{border-bottom:1px solid var(--b1)}
 .gut{min-width:0}
@@ -303,15 +320,15 @@ svg{display:block;flex:none}
 .adrow .gut{font-size:11px;color:var(--text-3);display:flex;justify-content:flex-end;padding:8px 10px 0 0;letter-spacing:0;white-space:nowrap}
 .ad{flex:1;min-width:0;border-left:1px solid var(--b1);padding:3px 3px 4px;display:flex;flex-direction:column;gap:2px}
 .ad.drop{background:var(--acc-soft)}
-.adc{position:relative;height:21px;display:flex;align-items:center;padding:0 7px 0 12px;border-radius:4px;background:color-mix(in oklab,var(--c) 30%,var(--panel));font-size:11.5px;font-weight:600;color:color-mix(in oklab,var(--c) 38%,var(--ink));white-space:nowrap;overflow:hidden;cursor:default}
-.adc::before{content:"";position:absolute;left:4px;top:4px;bottom:4px;width:3px;border-radius:2px;background:var(--c)}
+.adc{position:relative;height:21px;display:flex;align-items:center;gap:5px;padding:0 7px;border-radius:4px;background:color-mix(in oklab,var(--c) 30%,var(--panel));font-size:11.5px;font-weight:600;color:color-mix(in oklab,var(--c) 38%,var(--ink));white-space:nowrap;overflow:hidden;cursor:default}
+.adc::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--c)}
 .adc span{overflow:hidden;text-overflow:ellipsis}
 .adc.done{background:color-mix(in oklab,var(--c) 14%,var(--panel));color:var(--text-3)}
 .adc.done span{text-decoration:line-through}
-.adc.subtask{padding-left:18px;background:color-mix(in oklab,var(--c) 17%,var(--panel));cursor:pointer}
-.adc.subtask::before{left:8px;width:2px;opacity:.75}
+.adc.subtask{padding-left:13px;background:color-mix(in oklab,var(--c) 17%,var(--panel));cursor:pointer}
+.adc.subtask::before{opacity:.75}
 .adc.subtask:hover{background:color-mix(in oklab,var(--c) 25%,var(--panel))}
-.adc .od{margin-left:auto;padding-left:5px}
+.adc .od{margin-left:auto;padding-left:0}
 .adc.sel{background:color-mix(in oklab,var(--c),black 8%);color:#fff}
 .adc.sel::before{background:oklch(100% 0 0/.55)}
 .scroll{flex:1;overflow-y:auto;overflow-x:hidden;position:relative;scrollbar-gutter:stable}
@@ -324,15 +341,15 @@ svg{display:block;flex:none}
 .nowall{position:absolute;right:10px;border-top:1px solid color-mix(in oklab,var(--acc) 40%,transparent);z-index:1;pointer-events:none}
 .nowl{position:absolute;left:0;right:0;margin-top:-1px;border-top:2px solid var(--acc);z-index:7;pointer-events:none}
 .nowl::before{content:"";position:absolute;left:0;top:-6px;width:3px;height:10px;border-radius:2px;background:var(--acc)}
-/* blocks: tinted fill, hairline edge, inset bar that never follows the corner */
-.blk{position:absolute;border-radius:5px;background:color-mix(in oklab,var(--c) 30%,var(--panel));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--c) 38%,transparent);padding:3px 6px 4px 13px;overflow:hidden;display:flex;flex-direction:column;cursor:default}
-.blk::before{content:"";position:absolute;left:4px;top:4px;bottom:4px;width:3px;border-radius:2px;background:var(--c)}
+/* blocks: tinted fill, hairline edge, a small dot in the colour before the title */
+.blk{position:absolute;border-radius:5px;background:color-mix(in oklab,var(--c) 30%,var(--panel));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--c) 38%,transparent);padding:3px 6px 4px 7px;overflow:hidden;display:flex;flex-direction:column;cursor:default}
+.blk .bt::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--c)}
 .blk.casc{box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--c) 38%,transparent),0 0 0 1.5px var(--panel)}
 .blk:hover{background:color-mix(in oklab,var(--c) 38%,var(--panel))}
 .blk.done{background:color-mix(in oklab,var(--c) 14%,var(--panel));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--c) 20%,transparent)}
-.blk.done::before{opacity:.45}
+.blk.done .bt::before{opacity:.45}
 .blk.sel,.blk.lift,.blk.new{background:color-mix(in oklab,var(--c),black 8%);box-shadow:var(--sh-lift)}
-.blk.sel::before,.blk.lift::before,.blk.new::before{background:oklch(100% 0 0/.55)}
+.blk.sel .bt::before,.blk.lift .bt::before,.blk.new .bt::before{background:oklch(100% 0 0/.55)}
 .blk.held{opacity:.35;pointer-events:none}
 .blk.drop{background:color-mix(in oklab,var(--c) 45%,var(--panel));box-shadow:inset 0 0 0 1.5px var(--c)}
 .bt{display:flex;align-items:center;gap:5px;font-weight:600;font-size:12px;line-height:16px;color:color-mix(in oklab,var(--c) 36%,var(--ink));white-space:nowrap;overflow:hidden}
@@ -409,7 +426,9 @@ svg{display:block;flex:none}
 .ck.drop .opts{max-height:min(420px,calc(100vh - 140px));padding:4px 0 6px}
 .ck.drop .sec{padding:8px 14px 4px;font-size:11px}
 .ck.drop .opt{height:30px;margin:0 4px;padding:0 8px;gap:8px;font-size:13px}
-.mac.layer-open .side-top,.mac.layer-open .vh,.mac.layer-open .tabs-strip,.os-windows.layer-open .side-top,.os-windows.layer-open .vh,.os-windows.layer-open .tabs-strip{-webkit-app-region:no-drag}
+/* A layer or the sidebar's overdue card can lie over the chrome row and view headers; while one shows they stop dragging
+   the window, or the window would take the pointer from it there. */
+:is(.mac,.os-windows):is(.layer-open,.od-open) :is(.side-top,.vh,.tabs-strip){-webkit-app-region:no-drag}
 .sec{font-size:11.5px;font-weight:500;color:var(--text-3);padding:10px 20px 5px}
 .opt{height:36px;display:flex;align-items:center;gap:10px;padding:0 10px 0 12px;margin:0 6px;border-radius:7px;color:var(--text-2);cursor:default}
 .opt svg{color:var(--icon)}
@@ -417,35 +436,12 @@ svg{display:block;flex:none}
 .opt .lab{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .opt .sub{font-size:12px;color:var(--text-3);white-space:nowrap;letter-spacing:0}
 .opt .keys{display:flex;gap:3px}
-.opt .tick{width:14px;color:var(--acc-ink);flex:none}
-.opt .tick svg{color:var(--acc-ink)}
-.qa{width:690px;background:color-mix(in oklab,var(--popover),white 2.5%)}
-.qa.compact{top:20vh;width:690px}
-.qhead{display:flex;align-items:center;gap:8px;padding:13px 14px 0 18px;font-size:12.5px;color:var(--text-3)}
-.qhead .crumb{display:flex;align-items:center;gap:8px;color:var(--text-2);font-weight:500}
-.qhead .id{font-size:12px;color:var(--text-3);font-weight:450}
-.qhead .qx{width:26px;height:26px;margin:-4px -6px -4px 0;border-radius:7px;display:grid;place-items:center;color:var(--text-3);flex:none}
-.qhead .qx:hover,.qhead .qx:focus-visible{background:var(--section);color:var(--text)}
-.qin{position:relative;margin:12px 18px 0;height:32px;transition:height var(--dur-base) var(--ease-enter);overflow:hidden}
-.qin .hl{position:absolute;inset:0 0 auto}
-.qin textarea,.qin .hl{font:500 18px/28px var(--sans);letter-spacing:-.02em;padding:2px 0;width:100%;white-space:pre-wrap;overflow-wrap:break-word}
-.qin textarea{position:absolute;inset:0;height:100%;resize:none;overflow:hidden;background:none;border:0;outline:0}
-.qin .hl{color:transparent;pointer-events:none}
-.qin .hl mark{color:transparent;border-radius:4px;background:var(--m);box-shadow:0 0 0 2px var(--m)}
-.qin textarea{z-index:1;color:var(--text)}
-.qin textarea::placeholder{color:var(--text-3)}
-.qnotes{margin:6px 18px 0;width:calc(100% - 36px);min-height:22px;color:color-mix(in oklab,var(--text) 82%,var(--bg));font-size:13px;line-height:1.5}
-.qnotes::placeholder{color:var(--text-3)}
-.qchips{display:flex;flex-wrap:wrap;gap:6px;padding:16px 18px}
-.qc{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;border-radius:6px;border:1px solid var(--b1);background:var(--section);font-size:12px;font-weight:500;letter-spacing:0;white-space:nowrap;color:var(--text)}
-.qc svg{color:var(--icon)}
-.qc.off{color:var(--text-3);font-weight:450}
-.qc.on svg{color:var(--qc)}
-.qc.fresh{animation:qpop var(--dur-fast) var(--ease-enter)}
-@keyframes qpop{from{opacity:.4;transform:scale(.95)}}
-.qfoot{display:flex;align-items:center;gap:14px;padding:10px 12px 10px 18px;border-top:1px solid var(--b1)}
-.qfoot .tip{font-size:12px;color:var(--text-3);flex:1;min-width:0;white-space:nowrap;overflow:hidden;letter-spacing:0;display:flex;align-items:center;gap:5px}
-.qfoot .tip i{font-style:normal;color:color-mix(in oklab,var(--qc) 30%,var(--ink));background:color-mix(in oklab,var(--qc) 18%,transparent);border-radius:4px;padding:1px 5px}
+/* every menu row's end: the check's own slot, the shortcut column at the end, the chevron's room (RowEnd) */
+.row-end{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.row-end .row-check{width:14px;flex:none;display:grid;place-items:center;color:var(--text)}
+.row-end .row-check svg{width:13px;height:13px;color:var(--text)}
+.row-end .keys{justify-content:flex-end}
+.row-end .ctx-more{width:12px}
 .tog{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text-2);cursor:pointer;white-space:nowrap}
 .tog i{width:26px;height:16px;border-radius:8px;background:var(--muted);position:relative;display:block;transition:background var(--dur-fast) var(--ease-enter)}
 .tog i::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--knob);box-shadow:var(--knob-sh);transition:transform var(--dur-fast) var(--ease-standard),background var(--dur-fast) var(--ease-enter)}
@@ -744,23 +740,22 @@ svg{display:block;flex:none}
 .col-b.drop{background:color-mix(in oklab,var(--acc) 7%,transparent);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--acc) 45%,transparent)}
 .col-h{height:34px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 10px;font-size:13px;font-weight:500}
 .col-h .n{color:var(--text-3);font-weight:450;font-size:12.5px}
-.col-h .add{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--text-3)}
-.col-h .add:hover{background:var(--sec);color:var(--text)}
 .col-cards{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px}
 .col-empty{height:64px;display:grid;place-items:center;border:1px dashed var(--b2);border-radius:9px;color:var(--text-3);font-size:12px}
 .card{background:var(--card);border:1px solid var(--b1);border-radius:9px;padding:9px 11px 10px;box-shadow:inset 0 1px 0 var(--hl),var(--sh-card);display:flex;flex-direction:column;gap:6px;cursor:default}
 .card:hover{background:var(--card-hover)}
-.card.sel{background:var(--card-hover);border-color:var(--b3)}
+:root.key-nav .card.sel{background:var(--card-hover)}
 .card[draggable]:active{cursor:grabbing}
 .card-top{display:flex;align-items:center;min-height:14px;gap:6px}
 .card-top .id{font:450 11.5px/1 var(--mono);color:var(--text-3)}
 /* task numbers in lists and on cards sit a step under the muted text, so the titles lead */
 .id.dim{color:color-mix(in oklab,var(--text-3) 70%,transparent)}
 /* a link in a task title, drawn as its host and first path segment (TitleText) */
-.lchip{margin:0 1px;padding:1px 5px;border-radius:4px;background:var(--sec);color:var(--text-2);font-size:.92em;text-decoration:none;white-space:nowrap}
+.lchip{margin:0 1px;padding:.31em 7px .48em;border-radius:4px;text-box:trim-both cap alphabetic;background:var(--sec);color:var(--text-2);font-size:.92em;text-decoration:none;white-space:nowrap}
 a.lchip[href]{cursor:pointer}
 a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 .card-title{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.35}
+.card-title:has(.lchip){line-height:1.72}
 .card-title svg{flex:none;margin-top:2px}
 .card-title>span{cursor:text}
 .card-title .ti-edit{flex:1;min-width:0;max-width:100%;margin:-3px -6px -3px 0;field-sizing:fixed;height:auto;min-height:24px;line-height:1.35;cursor:text}
@@ -800,41 +795,49 @@ a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 .linkbtn:disabled{opacity:.4;cursor:default}
 
 /* right-click menu */
-.ctxm{width:240px;padding:4px 0;z-index:70;transform-origin:top left;animation:ctx-in var(--dur-fast) var(--ease-enter)}
+.ctxm{width:232px;padding:4px 0;border-radius:10px;z-index:70;transform-origin:top left;animation:ctx-in var(--dur-fast) var(--ease-enter)}
 .ctxm.tall{max-height:calc(100vh - 16px);overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
 .ctx-sec+.ctx-sec{border-top:1px solid var(--b1);margin-top:4px;padding-top:4px}
-.ctxm .opt{width:calc(100% - 12px);height:clamp(24px,3.4vh,30px);font-size:12.5px;text-align:left;padding:0 8px 0 10px}
+.ctxm .opt{width:calc(100% - 8px);height:clamp(26px,4vh,32px);margin:0 4px;gap:10px;border-radius:6px;font-size:13px;text-align:left;padding:0 8px 0 9px}
 .ctxm .opt{color:var(--text)}
 .ctxm .opt.on{background:var(--sec)}
 .ctxm .ci{width:16px;display:grid;place-items:center;color:var(--icon);flex:none}
 .ctxm .ci svg{max-width:14px;max-height:14px}
 .ctxm .opt.danger{color:var(--red)}
 .ctxm .opt.danger .ci{color:var(--red)}
-.ctxm .keys{display:flex;gap:3px}
-.ctxm kbd{font-size:10.5px}
-.ctxm .ctx-check{display:grid;place-items:center;color:var(--acc-ink)}
-.ctxm .ctx-check svg{width:13px;height:13px}
+.ctxm .keys{display:flex;gap:4px;color:var(--text-3)}
+.ctxm kbd{min-width:0;height:auto;padding:0;border:0;background:none;font:450 12px/1 var(--sans);color:var(--text-3)}
+.ctxm .keys.num{min-width:12px;justify-content:flex-end;font:450 12px/1 var(--sans);font-variant-numeric:tabular-nums}
 @keyframes ctx-in{from{opacity:0;transform:scale(.97)}}
 .ctxm.acct{top:auto;transform-origin:bottom left}
 .ctxm:is(.acct,.ag-rest-menu){width:auto;min-width:220px;max-width:360px}
 /* a value item's hover card beside a right-click menu (Tag, Move, Status…) */
 .ctx-more{display:grid;place-items:center;flex:none;margin-right:-3px;color:var(--text-3)}
 .ctx-more svg{width:12px;height:12px}
-.ctx-card{width:240px;padding:0;overflow:hidden;z-index:71;animation:ctx-card-in var(--dur-fast) var(--ease-enter)}
+.ctx-card{width:232px;padding:0;overflow:hidden;z-index:71;animation:ctx-card-in var(--dur-fast) var(--ease-enter)}
 .ctx-card.flip{animation-name:ctx-card-flip}
 @keyframes ctx-card-in{from{opacity:0;transform:translateX(-4px)}}
 @keyframes ctx-card-flip{from{opacity:0;transform:translateX(4px)}}
-.ctx-card .ctx-q{display:block;width:100%;height:34px;padding:0 12px;border:0;border-bottom:1px solid var(--b1);background:none;outline:0;font:inherit;font-size:12.5px;color:var(--text)}
+.ctx-card .ctx-q{display:block;width:100%;height:38px;padding:0 13px;border:0;border-bottom:1px solid var(--b1);background:none;outline:0;font:inherit;font-size:12.5px;color:var(--text)}
 .ctx-card .ctx-q::placeholder{color:var(--text-3)}
+.ctx-card .ctx-q:last-child{border-bottom:0}
+.ctx-card:focus{outline:0}
 .ctx-card .opts{max-height:min(320px,calc(100vh - 80px));padding:4px 0;overflow:hidden auto;scrollbar-width:none}
 .ctx-card .sec{padding:6px 14px 3px;font-size:11px}
-.ctx-card .opt{width:auto;gap:8px}
-.ctx-card .opt .sub{font-size:11.5px}
-.ctx-card .cbx{width:14px;height:14px;border-radius:4px;border:1px solid var(--b2);display:grid;place-items:center;flex:none}
-.ctx-card .cbx.on{background:var(--acc);border-color:var(--acc)}
-.ctx-card .cbx svg{width:10px;height:10px;color:#fff}
-.ctx-card .ctx-check{margin-left:auto}
+.ctx-card .opt{width:auto;gap:10px}
+.ctx-card .opt .sub{font-size:11.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.ctx-card .opt .lab:has(+ .sub){flex:none;max-width:60%}
 .ctx-none{padding:9px 14px;font-size:12.5px;color:var(--text-3)}
+/* a property's own card (task page properties, subtask chips): a wider card, a field line with the key that opens it */
+.ctx-card.head{width:400px;max-width:calc(100vw - 16px);border-radius:12px}
+.ctx-card .ctx-head{display:flex;align-items:center;gap:8px;padding-right:12px;border-bottom:1px solid var(--b1)}
+.ctx-card .ctx-head:last-child{border-bottom:0}
+.ctx-card .ctx-head .ctx-q{flex:1;min-width:0;height:42px;padding:0 14px;border-bottom:0;font-size:13px}
+.ctx-card .ctx-hint{display:flex;gap:3px;flex:none}
+.ctx-card .ctx-hint kbd{min-width:18px;height:18px;padding:0 4px;border:1px solid var(--b2);border-radius:4px;background:none;font:500 11px/16px var(--sans);color:var(--text-2);text-align:center}
+.ctx-card.head .opts{padding:5px 0}
+.ctx-card.head .opt{height:32px}
+.ctx-card.head .opt.cur:not(.on){background:var(--hover)}
 
 /* responsive: tighter chrome on smaller windows */
 @media (max-width:1240px){
@@ -863,19 +866,20 @@ a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 }
 
 /* multi-select, inline rename, drag to reorder */
-.row.picked,.card.picked{background:color-mix(in oklab,var(--acc) 8%,transparent)}
-.row.picked:hover{background:color-mix(in oklab,var(--acc) 12%,transparent)}
-.row .pk{position:absolute;left:0;top:0;bottom:0;width:24px;display:grid;place-items:center;cursor:pointer;z-index:1}
+.card.picked{background:color-mix(in oklab,var(--acc) 8%,transparent)}
+.row.picked::before{background:color-mix(in oklab,var(--acc) 8%,transparent)}
+.row.picked[data-hov]::before{background:color-mix(in oklab,var(--acc) 12%,transparent)}
+.row .pk{position:absolute;left:10px;top:0;bottom:0;width:24px;display:grid;place-items:center;cursor:pointer;z-index:1}
 .row .pk i{width:14px;height:14px;box-sizing:border-box;border-radius:4px;border:1.5px solid var(--text-3);display:grid;place-items:center;opacity:0;transition:opacity var(--dur-fast) var(--ease-enter),background-color var(--dur-fast) var(--ease-enter),border-color var(--dur-fast) var(--ease-enter)}
-.row:hover .pk i,.tl.picking .pk i{opacity:1}
-.tl.picking .row:not(:hover) .pk:not(.on) i{opacity:.55}
+.row[data-hov] .pk i,.tl.picking .pk i{opacity:1}
+.tl.picking .row:not([data-hov]) .pk:not(.on) i{opacity:.55}
 .row .pk:hover i{border-color:var(--text-2)}
 .row .pk.on i{opacity:1;background:var(--acc-fill);border-color:var(--acc-fill);color:var(--on-acc)}
 .row .pk svg{width:10px;height:10px}
 .row[draggable] .pk{cursor:pointer}
 .card.picked{border-color:color-mix(in oklab,var(--acc) 30%,var(--b1))}
 .row{position:relative}
-.row.drop-above::before,.card.drop-above::before{content:"";position:absolute;left:16px;right:16px;top:-1px;height:2px;border-radius:2px;background:var(--acc);z-index:3}
+.row.drop-above::after,.card.drop-above::before{content:"";position:absolute;left:16px;right:16px;top:-1px;height:2px;border-radius:2px;background:var(--acc);z-index:3}
 .card{position:relative}
 .card.drop-above::before{left:4px;right:4px;top:-4px}
 .owner-face{display:inline-grid;place-items:center;flex:none;border-radius:50%;object-fit:cover;background:var(--sec);color:var(--text-2);font-style:normal;font-weight:600}
@@ -884,7 +888,7 @@ a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 .card.drop-below::after{content:"";position:absolute;left:4px;right:4px;bottom:-4px;height:2px;border-radius:2px;background:var(--acc);z-index:3}
 .row[draggable]:active{cursor:grabbing}
 .ti-edit{min-width:8ch;max-width:100%;field-sizing:content;justify-self:start;height:24px;margin:0 -6px;padding:0 6px;border-radius:6px;background:var(--section);box-shadow:0 0 0 1px var(--b2);font-size:13px}
-.row-empty{height:var(--row-h);display:flex;align-items:center;padding-left:52px;color:var(--text-3);font-size:12.5px}
+.row-empty{height:var(--row-h);display:flex;align-items:center;padding-left:68px;color:var(--text-3);font-size:12.5px}
 
 /* subtask count */
 
@@ -908,13 +912,17 @@ a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 .view{position:relative}
 .bulk{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:2px;padding:5px;border-radius:12px;background:var(--popover);border:1px solid var(--b2);box-shadow:var(--sh-pop);animation:bulk-in var(--dur-base) var(--ease-enter);white-space:nowrap}
 .bulk .cnt{padding:0 8px 0 6px;font-size:12.5px;font-weight:550}
-.bulk button{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;border-radius:7px;font-size:12.5px;color:var(--text-2)}
+.bulk button{position:relative;height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 9px 0 8px;border-radius:7px;font-size:12.5px;color:var(--text-2)}
+.bulk button > svg{width:13px;height:13px;flex:none;color:var(--text-3)}
 .bulk button:hover{background:var(--sec);color:var(--text)}
-.bulk button.danger:hover{color:var(--red)}
-.bulk button:disabled{opacity:.4;pointer-events:none}
-.bulk kbd{font-size:10.5px}
-.bulk .bx{width:28px;padding:0;justify-content:center}
-.bulk .bx svg{width:11px;height:11px}
+.bulk button:hover > svg{color:var(--text-2)}
+.bulk button.danger:hover,.bulk button.danger:hover > svg{color:var(--red)}
+.bulk .ic{width:28px;padding:0;justify-content:center}
+.bulk .bx > svg{width:11px;height:11px}
+.bulk-tip{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:7px;background:var(--popover);border:1px solid var(--b2);box-shadow:var(--sh-pop);font:500 12px/1.35 var(--sans);color:var(--text);white-space:nowrap;pointer-events:none;opacity:0;visibility:hidden;transition:opacity var(--dur-fast) var(--ease-standard),visibility 0s linear var(--dur-fast)}
+.bulk-tip .k{color:var(--text-3);font-weight:450}
+.bulk button:hover > .bulk-tip{opacity:1;visibility:visible;transition-delay:var(--dur-long),var(--dur-long)}
+.layer-open .bulk-tip{display:none}
 .sepv{width:1px;height:18px;background:var(--b2);margin:0 4px}
 @keyframes bulk-in{from{opacity:0;transform:translate(-50%,10px)}}
 
@@ -1026,8 +1034,9 @@ a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 .nav.favs .fav-st:empty{display:none}
 .nav.favs .fav-st .ag-badge{position:static;box-shadow:none}
 .nav.favs .fav-st .ag-badge.grid{min-width:16px;height:16px;border:0;background:none}
+.nav.favs .ni .ag-rename{height:22px;margin:0 0 0 -5px;font-weight:500}
 .pj-input{flex:1;min-width:0;height:24px;font-size:13px;font-weight:500;color:var(--text)}
-.meta .pj{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-2);max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta .pj{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .meta .pj svg{width:12px;height:12px}
 .vt.crumbs{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .crumb{color:var(--text-3);font:inherit}
@@ -1049,7 +1058,6 @@ a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 @keyframes fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){
   .pop,.peek,.lbx{animation-name:fade!important}
-  .qc.fresh{animation:none}
   .qin,.toast-slot,.side,.side-hidden .side,.panel{transition:none}
   :is(.btn,.ib,.tp-ib,.qc,.qx,.seg button,.tabs-nav button,.ibx-send,.ibx-clip,.ya-mic,.ibx-audio-play):active{transform:none}
   :is(.ibx-send,.ibx-clip,.ya-mic,.ibx-audio-play):not(:disabled):active{filter:brightness(.85)}
@@ -1073,10 +1081,10 @@ a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 .psec:first-child{margin-top:6px}
 .psec + .psec,.psec + .grp{margin-top:6px}
 .psec + .psec .pgh,.psec + .grp{border-top:1px solid var(--b1)}
-.pgh{position:sticky;top:0;z-index:3;height:40px;display:flex;align-items:center;gap:10px;padding:0 14px 0 24px;background:var(--panel);font-size:14px;font-weight:600;cursor:pointer}
+.pgh{position:sticky;top:0;z-index:3;height:40px;display:flex;align-items:center;gap:10px;padding:0 14px 0 40px;background:var(--panel);font-size:14px;font-weight:600;cursor:pointer}
 .pgh .chev{color:var(--text-3);margin-left:-14px;width:10px;transition:transform var(--dur-fast) var(--ease-standard)}
 .psec.collapsed .pgh .chev{transform:rotate(-90deg)}
 .pgh .n{color:var(--text-3);font-weight:450;font-size:12.5px}
 .psec .grp,.psec .grp + .grp{margin-top:0}
-.psec .gh{top:40px;height:32px;padding-left:46px;font-size:12.5px;color:var(--text-2)}
-.psec .row{padding-left:46px}
+.psec .gh{top:40px;height:32px;padding-left:62px;font-size:12.5px;color:var(--text-2)}
+.psec .row{padding-left:62px}

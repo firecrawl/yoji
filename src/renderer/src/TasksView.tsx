@@ -1,25 +1,32 @@
 // The Tasks view: list or board, with the filter bar, bulk bar, inline rename and drag to reorder.
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type ReactElement, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type ReactElement, type ReactNode } from 'react';
 import { dateTone, rowMeta, type RowMeta } from '../../shared/rowMeta';
 import { dayLabel, todayKey } from '../../shared/time';
 import { idOf, PRIO_KEY, STATUS_KEY, type Task } from '../../shared/types';
 import { useT } from '../../shared/i18n/react';
-import { clearPicks, clickTask, DATE_FILTERS, delSel, openDisplay, openFilters, openMenu, openQuick, pick, pickedRows, pickSubtaskDate, pickSubtaskOwner, rangePick, reorder, toggleDone, togglePick, type PickKind } from './actions';
+import { clickTask, DATE_FILTERS, openDisplay, openFilters, openQuick, pick, pickSubtaskDate, pickSubtaskOwner, rangePick, reorder, togglePick, type PickKind } from './actions';
 import { parseKey, prunePicks, subKey } from '../../shared/selection';
 import { Board } from './Board';
 import { Offline, useLoadState } from './Connection';
 import { GettingStarted } from './FirstRun';
 import { act, getModel, useModel } from './data';
-import { openSubtask, subtaskMenu } from './Detail';
+import { BulkBar } from './BulkBar';
+import { openSubtask } from './TaskSubtasks';
+import { openSubtaskMenu } from './subtaskActions';
 import { Dot, I, OwnerFace, PrioIcon, ProgressRing, ProjectIcon, StatusIcon } from './icons';
 import { useFlip } from './motion';
 import { openIconPicker } from './ProjectIconPicker';
 import { NO_FILTERS, setUI, useUI, type Display, type UI } from './store';
-import { allHidden, filterCount, groupFolded, groups, hiddenStatuses, movedSubtask, OPEN_STATUSES, overviewTab, projectTabs, sectioned, subtaskProgress, subtaskStatus, toggledSubtask, type Group } from '../../shared/tasksModel';
+import { allHidden, filterCount, finished, groupFolded, groups, hiddenStatuses, movedSubtask, OPEN_STATUSES, overviewTab, projectTabs, sectioned, subtaskStatus, taskProgress, toggledSubtask, type Group } from '../../shared/tasksModel';
+import type { Model } from '../../shared/model';
+import { subtaskOp } from '../../shared/ops';
 import { TitleText } from './TitleText';
 import './subtasks.css';
-import { keyCap, keyText } from './platform';
+import { keyText } from './platform';
 import { offsetsOf, tailGap, windowRuns } from './windowRuns';
+import { heldTop, takeReturn } from './listReturn';
+import { rowClickOf, rowPress } from './rowClick';
+import { trackRowHover } from './rowHover';
 
 export function GroupIconView({ icon }: { icon: Group['icon'] }): ReactElement {
   if ('status' in icon) return <StatusIcon s={icon.status} />;
@@ -73,7 +80,7 @@ export function HiddenTray({ board = false }: { board?: boolean }): ReactElement
 /** A progress ring and "2/5" for a task's subtasks, in a pill sized like the tag. With onToggle, clicking it folds the subtasks away or opens them again. */
 export function SubCount({ t: task, open, onToggle }: { t: Task; open?: boolean; onToggle?: () => void }): ReactElement | null {
   const t = useT();
-  const p = subtaskProgress(task.checklist);
+  const p = taskProgress(useModel(), task);
   if (!p.total) return null;
   const label = t('tasks.subtasks.progress', { done: p.done, count: p.total }), cls = `subc ${p.ratio >= 1 ? 'all' : ''}`;
   if (!onToggle)
@@ -135,8 +142,6 @@ export function TitleEdit({ t: task }: { t: Task }) {
 
 let dragId: string | null = null;
 
-/** Whether a click in a row landed on what it shows (title, ID, subtask count, chips) rather than the empty space around it, which releases focus instead. */
-const onContent = (e: React.MouseEvent): boolean => !!(e.target as Element).closest('.ti, .id, .subc, .meta > *');
 /** A click on blank space (a row's empty part, between groups, the header, below the list) releases the focused row; picks stay until Esc or ✕. */
 const deselect = () => setUI({ sel: null });
 
@@ -171,7 +176,6 @@ interface RowProps {
   meta: RowMeta;
   sel: boolean;
   picked: boolean;
-  picking: boolean;
   editing: boolean;
   open: boolean;
   foldable: boolean;
@@ -182,7 +186,46 @@ interface RowProps {
 const sameRow = (a: RowProps, b: RowProps): boolean =>
   (Object.keys(a) as (keyof RowProps)[]).every((k) => a[k] === b[k] || (k === 'meta' && JSON.stringify(a.meta) === JSON.stringify(b.meta)));
 
-const Row = memo(function Row({ t: task, gk, groupOf, D, meta, sel, picked, picking, editing, open, foldable, flash }: RowProps) {
+/** A row's chips on the right: project, deadline, date, first tag and owner, each opening its picker. */
+function Chips({ task, meta, actOn }: { task: Task; meta: RowMeta; actOn: (kind: PickKind) => (e: React.MouseEvent) => void }): ReactElement {
+  const t = useT();
+  return (
+        <span className="meta">
+          {meta.project ? (
+            <span className="pj" data-act="project" title={keyText(`${t('tasks.project')}  ⇧P`)} onClick={actOn('project')}>
+              <ProjectIcon c={meta.project.color} icon={meta.project.icon} />
+              {meta.project.name}
+            </span>
+          ) : null}
+          {meta.due ? (
+            <span className={`due ${meta.due.tone}`} data-act="when" onClick={actOn('when')}>
+              {meta.due.tone === 'late' ? I.calX : I.cal}
+              {meta.due.label}
+            </span>
+          ) : null}
+          {meta.when ? (
+            <span className={`when ${meta.when.tone}`} data-act="when" title={keyText(`${t('tasks.dueDate')}  ⇧D`)} onClick={actOn('when')}>
+              {meta.when.tone === 'late' ? I.calX : I.cal}
+              {meta.when.label}
+            </span>
+          ) : null}
+          {meta.tag ? (
+            <span className="tag" data-act="tags" title={`${t('tasks.tags')}  L`} onClick={actOn('tags')}>
+              <Dot c={meta.tag.color} />
+              {meta.tag.name}
+              {meta.tag.more ? ` +${meta.tag.more}` : ''}
+            </span>
+          ) : null}
+          {task.owner ? (
+            <span className="owner" data-act="owner" title={`${t('tasks.ownerName', { name: task.owner.name })}  O`} onClick={actOn('owner')}>
+              <OwnerFace o={task.owner} size={18} />
+            </span>
+          ) : null}
+        </span>
+  );
+}
+
+const Row = memo(function Row({ t: task, gk, groupOf, D, meta, sel, picked, editing, open, foldable, flash }: RowProps) {
   const t = useT();
   const [drop, setDrop] = useState<'above' | null>(null);
   const actOn = (kind: PickKind) => (e: React.MouseEvent) => {
@@ -216,7 +259,10 @@ const Row = memo(function Row({ t: task, gk, groupOf, D, meta, sel, picked, pick
         const id = e.dataTransfer.getData('text/yoji-task'), g = groupOf(gk);
         if (id && g) reorder(id, task._id, g);
       }}
-      onClick={(e) => (e.metaKey || e.ctrlKey || e.shiftKey || onContent(e) ? clickTask(e, task._id) : deselect())}
+      {...rowPress}
+      onClick={(e) => {
+        if (rowClickOf(e) !== 'none') clickTask(e, task._id);
+      }}
     >
       <PickBox k={task._id} on={picked} />
       {D.prio ? (
@@ -229,11 +275,7 @@ const Row = memo(function Row({ t: task, gk, groupOf, D, meta, sel, picked, pick
         <StatusIcon s={task.status} />
       </span>
       <span className="tcell">
-        {editing ? <TitleEdit t={task} /> : <span className="ti" onClick={(e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || !sel || picking) return;
-          e.stopPropagation();
-          setUI({ editing: task._id });
-        }}><TitleText title={task.title} links /></span>}
+        {editing ? <TitleEdit t={task} /> : <span className="ti"><TitleText title={task.title} links /></span>}
         {editing ? null : (
           <SubCount
             t={task}
@@ -247,39 +289,7 @@ const Row = memo(function Row({ t: task, gk, groupOf, D, meta, sel, picked, pick
           </button>
         )}
       </span>
-      <span className="meta">
-        {meta.project ? (
-          <span className="pj">
-            <ProjectIcon c={meta.project.color} icon={meta.project.icon} />
-            {meta.project.name}
-          </span>
-        ) : null}
-        {meta.length ? <span className="len">{meta.length}</span> : null}
-        {meta.due ? (
-          <span className={`due ${meta.due.tone}`}>
-            {meta.due.tone === 'late' ? I.calX : I.cal}
-            {meta.due.label}
-          </span>
-        ) : null}
-        {meta.when ? (
-          <span className={`when ${meta.when.tone}`} data-act="when" title={keyText(`${t('tasks.schedule')}  ⇧D`)} onClick={actOn('when')}>
-            {meta.when.tone === 'late' ? I.calX : I.cal}
-            {meta.when.label}
-          </span>
-        ) : null}
-        {meta.tag ? (
-          <span className="tag">
-            <Dot c={meta.tag.color} />
-            {meta.tag.name}
-            {meta.tag.more ? ` +${meta.tag.more}` : ''}
-          </span>
-        ) : null}
-        {task.owner ? (
-          <span className="owner" data-act="owner" title={`${t('tasks.ownerName', { name: task.owner.name })}  O`} onClick={actOn('owner')}>
-            <OwnerFace o={task.owner} />
-          </span>
-        ) : null}
-      </span>
+      <Chips task={task} meta={meta} actOn={actOn} />
     </div>
   );
 }, sameRow);
@@ -296,11 +306,11 @@ function SubAdd({ t: task, D }: { t: Task; D: Display }) {
   const add = () => {
     const v = text.trim();
     if (!v) return setAddingSub(null);
-    void act({ kind: 'updateTask', id: task._id, patch: { checklist: [...task.checklist, { text: v, done: false }] } });
+    void act(subtaskOp(task._id, v));
     setText('');
   };
   return (
-    <div className={`row subrow sub-adding ${task.checklist.length ? '' : 'first'} last`} onClick={(e) => e.stopPropagation()}>
+    <div className={`row subrow sub-adding ${task.checklist.length || getModel().children(task._id).length ? '' : 'first'} last`} onClick={(e) => e.stopPropagation()}>
       {D.prio ? <span /> : null}
       {D.id ? <span /> : null}
       <span className="tree" aria-hidden="true" />
@@ -330,7 +340,7 @@ function SubAdd({ t: task, D }: { t: Task; D: Display }) {
 let subDrag: { id: string; from: number } | null = null;
 
 /** A subtask nested under its task, joined to it by a tree line; drag it up or down among its siblings. */
-const SubRow = memo(function SubRow({ t: task, i, last, picked, D, today }: { t: Task; i: number; last: boolean; picked: boolean; D: Display; today: string }) {
+const SubRow = memo(function SubRow({ t: task, i, first, last, picked, D, today }: { t: Task; i: number; first: boolean; last: boolean; picked: boolean; D: Display; today: string }) {
   const t = useT();
   const it = task.checklist[i], key = subKey(task._id, i);
   const [drop, setDrop] = useState<'above' | 'below' | null>(null);
@@ -341,7 +351,7 @@ const SubRow = memo(function SubRow({ t: task, i, last, picked, D, today }: { t:
   };
   return (
     <div
-      className={`row subrow ${picked ? 'picked' : ''} ${it.done ? 'done' : ''} ${i === 0 ? 'first' : ''} ${last ? 'last' : ''} ${drop ? `drop-${drop}` : ''}`}
+      className={`row subrow ${picked ? 'picked' : ''} ${it.done ? 'done' : ''} ${first ? 'first' : ''} ${last ? 'last' : ''} ${drop ? `drop-${drop}` : ''}`}
       data-flip={`${task._id}:${i}`}
       data-subtask={`${task._id}:${i}`}
       draggable
@@ -370,16 +380,17 @@ const SubRow = memo(function SubRow({ t: task, i, last, picked, D, today }: { t:
         if (side) void act({ kind: 'updateTask', id: task._id, patch: { checklist: movedSubtask(task.checklist, from, to) } });
       }}
       aria-selected={picked}
+      {...rowPress}
       onClick={(e) => {
-        if (e.metaKey || e.ctrlKey) return togglePick(key);
-        if (e.shiftKey) return rangePick(key);
-        if (onContent(e)) openSubtask(task._id, i);
-        else deselect();
+        const c = rowClickOf(e);
+        if (c === 'toggle') togglePick(key);
+        else if (c === 'range') rangePick(key);
+        else if (c === 'open') openSubtask(task._id, i);
       }}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        openMenu(subtaskMenu(task, i, () => openSubtask(task._id, i, true)));
+        openSubtaskMenu(e.clientX, e.clientY, task._id, i);
       }}
     >
       <PickBox k={key} on={picked} />
@@ -411,10 +422,47 @@ const SubRow = memo(function SubRow({ t: task, i, last, picked, D, today }: { t:
         ) : null}
         {it.owner ? (
           <span className="owner" data-act="owner" title={`${t('tasks.ownerName', { name: it.owner.name })}  O`} onClick={(e) => { e.stopPropagation(); pickSubtaskOwner(task._id, i); }}>
-            <OwnerFace o={it.owner} />
+            <OwnerFace o={it.owner} size={18} />
           </span>
         ) : null}
       </span>
+    </div>
+  );
+});
+
+/** A subtask nested under its task, joined to it by a tree line: a task of its own, opened, picked and right-clicked like any row. */
+const ChildRow = memo(function ChildRow({ t: task, D, meta, sel, picked, first, last }: { t: Task; D: Display; meta: RowMeta; sel: boolean; picked: boolean; first: boolean; last: boolean }) {
+  const t = useT();
+  const actOn = (kind: PickKind) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setUI({ sel: { kind: 'task', id: task._id }, picked: [] });
+    pick(kind);
+  };
+  return (
+    <div
+      className={`row subrow child ${sel ? 'sel' : ''} ${picked ? 'picked' : ''} ${finished(task) ? 'done' : ''} ${first ? 'first' : ''} ${last ? 'last' : ''}`}
+      data-task={task._id}
+      aria-selected={sel || picked}
+      {...rowPress}
+      onClick={(e) => {
+        if (rowClickOf(e) !== 'none') clickTask(e, task._id);
+      }}
+    >
+      <PickBox k={task._id} on={picked} />
+      {D.prio ? (
+        <span className="pr" data-act="prio" title={`${t('tasks.priority')}  P`} onClick={actOn('prio')}>
+          {task.priority ? <PrioIcon p={task.priority} /> : null}
+        </span>
+      ) : null}
+      {D.id ? <span className="id dim">{idOf(task)}</span> : null}
+      <span className="tree" aria-hidden="true" />
+      <span className="tcell">
+        <span className="subck" data-act="status" title={`${t('tasks.statusLabel')}  S`} onClick={actOn('status')}>
+          <StatusIcon s={task.status} />
+        </span>
+        <span className="ti"><TitleText title={task.title} links /></span>
+      </span>
+      <Chips task={task} meta={meta} actOn={actOn} />
     </div>
   );
 });
@@ -493,17 +541,24 @@ function GroupList({ gs, block }: { gs: Group[]; block: (g: Group) => ReactEleme
 interface Line {
   key: string;
   t: Task;
+  /** A subtask that's a task of its own. */
+  child?: Task;
+  first?: boolean;
   sub?: number;
   last?: boolean;
   add?: true;
 }
 
 /** A group's lines in order: each task, then its subtasks while they show, then the add field under the task you're adding to. */
-function linesOf(g: Group, ui: Pick<UI, 'showSubtasks' | 'folded'>, adding: string | null): Line[] {
+function linesOf(m: Model, g: Group, ui: Pick<UI, 'showSubtasks' | 'folded'>, adding: string | null): Line[] {
   const out: Line[] = [];
   for (const t of g.items) {
     out.push({ key: t._id, t });
-    if ((ui.showSubtasks && !ui.folded[t._id]) || adding === t._id) t.checklist.forEach((_, i) => out.push({ key: subKey(t._id, i), t, sub: i, last: adding !== t._id && i === t.checklist.length - 1 }));
+    if ((ui.showSubtasks && !ui.folded[t._id]) || adding === t._id) {
+      const kids = m.children(t._id), n = kids.length + t.checklist.length;
+      kids.forEach((c, i) => out.push({ key: c._id, t, child: c, first: i === 0, last: adding !== t._id && i === n - 1 }));
+      t.checklist.forEach((_, i) => out.push({ key: subKey(t._id, i), t, sub: i, first: kids.length + i === 0, last: adding !== t._id && kids.length + i === n - 1 }));
+    }
     if (adding === t._id) out.push({ key: `+${t._id}`, t, add: true });
   }
   return out;
@@ -516,8 +571,8 @@ const GAP = 36;
 const rowSizes = new Map<string, Map<string, number>>(), groupGaps = new Map<string, number>();
 
 /** Where the list is scrolled and how tall it shows, updated once the view has moved half a screen from the last one so a scroll doesn't redraw every frame. */
-function useScrollWindow(el: HTMLElement | null): { top: number; h: number } {
-  const [view, setView] = useState(() => ({ top: 0, h: typeof window === 'undefined' ? 900 : window.innerHeight }));
+function useScrollWindow(el: HTMLElement | null, start = 0): { top: number; h: number } {
+  const [view, setView] = useState(() => ({ top: start, h: typeof window === 'undefined' ? 900 : window.innerHeight }));
   useLayoutEffect(() => {
     if (!el) return;
     const sync = () => {
@@ -586,7 +641,7 @@ function FilterBar() {
   add('prio', t('tasks.priority'), f.prio.map((p) => t(PRIO_KEY[p])), () => setUI((s) => ({ filters: { ...s.filters, prio: [] } })));
   add('tags', t('tasks.tag'), f.tags, () => setUI((s) => ({ filters: { ...s.filters, tags: [] } })));
   add('projects', t('tasks.project'), (f.projects ?? []).map((id) => m.project(id)?.name ?? t('tasks.noProject')), () => setUI((s) => ({ filters: { ...s.filters, projects: [] } })));
-  add('date', t('tasks.when'), f.date.map((d) => t(DATE_FILTERS.find(([k]) => k === d)![1])), () => setUI((s) => ({ filters: { ...s.filters, date: [] } })));
+  add('date', t('tasks.date'), f.date.map((d) => t(DATE_FILTERS.find(([k]) => k === d)![1])), () => setUI((s) => ({ filters: { ...s.filters, date: [] } })));
   if (ui.tag)
     chips.unshift({
       key: 'side-tag',
@@ -624,39 +679,6 @@ function FilterBar() {
   );
 }
 
-/** Floats over the list while rows are picked: the count, then each bulk action with its key. Every action is one undoable step. */
-function BulkBar() {
-  const ui = useUI(), m = useModel(), t = useT();
-  if (!ui.picked.length) return null;
-  const noTasks = !pickedRows(ui, m).tasks.length;
-  const b = (label: string, keys: string[], run: () => void, o: { danger?: boolean; off?: string } = {}) => (
-    <button className={o.danger ? 'danger' : ''} disabled={!!o.off} title={o.off} onClick={run}>
-      {label}
-      {keys.map((k) => (
-        <kbd key={k}>{keyCap(k)}</kbd>
-      ))}
-    </button>
-  );
-  return (
-    <div className="bulk" role="toolbar" aria-label={t('tasks.bulk')}>
-      <span className="cnt">{t('tasks.bulk.selected', { count: ui.picked.length })}</span>
-      <span className="sepv" />
-      {b(t('tasks.date'), ['⇧', 'D'], () => pick('when'))}
-      {b(t('tasks.statusLabel'), ['S'], () => pick('status'))}
-      {b(t('tasks.owner'), ['O'], () => pick('owner'))}
-      {b(t('tasks.project'), ['⇧', 'P'], () => pick('project'), { off: noTasks ? t('tasks.bulk.noProject') : undefined })}
-      {b(t('tasks.tags'), ['L'], () => pick('tags'), { off: noTasks ? t('tasks.bulk.noTags') : undefined })}
-      {b(t('tasks.priority'), ['P'], () => pick('prio'), { off: noTasks ? t('tasks.bulk.noPriority') : undefined })}
-      {b(t('tasks.bulk.done'), [], toggleDone)}
-      {b(t('settings.delete'), ['⌘', '⌫'], delSel, { danger: true })}
-      <span className="sepv" />
-      <button className="bx" aria-label={t('tasks.bulk.clear')} title={`${t('tasks.bulk.clear')}  esc`} onClick={clearPicks}>
-        {I.x}
-      </button>
-    </div>
-  );
-}
-
 function Skeleton() {
   const t = useT();
   return (
@@ -684,11 +706,13 @@ export function TasksView({ loading = false }: { loading?: boolean }): ReactElem
   const list = useRef<HTMLDivElement | null>(null);
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null);
   const listRef = useCallback((n: HTMLDivElement | null) => {
+    if (n && n !== list.current) takeReturn(n, 'tasks', '.tl');
     list.current = n;
     setListEl(n);
   }, []);
   useFlip(list);
-  const view = useScrollWindow(listEl);
+  const view = useScrollWindow(listEl, heldTop('tasks', '.tl'));
+  useEffect(() => (listEl ? trackRowHover(listEl) : undefined), [listEl]);
   const adding = useAddingSub(), keep = useKept();
   const rowH = ui.density === 'compact' ? 33 : 40;
   const sizes = rowSizes.get(ui.density) ?? rowSizes.set(ui.density, new Map()).get(ui.density)!;
@@ -704,7 +728,7 @@ export function TasksView({ loading = false }: { loading?: boolean }): ReactElem
   let y = 0;
   for (const g of ui.layout === 'list' ? gs : []) {
     if (g.section && ui.collapsed[g.section.key]) continue;
-    const folded = groupFolded(ui.collapsed, g), lines = linesOf(g, ui, adding);
+    const folded = groupFolded(ui.collapsed, g), lines = linesOf(m, g, ui, adding);
     const offsets = offsetsOf(lines.map((l) => sizes.get(l.key) ?? rowH)), top = y + (groupGaps.get(g.key) ?? GAP);
     y = top + (folded ? 0 : g.items.length ? offsets[offsets.length - 1] : rowH);
     // A folded group keeps its first screen of rows mounted, so folding and unfolding glide with the rows in place.
@@ -715,7 +739,8 @@ export function TasksView({ loading = false }: { loading?: boolean }): ReactElem
       for (const l of lines.slice(r.start, r.end)) {
         const t = keep(l.t);
         if (l.add) out.push(<SubAdd key={l.key} t={t} D={D} />);
-        else if (l.sub !== undefined) out.push(<SubRow key={l.key} t={t} i={l.sub} last={!!l.last} picked={picks.has(l.key)} D={D} today={today} />);
+        else if (l.child) out.push(<ChildRow key={l.key} t={keep(l.child)} D={D} meta={rowMeta(m, l.child, D, true, today)} sel={ui.sel?.kind === 'task' && ui.sel.id === l.child._id} picked={picks.has(l.child._id)} first={!!l.first} last={!!l.last} />);
+        else if (l.sub !== undefined) out.push(<SubRow key={l.key} t={t} i={l.sub} first={!!l.first} last={!!l.last} picked={picks.has(l.key)} D={D} today={today} />);
         else
           out.push(
             <Row
@@ -727,7 +752,6 @@ export function TasksView({ loading = false }: { loading?: boolean }): ReactElem
               meta={rowMeta(m, t, D, inProject, today)}
               sel={ui.sel?.kind === 'task' && ui.sel.id === t._id}
               picked={picks.has(t._id)}
-              picking={ui.picked.length > 0}
               editing={ui.editing === t._id}
               open={!ui.folded[t._id]}
               foldable={ui.showSubtasks && !ui.picked.length}

@@ -171,6 +171,11 @@ export function suggestions(ctx: AgentContext | null): Suggestion[] {
     { text: t('agents.panel.sug.overdueIn', { project: ctx.label }), icon: 'overdue', reads: true },
     { text: t('agents.panel.sug.finishedIn', { project: ctx.label }), icon: 'done', reads: true },
   ];
+  if (ctx?.kind === 'doc') return [
+    { text: t('agents.panel.sug.summarizeDoc'), icon: 'read', reads: true },
+    { text: t('agents.panel.sug.docOpen'), icon: 'search', reads: true },
+    { text: t('agents.panel.sug.docTasks'), icon: 'create', reads: false },
+  ];
   if (ctx?.kind === 'item') return [
     { text: t('agents.panel.sug.toTask'), icon: 'create', reads: false },
     { text: t('agents.panel.sug.draftReply'), icon: 'draft', reads: false },

@@ -58,7 +58,6 @@ function Card({ t: task, g, next, drop }: { t: Task; g: Group; next: string | nu
       <div className="card-meta">
         {D.prio && task.priority ? <span className="cm prio"><PrioIcon p={task.priority} /></span> : null}
         <SubCount t={task} />
-        {meta.length ? <span className="cm">{I.len}{meta.length}</span> : null}
         {meta.due ? <span className={`cm ${meta.due.tone}`}>{meta.due.tone === 'late' ? I.calX : I.cal}{meta.due.label}</span> : null}
         {meta.when ? <span className={`cm ${meta.when.tone}`}>{meta.when.tone === 'late' ? I.calX : I.cal}{meta.when.label}</span> : null}
         {meta.tag ? (

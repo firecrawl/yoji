@@ -3,7 +3,8 @@
 // runs the loop, executes writes through the same runOp the apps use, and keeps each reply's change cards with their undo.
 import { ConvexError, v, type Infer } from 'convex/values';
 import type { WithoutSystemFields } from 'convex/server';
-import { CallError, dateCheckNote, dateChecks, itemRef, needsApproval, parseStep, planCalls, planDraft, planHandoff, readsUntrusted, runRead, sourceLinks, sourceSpecs, systemPrompt, toolDraft, toolSpec, userTurn, type AgentCall, type ChangeLine, type DocRef, type Plan, type SourceSpec, type ToolSpec, type WCaptain, type World } from '../src/shared/agent';
+import { ATTACH_MAX, contextRefs, plainMentions, type Mention } from '../src/shared/agentMentions';
+import { CallError, dateCheckNote, dateChecks, itemRef, needsApproval, parseStep, planCalls, planDraft, planHandoff, readsUntrusted, runRead, sourceLinks, sourceSpecs, systemPrompt, toolDraft, toolSpec, userTurn, type AgentCall, type Attached, type ChangeLine, type DocRef, type Plan, type SourceSpec, type ToolSpec, type WCaptain, type World } from '../src/shared/agent';
 import { namedRefs, withoutFormatTalk } from '../src/shared/agentReply';
 import { runsWithoutAsking } from '../src/shared/toolTrust';
 import { TAG_COLORS } from '../src/shared/edits';
@@ -35,6 +36,7 @@ import { WEB_NAMES } from '../src/shared/webSearch';
 import { asRead, endStalled, stalled, startTurn, UNFINISHED } from './turns';
 import { nudgePush } from './push';
 import { isDocRead, isDocWrite, runDocCalls, type ReadBase } from './agentDocuments';
+import { decideHunks, reviewNote, reviewOf, reviewSummary } from './agentReview';
 import { fetchFile, findFiles, readFile, type FoundFile } from './agentFiles';
 import { attachedFiles, deleteFiles, turnFiles, type MessageFile } from './chatAttachments';
 import type { AgentPick } from './models';
@@ -117,12 +119,11 @@ async function execute(ctx: MutationCtx, plan: Plan): Promise<{ undo: UndoEntry[
       if (!p) delete op.task.project;
     }
     if (op.kind === 'updateTask' && op.patch.project !== undefined) op.patch = { ...op.patch, project: project(op.patch.project) ?? null };
-    const r = await runOp(ctx, op);
+    const r = await runOp(ctx, op, 'agent');
     groups.push(r.undo);
     if (op.kind === 'createTask' && r.taskId) {
       const t = await ctx.db.get(r.taskId as Id<'tasks'>);
       if (t) created.set(item.key, { id: t._id, num: t.num });
-      if (item.checklist) groups.push((await runOp(ctx, { kind: 'updateTask', id: r.taskId, patch: { checklist: item.checklist } })).undo);
       const iid = item.item ? ctx.db.normalizeId('inbox', item.item) : null, source = iid && (await ctx.db.get(iid));
       if (source) {
         links.push({ item: source._id, ...(source.taskId ? { before: source.taskId } : {}) });
@@ -189,7 +190,7 @@ export const messages = userQuery({
     const read = await Promise.all(rows.map(async (m) => asRead(m, await stalled(ctx, m))));
     return Promise.all(read.map(async ({ cards, files, runId: _runId, ...m }) => ({
       ...m,
-      cards: cards.map(({ undo, playbooks, links, calls, bases, ...c }) => ({ ...c, undoable: !!(undo?.length || playbooks?.length || links?.length) })),
+      cards: cards.map(({ undo, playbooks, links, calls, bases, reviewSteps, ...c }) => ({ ...c, undoable: !!(undo?.length || playbooks?.length || links?.length) })),
       ...(files ? { files: await Promise.all(files.map(async ({ storageId, ...f }) => ({ ...f, url: await ctx.storage.getUrl(storageId) }))), fileIds: files.map((f) => f.storageId as string) } : {}),
     })));
   },
@@ -229,7 +230,7 @@ export const send = userMutation({
       }
       await ctx.db.patch(chat, { updatedAt: now });
     } else {
-      chat = await ctx.db.insert('agentChats', { title: (body || files[0]!.name).replace(/\s+/g, ' ').slice(0, 60), createdAt: now, updatedAt: now, ...(pick ? { model: pick } : {}) });
+      chat = await ctx.db.insert('agentChats', { title: (plainMentions(body) || files[0]!.name).replace(/\s+/g, ' ').slice(0, 60), createdAt: now, updatedAt: now, ...(pick ? { model: pick } : {}) });
     }
     await ctx.db.insert('agentMessages', { chatId: chat, role: 'user', text: body, status: 'done', steps: [], cards: [], ...(context ? { context } : {}), ...(attached.length ? { files: attached } : {}), ...(requestId ? { requestId } : {}), createdAt: now });
     const reply = await ctx.db.insert('agentMessages', { chatId: chat, role: 'assistant', text: '', status: 'working', steps: [], cards: [], today, timezone, ...(isLang(language) ? { language } : {}), createdAt: now + 1 });
@@ -244,6 +245,10 @@ export const applyCard = userMutation({
   handler: async (ctx, { messageId, cardId, skip }) => {
     const { m, i } = await cardOf(ctx, messageId, cardId), card = m.cards[i];
     if (card.state !== 'proposed') throw new ConvexError('That proposal was already handled');
+    if (card.review) {
+      const r = await decideHunks(ctx, m, i, 'accepted', undefined, undefined, true);
+      return r.ok ? { ok: true as const } : { ok: false as const, error: 'part of it changed since yoji Agent read it' };
+    }
     try {
       const done = await applyCalls(ctx, card.calls, skip, card.id, card.bases);
       await ctx.db.patch(m._id, { cards: withCard(m, i, { ...done, ...(card.after === undefined ? {} : { after: card.after }), appliedAt: Date.now() }) });
@@ -261,6 +266,7 @@ export const discardCard = userMutation({
   handler: async (ctx, { messageId, cardId }) => {
     const { m, i } = await cardOf(ctx, messageId, cardId);
     if (m.cards[i].state !== 'proposed' && m.cards[i].state !== 'drafted') return null;
+    if (m.cards[i].review) return void (await decideHunks(ctx, m, i, 'rejected', undefined, undefined, true)), null;
     await ctx.db.patch(m._id, { cards: withCard(m, i, { ...m.cards[i], state: 'discarded' }) });
     return null;
   },
@@ -505,6 +511,7 @@ export const progress = internalMutation({
     const m = await ctx.db.get(messageId);
     if (!m || m.status !== 'working') return null;
     await ctx.db.patch(messageId, { steps: step ? [...m.steps, step] : m.steps, cards: card ? [...m.cards, { ...card, after: m.steps.length }] : m.cards, ...(untrusted ? { untrusted } : {}) });
+    for (const r of card?.review ?? []) await ctx.db.insert('agentReviews', { doc: r.doc, messageId, cardId: card!.id });
     return null;
   },
 });
@@ -534,8 +541,10 @@ export const planDocs = internalMutation({
   args: { calls: v.array(v.object({ tool: v.string(), args: v.any() })), bases: v.optional(v.array(readBase)) },
   handler: async (ctx, { calls, bases = [] }) => {
     try {
-      const { lines } = await runDocCalls(ctx, calls, bases, true);
-      return { lines, bases: bases.filter((b) => lines.some((l) => l.doc === b.id)) };
+      const { lines, read } = await runDocCalls(ctx, calls, bases, true);
+      const kept = read.filter((b) => lines.some((l) => l.doc === b.id));
+      const review = reviewSummary(reviewOf({ kind: 'edit', calls, lines, bases: kept }));
+      return { lines, bases: kept, ...(review ? { review } : {}) };
     } catch (e) {
       if (e instanceof CallError) return { error: e.message };
       throw e;
@@ -575,6 +584,8 @@ function pastReply(m: Doc<'agentMessages'>): string {
     ? `[Slack message to ${c.draft.to}, ${c.state === 'sent' ? 'sent' : c.state === 'undone' ? 'sent, then deleted from Slack' : c.state === 'discarded' ? 'discarded, not sent' : 'waiting for Send, not sent'}]\n${c.draft.text.slice(0, 400)}`
     : c.draft
     ? `[${c.kind === 'reply' ? 'reply' : 'question'} drafted for ${c.draft.to}, not sent${c.state === 'discarded' ? ', discarded' : ''}]\n${c.draft.text.slice(0, 400)}`
+    : c.review
+    ? `[${reviewNote(c)}]\n${c.lines.map(lineText).join('\n')}`
     : `[${c.state === 'proposed' ? 'proposal waiting for Apply' : c.state === 'applied' ? (c.appliedAt ? 'proposal they applied with Apply' : 'applied') : c.state}]\n${c.lines.map(lineText).join('\n')}`);
   return [withoutFormatTalk(agentStepsOnly(m.text) ? '' : withoutAgentSteps(m.text)) || '(no reply)', ...cards].join('\n');
 }
@@ -604,6 +615,23 @@ const cite = (f: TurnFiles, id: string, title: string) => {
   if (had) had.title = title;
   else f.mine.push({ id, title });
 };
+
+/**
+ * The tasks and documents a message was sent with (the context chip and its @ chips), read for the turn: a document
+ * the way getDocument reads it, so its version is the one editDocument's block numbers refer to.
+ */
+async function readSent(ctx: ActionCtx, world: World, refs: readonly Mention[], f: TurnFiles): Promise<Attached[]> {
+  return Promise.all(refs.map(async (m): Promise<Attached> => {
+    try {
+      if (m.kind === 'task') return { ...m, text: runRead(world, { tool: 'getTask', args: { task: m.id } }).text };
+      const r = await ctx.runQuery(internal.agentDocuments.read, { doc: m.id });
+      f.bases.set(r.base.id, r.base);
+      return { ...m, label: r.base.title, text: r.text };
+    } catch {
+      return { ...m, text: null };
+    }
+  }));
+}
 
 /** A Documents read or a Captain-file read. */
 async function readMine(ctx: ActionCtx, c: AgentCall, f: TurnFiles): Promise<{ text: string; step: string }> {
@@ -716,7 +744,7 @@ const filesLine = (files: readonly MessageFile[] | undefined): string => (files?
 function said(before: Doc<'agentMessages'>[]): string {
   const mine = before.filter((m) => m.role === 'user'), last = mine[mine.length - 1];
   const prior = before[before.length - 2];
-  return last && prior?.role === 'assistant' && prior.choices?.includes(last.text) ? mine[mine.length - 2]?.text ?? last.text : last?.text ?? '';
+  return plainMentions(last && prior?.role === 'assistant' && prior.choices?.includes(last.text) ? mine[mine.length - 2]?.text ?? last.text : last?.text ?? '');
 }
 
 /** The key a hand-off goes to Capy under: the same for every try of one card, so Capy and the landing check see one send. */
@@ -837,7 +865,8 @@ async function docStep(ctx: ActionCtx, batch: AgentCall[], { messageId, cardId, 
   if (deletes || propose) {
     const planned = await ctx.runMutation(internal.agent.planDocs, { calls, bases: [...files.bases.values()] });
     if ('error' in planned) return refused(planned.error);
-    await ctx.runMutation(internal.agent.progress, { messageId, card: { id: cardId(), kind: deletes ? 'delete' : 'edit', state: 'proposed', lines: planned.lines, calls, ...(planned.bases.length ? { bases: planned.bases } : {}) } });
+    await ctx.runMutation(internal.agent.progress, { messageId, card: { id: cardId(), kind: deletes ? 'delete' : 'edit', state: 'proposed', lines: planned.lines, calls, ...(planned.bases.length ? { bases: planned.bases } : {}), ...(planned.review ? { review: planned.review } : {}) } });
+    if (planned.review) return `Shown to ${me} in the document itself as ${planned.review.reduce((n, r) => n + r.hunks, 0)} edit(s) to review, not applied. They accept or reject each one there, so don't ask them to confirm in words, and don't repeat the text in your reply.`;
     return `Shown to ${me} as a proposal of ${planned.lines.length} line(s), not applied. They press ${deletes ? 'Delete' : 'Apply'} on the card themselves, so don't ask them to confirm in words.`;
   }
   const done = await ctx.runMutation(internal.agent.commit, { messageId, calls, cardId: cardId(), bases: [...files.bases.values()] });
@@ -882,7 +911,8 @@ export const run = internalAction({
     if (invoked) loaded.add(invoked.name);
     const bound = ask.context?.kind === 'item' ? ask.context.ids?.[0] : undefined, known = bound ? world.inbox.find((x) => x._id === bound) : undefined;
     const thread = bound && (known?.provider ?? 'slack') === 'slack' ? await threadLines(ctx, bound, world.me) : undefined;
-    const now = (text: string) => userTurn(world, text, ask.context, thread?.length ? thread : known && thread ? null : undefined);
+    const sentWith = await readSent(ctx, world, contextRefs(ask.context, ask.text).slice(0, ATTACH_MAX), files);
+    const now = (text: string) => userTurn(world, text, ask.context, thread?.length ? thread : known && thread ? null : undefined, sentWith);
     msgs.push(attachedTo(t.before.length - 1, invoked ? `[${callName(world.me)} started this message with /${invoked.name}, so yoji loaded that skill]\n${invoked.text}\n\n${now(slash.rest || ask.text)}` : now(ask.text)));
     const started = Date.now();
     let calls = 0, cards = 0, retried = false, untrusted = t.untrusted;

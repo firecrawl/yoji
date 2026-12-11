@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { AgentModelState, AgentModelStatus } from '../../shared/agentModels';
 import type { IntegrationsSource } from '../../shared/integrations';
 
-// A plain chat's attachments on the Mac: a drop anywhere on the pane, a paste while nothing has focus, and the
+// A plain chat's attachments on the Mac: a drop on (or near) the composer, a paste while nothing has focus, and the
 // paperclip all reach the composer's own upload path (Convex storage, by POST), on an empty composer that isn't
 // focused. A chat on a model that reads text only says so instead of attaching, and a send carries the uploaded ids.
 
@@ -75,14 +75,16 @@ beforeAll(() => {
 });
 
 const { PlainChatPane } = await import('./PlainChat');
+const { guardFileDrops } = await import('./paneDrop');
 
 const claude: AgentModelStatus = { active: { kind: 'anthropic', name: 'Anthropic', model: 'claude-sonnet-9' }, providers: [{ _id: 'a1', kind: 'anthropic', name: 'Anthropic', model: 'claude-sonnet-9', active: true }], house: null };
 const house: AgentModelStatus = { active: { kind: 'house', name: 'House', model: 'house-model' }, providers: [], house: { id: 'house', name: 'House', model: 'house-model' } };
 const source = { plainUpload: vi.fn(async () => 'https://convex.example/upload') } as unknown as IntegrationsSource;
 const photo = () => new File(['png'], 'photo.png', { type: 'image/png' });
 
-let root: Root | null = null;
+let root: Root | null = null, unguard: (() => void) | null = null;
 beforeEach(() => {
+  unguard = guardFileDrops();
   state.status = claude;
   state.toasts = [];
   state.mutations = [];
@@ -92,6 +94,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root?.unmount());
   root = null;
+  unguard?.();
   document.body.innerHTML = '';
 });
 
@@ -103,9 +106,14 @@ async function mount(id: string | null = null): Promise<HTMLElement> {
   return host;
 }
 
+/** A file drop on the composer (jsdom lays nothing out, so the composer is given a place on screen and the drop lands in it). */
 function drop(el: Element, files: File[]): Event {
+  const box = { left: 0, top: 500, right: 600, bottom: 580 };
+  (el as HTMLElement).getBoundingClientRect = () => ({ ...box, x: 0, y: 500, width: 600, height: 80, toJSON: () => box }) as DOMRect;
   const e = new Event('drop', { bubbles: true, cancelable: true });
   Object.defineProperty(e, 'dataTransfer', { value: { types: ['Files'], files: Object.assign([...files], { item: (i: number) => files[i] ?? null }), dropEffect: 'none' } });
+  Object.defineProperty(e, 'clientX', { value: 300 });
+  Object.defineProperty(e, 'clientY', { value: 540 });
   return e;
 }
 
@@ -124,8 +132,8 @@ describe('plain chat attachments', () => {
     const box = host.querySelector('textarea')!;
     expect(box.value).toBe('');
     expect(document.activeElement).not.toBe(box);
-    const e = drop(host.querySelector('.ibx-doc')!, [photo()]);
-    act(() => void host.querySelector('.ibx-doc')!.dispatchEvent(e));
+    const e = drop(host.querySelector('.ibx-reply')!, [photo()]);
+    act(() => void host.querySelector('.ibx-reply')!.dispatchEvent(e));
     expect(e.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(box);
     await settle();
@@ -151,7 +159,7 @@ describe('plain chat attachments', () => {
   it('says why when the chat’s model reads text only, for a drop, a paste and the paperclip, and attaches nothing', async () => {
     state.status = house;
     const host = await mount();
-    act(() => void host.querySelector('.ibx-doc')!.dispatchEvent(drop(host.querySelector('.ibx-doc')!, [photo()])));
+    act(() => void host.querySelector('.ibx-reply')!.dispatchEvent(drop(host.querySelector('.ibx-reply')!, [photo()])));
     (document.activeElement as HTMLElement).blur();
     act(() => void document.body.dispatchEvent(paste(document.body, [photo()])));
     const clip = host.querySelector<HTMLButtonElement>('.ibx-clip')!;
@@ -168,7 +176,7 @@ describe('plain chat attachments', () => {
   it('refuses a PDF by name on a model that reads only images, and keeps the image', async () => {
     state.status = { active: { kind: 'openaiCompatible', name: 'OpenAI-compatible', model: 'llava' }, providers: [{ _id: 'o1', kind: 'openaiCompatible', name: 'OpenAI-compatible', model: 'llava', active: true }], house: null };
     const host = await mount();
-    act(() => void host.querySelector('.ibx-doc')!.dispatchEvent(drop(host.querySelector('.ibx-doc')!, [photo(), new File(['%PDF'], 'brief.pdf', { type: 'application/pdf' })])));
+    act(() => void host.querySelector('.ibx-reply')!.dispatchEvent(drop(host.querySelector('.ibx-reply')!, [photo(), new File(['%PDF'], 'brief.pdf', { type: 'application/pdf' })])));
     await settle();
     expect(state.toasts).toEqual(['brief.pdf can’t go to this model: it reads PNG, JPEG, GIF and WebP images.']);
     expect(chips(host)).toHaveLength(1);

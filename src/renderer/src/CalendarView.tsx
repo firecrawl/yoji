@@ -1,7 +1,8 @@
 // The calendar, ported from renderCal(), blocksHtml() and blockHtml().
 import { liveQuery } from './splitBridge';
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
-import { anytimeSubtasks, anytimeTasks, blockTasks, FULL_RANGE_MIN, rangeTitle } from '../../shared/calendar';
+import { anytimeSubtasks, anytimeTasks, blockTasks, FULL_RANGE_MIN, rangeTitle, viewTitles } from '../../shared/calendar';
+import { locale } from '../../shared/i18n';
 import type { DayEvent, ExternalEvent } from '../../shared/integrations';
 import { byStartThenLongest, layoutTogether, type Placed } from '../../shared/layout';
 import { capitalize, dkey, dow, hm, hourLabel, isoWeek, longWeekdayMonthDay, monthYear, nowMin, blockTime, todayKey, weekdayName } from '../../shared/time';
@@ -14,7 +15,7 @@ import { CalendarCard } from './CalendarCard';
 import { ExternalAllDay, ExternalEvents } from './ExternalEvents';
 import { I } from './icons';
 import { eventsForDay, useCalendarEvents, useIntegrations } from './integrationsData';
-import { openSubtask } from './Detail';
+import { openSubtask } from './TaskSubtasks';
 import { MonthView } from './MonthView';
 import { TitleText } from './TitleText';
 import { openSettings, setUI, useUI, type Ghost } from './store';
@@ -148,6 +149,7 @@ export function CalendarView({ loading = false }: { loading?: boolean }): ReactE
       : ui.calView === 'day'
       ? capitalize(longWeekdayMonthDay(first))
       : rangeTitle(first, last);
+  const lang = locale(), titles = useMemo(() => viewTitles(ui.calView), [ui.calView, lang]);
   const we = (d: Date) => ui.calView === 'week' && dow(d) >= 5;
   const nm = nowMin(), showNow = days.some((d) => dkey(d) === tk), ny = (nm / 60) * HOUR;
   const external = useCalendarEvents(dkey(first), dkey(last)).events;
@@ -172,8 +174,16 @@ export function CalendarView({ loading = false }: { loading?: boolean }): ReactE
     <section className="view" ref={viewRef}>
       <CalendarCard root={viewRef} external={external} />
       <div className="vh">
-        <span className="vt">{title}</span>
-        {ui.calView === 'month' ? null : <span className="wkn">{tr('calendar.weekNumber', { n: isoWeek(first) })}</span>}
+        <span className="vt steady">
+          <span>{title}</span>
+          {titles.map((t) => <span key={t} className="ghost" aria-hidden="true">{t}</span>)}
+        </span>
+        {ui.calView === 'month' ? null : (
+          <span className="wkn steady">
+            <span>{tr('calendar.weekNumber', { n: isoWeek(first) })}</span>
+            <span className="ghost" aria-hidden="true">{tr('calendar.weekNumber', { n: 53 })}</span>
+          </span>
+        )}
         <div className="navarrows">
           <button className="btn icon ghost" title={`${tr('calendar.previous')}  ←`} onClick={() => shiftView(-1)}>
             {I.left}

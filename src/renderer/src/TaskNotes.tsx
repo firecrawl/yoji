@@ -5,10 +5,16 @@ import { exitSuggestion } from '@tiptap/suggestion';
 import { notesDocument, storedNotes } from '../../shared/documentContent';
 import { openDocFile } from './attachFiles';
 import { errorText, run, uploadImage } from './data';
-import { documentExtensions, slashKey, type SlashState } from './documentEditor';
+import { documentExtensions, insertImages, slashKey, type SlashState } from './documentEditor';
 import { FormatBubble, SlashMenu, taskMentions } from './RichParts';
 import { toast } from './store';
 import { useT } from '../../shared/i18n/react';
+import { t as tr } from '../../shared/i18n';
+
+/** The paperclip under the description: each file uploads as a pasted or dropped one does, and lands at the description's end as an image or a file card, the blocks the New task modal adds its files as. */
+export function attachFiles(editor: Editor, files: File[]): boolean {
+  return insertImages(editor, files, uploadImage, (e) => toast(tr('tasks.notes.uploadFailed', { error: errorText(e) }), false, 'error'), editor.state.doc.content.size);
+}
 
 /** The description: the documents editor (formatting, links, lists, images) saving into the task's notes. It takes only the notes, so an edit to the title doesn't redraw it. */
 export const Notes = memo(function Notes({ id, notes, editorRef }: { id: string; notes: string; editorRef: { current: Editor | null } }): ReactElement {

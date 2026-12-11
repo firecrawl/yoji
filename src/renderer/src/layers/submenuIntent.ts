@@ -34,6 +34,21 @@ export function placeSubmenu(trigger: Box, menu: Box, size: { width: number; hei
   return { left: Math.max(MARGIN, Math.min(x, view.width - size.width - MARGIN)), top, side };
 }
 
+/** Where a card opened from a pill or button goes: under it, left edges level, above it when the bottom has no room. */
+export function placeBelow(trigger: Box, size: { width: number; height: number }, view: { width: number; height: number }): { left: number; top: number; side: Side } {
+  const below = trigger.bottom + GAP, fits = below + size.height <= view.height - MARGIN;
+  const top = fits || trigger.top - GAP - size.height < MARGIN ? Math.min(below, view.height - size.height - MARGIN) : trigger.top - GAP - size.height;
+  return { left: Math.max(MARGIN, Math.min(trigger.left, view.width - size.width - MARGIN)), top: Math.max(MARGIN, top), side: 'right' };
+}
+
+/** Under a pill wider than the room to its right: left edges level when the card fits, else right edges level, so the
+ * card still hangs from its pill near the window's edge. */
+export function placeUnder(trigger: Box, size: { width: number; height: number }, view: { width: number; height: number }): { left: number; top: number; side: Side } {
+  const at = placeBelow(trigger, size, view);
+  const end = trigger.right - size.width;
+  return trigger.left + size.width > view.width - MARGIN && end >= MARGIN ? { ...at, left: end } : at;
+}
+
 /** The safe area: from the pointer to the card's near edge, top to bottom. */
 export function safeTriangle(from: Pt, card: Box, side: Side): Tri {
   const x = side === 'right' ? card.left : card.right;

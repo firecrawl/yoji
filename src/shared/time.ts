@@ -154,3 +154,12 @@ export function weekday(n: number, from: Date = new Date()): string {
   }
   return dkey(d);
 }
+
+/** The Friday that ends the work week: today on a Friday, this week's Friday Monday to Thursday, next week's on a weekend. */
+export const endOfWeek = (from: Date = new Date()): Date => addDays(day0(from), (11 - dow(from)) % 7);
+
+/** A due date's quick picks, numbered 1 to 3: Today, Tomorrow and End of week, each with its date as `sub`. */
+export function dueQuickPicks(now: Date = new Date()): { label: string; sub: string; day: string; num: number }[] {
+  const td = day0(now);
+  return ([['time.today', td], ['time.tomorrow', addDays(td, 1)], ['time.endOfWeek', endOfWeek(td)]] as const).map(([key, d], i) => ({ label: t(key), sub: monthDay(d), day: dkey(d), num: i + 1 }));
+}

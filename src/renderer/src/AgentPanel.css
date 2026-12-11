@@ -7,8 +7,6 @@
 .ya-col{position:relative;flex:0 1 var(--agent-user,400px);min-width:320px;max-width:640px;display:flex;justify-content:flex-end;margin:0 var(--inset) var(--inset) 0}
 .ya-col.in,.ya-col.out{overflow:hidden}
 .ya-col.in>.ya-panel,.ya-col.out>.ya-panel{flex:none;width:var(--ya-w)}
-.ya-panel.pane-drop{position:relative}
-.ya-panel.pane-drop::after{content:"";position:absolute;inset:6px;border-radius:10px;background:var(--acc-soft);box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--acc) 55%,transparent);pointer-events:none;z-index:30}
 .ya-col.in{animation:ya-col-in var(--dur-slow) var(--ease-standard)}
 .ya-col.out{animation:ya-col-out var(--dur-base) var(--ease-standard) forwards;pointer-events:none}
 @keyframes ya-col-in{from{flex-basis:0;min-width:0;margin-right:0}}
@@ -99,13 +97,11 @@
 /* Everything said in the panel selects and copies (the app's body is user-select:none); its controls stay out of a selection. */
 .ya-list{user-select:text;-webkit-user-select:text}
 .ya-list :is(.ya-sum,.ya-btn,.ya-fold,.ya-acts,.ya-start){user-select:none;-webkit-user-select:none}
-.ya-you{align-self:flex-end;max-width:82%;padding:7px 12px 8px;border-radius:12px;background:var(--sec);font-size:13.5px;line-height:1.45;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+.ya-you{align-self:flex-end;max-width:82%;padding:7px 12px 8px;border-radius:12px;background:var(--sec);font-size:13.5px;line-height:26px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
 .ya-you.fresh{animation:ya-in var(--dur-slow) var(--ease-standard) both}
 .ya-youfiles{align-self:flex-end;max-width:82%}
 .ya-youfiles.fresh{animation:ya-in var(--dur-slow) var(--ease-standard) both}
 .ya-stopwait .send-line{justify-content:flex-start}
-.ya-youctx{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-3);margin:1px 0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ya-youctx svg{flex:none;width:12px;height:12px}
 .ya-msg{display:flex;flex-direction:column;gap:10px;font-size:13.5px;line-height:1.55;color:color-mix(in oklab,var(--text) 90%,var(--bg))}
 .ya-msg.fresh .ya-card{animation:ya-in var(--dur-slow) var(--ease-standard) both}
 @keyframes ya-in{from{opacity:0;transform:translateY(6px)}}
@@ -154,7 +150,7 @@
 .ya-text .md a:not(.md-asset):hover,.ya-text .md a:not(.md-asset):active{text-decoration:underline}
 
 /* A task in the answer: its first mention is a small chip, the YJ-n alone, that never breaks (a line breaks before it instead); later mentions are quiet links. Hovering either shows the title. */
-.ya-pill{display:inline-flex;align-items:center;height:18px;margin:0 1px;padding:0 5px;border-radius:5px;background:var(--section);vertical-align:baseline;font:450 12px var(--sans);font-variant-numeric:tabular-nums;color:var(--text-2);line-height:18px;white-space:nowrap}
+.ya-pill{display:inline-flex;align-items:center;height:17px;margin:0 1px;padding:0 7px;border-radius:5px;background:var(--section);vertical-align:baseline;font:450 12px var(--sans);font-variant-numeric:tabular-nums;color:var(--text-2);line-height:17px;white-space:nowrap}
 .ya-pill:hover{background:var(--sec);color:var(--text)}
 .ya-ref{display:inline;padding:0;border:0;background:none;font:inherit;font-variant-numeric:tabular-nums;color:var(--text-2);white-space:nowrap;text-decoration:underline dotted color-mix(in oklab,var(--text-3) 70%,transparent);text-decoration-thickness:1px;text-underline-offset:3px}
 .ya-ref:hover{color:var(--text);text-decoration-color:var(--text-3)}
@@ -242,6 +238,14 @@
 .ya-ctx .x svg{width:10px;height:10px}
 .ya-ctx .x:hover{background:var(--sec);color:var(--text)}
 .ya-ctx .x:active{transform:scale(.9)}
+/* The chip comes in and goes out on a short fade and scale, and a new task or document fades its name in place; each is a
+   transition, so a chip that comes back while it's still going turns around from where it is. */
+.ya-ctx{transform-origin:left center;transition:opacity var(--dur-fast) var(--ease-enter),transform var(--dur-fast) var(--ease-enter)}
+@starting-style{.ya-ctx{opacity:0;transform:scale(.96)}}
+.ya-ctx.out{opacity:0;transform:scale(.96);pointer-events:none;transition-timing-function:var(--ease-exit)}
+.ya-ctx .l,.ya-ctx .ic{transition:opacity var(--dur-fast) var(--ease-enter)}
+@starting-style{.ya-ctx .l,.ya-ctx .ic{opacity:0}}
+@media (prefers-reduced-motion:reduce){.ya-ctx,.ya-ctx .l,.ya-ctx .ic{transition:none}}
 .ya-mic{width:28px;height:28px;margin:0 -4px 2px -6px;border-radius:14px;display:grid;place-items:center;color:var(--text-3);flex:none}
 .ya-mic:hover:not(:disabled){background:var(--sec);color:var(--text)}
 .ya-mic.acc{margin:0;background:var(--acc-fill);color:var(--on-acc)}

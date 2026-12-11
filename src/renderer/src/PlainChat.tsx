@@ -28,7 +28,7 @@ import { ChannelPicker, ChipField, useChannelTags, withChannelChips } from './Ch
 import { I } from './icons';
 import { Lightbox, type Shown } from './Inbox';
 import { Markdown } from './Markdown';
-import { DropPane, useDropInto, usePastedFiles } from './paneDrop';
+import { useFileDropTarget, usePastedFiles } from './paneDrop';
 import { toast } from './store';
 import { UploadChips, useUploads } from './uploads';
 import { plainKey } from '../../shared/agentsPanel';
@@ -37,12 +37,6 @@ import { chatLeaked, chatReply } from '../../shared/webSearch';
 
 /** The plain chat a row key in the Agents list names (agentsPanel plainKey). */
 export const plainOf = (key: string | null): string | null => (key?.startsWith('plain:') ? key.slice(6) : null);
-
-/** Hands the surrounding DropPane this chat's attach, from inside it where useDropInto finds the pane. */
-function DropInto({ attach }: { attach: ((files: FileList) => void) | null }): null {
-  useDropInto(attach);
-  return null;
-}
 
 /** `id` null is a new chat: nothing exists until its first send, which calls onStarted with the chat's row key. */
 export function PlainChatPane({ id, source, onStarted }: { id: string | null; source: IntegrationsSource | null; onStarted?: (key: string) => void }): ReactElement {
@@ -80,6 +74,8 @@ export function PlainChatPane({ id, source, onStarted }: { id: string | null; so
   };
   /** A paste while nothing in the window has focus, or focus is on this chat but not in a field, attaches too. */
   usePastedFiles(() => doc.current?.closest('article'), attach, true);
+  const reply = useRef<HTMLDivElement>(null);
+  const drop = useFileDropTarget(reply, conn ? attach : null);
   const send = async () => {
     const body = text.trim(), sentUps = ups.list;
     if ((!body && !sentUps.length) || !conn || sending || working) return;
@@ -129,14 +125,13 @@ export function PlainChatPane({ id, source, onStarted }: { id: string | null; so
     );
   }), [messages, t, conn]);
   return (
-    <DropPane className="ibx-pane ag-pane ag-plain" label={title}>
-      <DropInto attach={conn ? attach : null} />
+    <article className="ibx-pane ag-pane ag-plain" aria-label={title}>
       <AgentPaneHead face={<ChatFace source="model" company={chatMaker(status, start, id ? chat?.model : model, catalog)} size={20} />} title={title} via={modelName} />
       <div className="ibx-doc ag-doc" ref={doc}>
         {!id ? <div className="ag-none">{t('agents.list.plainIntro')}{web ? <span className="ag-web-note">{t(web.on ? 'chats.web.on' : !web.enabled ? 'chats.web.off' : web.workspace === 'unavailable' ? 'chats.web.unavailable' : 'chats.web.noKey')}</span> : null}</div> : null}
         {rows}
       </div>
-      <div className="ibx-reply cap-reply cap-reply-beta">
+      <div ref={reply} className={`ibx-reply cap-reply cap-reply-beta${drop ? ' file-drop' : ''}`}>
         <div className="ibx-reply-main">
           <UploadChips up={ups} disabled={sending} />
           {misfit && block ? <div className="up-err" role="alert">{block}</div> : null}
@@ -199,6 +194,6 @@ export function PlainChatPane({ id, source, onStarted }: { id: string | null; so
         </div>
       </div>
       {shown ? <Lightbox images={shown.images} start={shown.start} onClose={() => setShown(null)} /> : null}
-    </DropPane>
+    </article>
   );
 }

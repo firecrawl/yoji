@@ -78,7 +78,7 @@ describe('yoji Agent', () => {
     expect(reply).toMatchObject({ status: 'done', text: 'Moved it to Friday.', steps: ['Found YJ-1'] });
     expect(reply.sources).toEqual([expect.objectContaining({ kind: 'task', label: 'YJ-1 Orbit launch' })]);
     expect(reply.cards).toHaveLength(1);
-    expect(reply.cards[0]).toMatchObject({ state: 'applied', undoable: true, lines: [{ label: 'YJ-1', text: 'Date', from: 'Tue, Oct 20', to: 'Sat, Oct 24' }, { label: 'YJ-1', text: 'Priority', from: 'None', to: 'p2' }] });
+    expect(reply.cards[0]).toMatchObject({ state: 'applied', undoable: true, lines: [{ label: 'YJ-1', text: 'Due date', from: 'Tue, Oct 20', to: 'Sat, Oct 24' }, { label: 'YJ-1', text: 'Priority', from: 'None', to: 'p2' }] });
     expect((await snap()).tasks.find((x) => x.num === 1)).toMatchObject({ day: '2026-10-24', priority: 2 });
     expect(await t.mutation(api.agent.undoCard, { messageId, cardId: reply.cards[0].id })).toEqual({ ok: true });
     expect((await snap()).tasks.find((x) => x.num === 1)).toMatchObject({ day: '2026-10-20', priority: 0 });
@@ -104,7 +104,8 @@ describe('yoji Agent', () => {
     expect(await t.mutation(api.agent.applyCard, { messageId, cardId: card.id, skip: ['1.1'] })).toEqual({ ok: true });
     let s = await snap();
     const made = s.tasks.find((x) => x.title === 'Orbit 2.0 launch')!;
-    expect(made).toMatchObject({ num: 3, day: '2026-11-12', project: s.projects.find((p) => p.name === 'Launches')!._id, checklist: [{ text: 'Brief', date: '2026-10-29', done: false }, { text: 'Recap', date: '2026-11-14', done: false }] });
+    expect(made).toMatchObject({ num: 3, day: '2026-11-12', project: s.projects.find((p) => p.name === 'Launches')!._id, checklist: [] });
+    expect(s.tasks.filter((x) => x.parent === made._id).map((x) => [x.num, x.title, x.day, x.project])).toEqual([[4, 'Brief', '2026-10-29', made.project], [5, 'Recap', '2026-11-14', made.project]]);
     const applied = (await t.query(api.agent.messages, { chatId: reply.chatId })).find((m) => m._id === messageId)!.cards[0];
     expect(applied).toMatchObject({ state: 'applied', lines: expect.arrayContaining([expect.objectContaining({ key: '1', label: 'YJ-3', task: made._id })]) });
     await expect(t.mutation(api.agent.applyCard, { messageId, cardId: card.id, skip: [] })).rejects.toThrow('already handled');
@@ -334,7 +335,8 @@ describe('yoji Agent v1.1: Inbox and the built-in docs', () => {
     expect((await snap()).tasks).toHaveLength(2);
     expect(await t.mutation(api.agent.applyCard, { messageId: third.messageId, cardId: third.reply.cards[0].id, skip: [] })).toEqual({ ok: true });
     const made = (await snap()).tasks.find((x) => x.title === 'Spike a cue sheet for the reveal')!;
-    expect(made).toMatchObject({ link: 'https://example.slack.com/archives/C1/p10', aiDraft: 'claude', checklist: [{ text: 'List the cues the reveal needs', done: false }, { text: 'Prototype the cue sheet', done: false }] });
+    expect(made).toMatchObject({ link: 'https://example.slack.com/archives/C1/p10', aiDraft: 'claude', checklist: [] });
+    expect((await snap()).tasks.filter((x) => x.parent === made._id).map((x) => x.title)).toEqual(['List the cues the reveal needs', 'Prototype the cue sheet']);
     expect(await t.run((ctx) => ctx.db.get(mention as never))).toMatchObject({ taskId: made._id, read: true });
     expect(await t.mutation(api.agent.undoCard, { messageId: third.messageId, cardId: third.reply.cards[0].id })).toEqual({ ok: true });
     expect((await snap()).tasks.some((x) => x.title === 'Spike a cue sheet for the reveal')).toBe(false);

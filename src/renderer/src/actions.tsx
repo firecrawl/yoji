@@ -3,7 +3,8 @@ import { findPeople, getIntegrationsSource, integrationError, openExternal, type
 // Commands, ported from the mockup's "selection + commands" section. They read the live
 // model and UI state, so menus and shortcuts always act on what's on screen.
 import type { ReactNode } from 'react';
-import { parseDateOnly, parseLen, parseQuick } from '../../shared/parse';
+import { parseDateOnly, parseQuick } from '../../shared/parse';
+import { linkHref, linkPreview } from '../../shared/webLink';
 import { t as tr } from '../../shared/i18n';
 import {
   addDays,
@@ -11,11 +12,10 @@ import {
   dayLabel,
   dayTime,
   dkey,
-  dur,
+  dueQuickPicks,
   fromKey,
   longDate,
   match,
-  monthDay,
   nowMin,
   weekStartOf,
   range,
@@ -38,6 +38,7 @@ import { closeTop, getUI, onLayerClose, openSettings, pushLayer, removeLayer, se
 import { orderBefore, moveToGroupOps, reorderOps, TAG_COLORS, tagNameError, tagSlug } from '../../shared/edits';
 import { flatRows, groups, listRows, overdueInView, subtaskStatus, withSubtaskStatus, type GroupTarget } from '../../shared/tasksModel';
 import { tasksScope } from './tasksScope';
+import { warmTask } from './taskWarmup';
 import { monthGrid, openingDate, type KeptDate } from '../../shared/calendar';
 import { agentFor, AgentAvatar, getArchivedChats, getChats, GridIcon } from './agentsUi';
 
@@ -50,6 +51,7 @@ import { capyCodeOf, capyCodePage } from '../../shared/capyLinks';
 import type { FlightTarget } from '../../shared/integrations';
 import { chatKey } from '../../shared/agents';
 import { inTextField } from './textField';
+import { keyNav } from './rowHover';
 import { copyActiveMarkdown, fileDocumentId } from './MarkdownView';
 
 export const HOUR = 52;
@@ -78,7 +80,7 @@ export function openMenu(spec: MenuSpec): void {
   pushLayer({ kind: 'modal', type: 'menu', spec });
 }
 
-export type PickKind = 'status' | 'prio' | 'tags' | 'project' | 'len' | 'link' | 'when' | 'owner';
+export type PickKind = 'status' | 'prio' | 'tags' | 'project' | 'link' | 'when' | 'owner';
 
 /** Who a task can be given to, fetched from Slack once per launch. */
 let owners: Promise<Person[]> | null = null, ownersNow: Person[] | null = null;
@@ -125,6 +127,7 @@ export function subtaskOwnerMenu(id: string, index: number): Picker | undefined 
   return spec({
     ctx: tr('tasks.subtask.ctx', { title: it.text }),
     placeholder: tr('tasks.owner.set'),
+    empty: ownerEmpty,
     numbers: true,
     items: (q) => {
       const now = getModel().task(id)?.checklist[index];
@@ -172,10 +175,13 @@ export function projectItems(q: string, isCurrent: (project: string | null) => b
 }
 
 /** One letter per status in the status menu: S then D marks done. Numbers work too, as they do for priority (P then 0–4). */
-const STATUS_LETTERS: Record<Status, string> = { backlog: 'B', todo: 'T', progress: 'P', review: 'R', blocked: 'K', done: 'D', canceled: 'C' };
+export const STATUS_LETTERS: Record<Status, string> = { backlog: 'B', todo: 'T', progress: 'P', review: 'R', blocked: 'K', done: 'D', canceled: 'C' };
 
-/** S, P, L, ⇧P, O, ⇧D, ⇧E: a value item's menu for the selection, or the picked rows. */
+/** S, P, L, ⇧P, O, ⇧D: a value item's menu for the selection, or the picked rows. When the selected task's property
+ * shows on screen (a task page property, a subtask's chip), it opens as a card under it; otherwise as a menu. */
 export function pick(kind: PickKind): void {
+  const at = propAnchor(kind);
+  if (at) return pickAt(kind, at);
   const p = pickMenu(kind);
   if (!p) return;
   if ('items' in p) return openMenu(p);
@@ -184,6 +190,36 @@ export function pick(kind: PickKind): void {
 }
 
 const spec = (s: MenuSpec): MenuSpec => s;
+
+/** The key that opens each property's picker, boxed at the end of its card's field. */
+export const PROP_KEYS: Record<PickKind, string[] | undefined> = { status: ['S'], prio: ['P'], when: ['⇧', 'D'], owner: ['O'], tags: ['L'], project: ['⇧', 'P'], link: undefined };
+const PROP_FIELD: Record<PickKind, Key | undefined> = { status: 'tasks.status.change', prio: 'tasks.prio.change', when: 'tasks.when.change', owner: 'tasks.owner.change', tags: 'tasks.tags.change', project: 'tasks.project.change', link: undefined };
+
+/** Opens `kind`'s picker as a card under the pill or chip `el` that shows the value, with the property's own field text
+ * and key; the same pill again closes it. */
+export function openPropCard(el: HTMLElement, kind: PickKind, picker: () => Picker | undefined): void {
+  const open = getUI().layers.filter((l) => l.type === 'prop');
+  const again = open.some((l) => l.type === 'prop' && l.el === el);
+  for (const l of open) removeLayer(l.key);
+  const field = PROP_FIELD[kind];
+  const withField = (): Picker | undefined => {
+    const p = picker();
+    return p && field && 'items' in p ? { ...p, placeholder: tr(field) } : p;
+  };
+  if (again || !picker()) return;
+  pushLayer({ kind: 'popover', type: 'prop', el, picker: withField, keys: PROP_KEYS[kind] });
+}
+
+/** A task property's picker for the selection as a card under `el`. */
+export const pickAt = (kind: PickKind, el: HTMLElement): void => openPropCard(el, kind, () => pickMenu(kind));
+
+/** The pill or chip on screen that shows `kind` for the selected task, if one does (`data-prop` and `data-prop-for`). */
+function propAnchor(kind: PickKind): HTMLElement | null {
+  const ui = getUI();
+  if (ui.picked.length || ui.sel?.kind !== 'task' || typeof document === 'undefined') return null;
+  const id = ui.sel.id;
+  return [...document.querySelectorAll<HTMLElement>(`[data-prop="${kind}"]`)].find((el) => el.dataset.propFor === id && el.getClientRects().length > 0) ?? null;
+}
 
 /** A value item's picker, for its hover card in a context menu or as a menu of its own (`pick`). */
 export function pickMenu(kind: PickKind): Picker | undefined {
@@ -194,7 +230,7 @@ export function pickMenu(kind: PickKind): Picker | undefined {
   if (isB && !b) return;
   const targets = selTargets();
   const many = !isB && targets.length > 1;
-  if (many && (kind === 'len' || kind === 'link' || kind === 'when')) return { note: tr('tasks.note.pickOne') };
+  if (many && (kind === 'link' || kind === 'when')) return { note: tr('tasks.note.pickOne') };
   const blockMode = !!b && (!!b.title || targets.length !== 1);
   const t = blockMode ? undefined : targets[0];
   if (!blockMode && !t) return;
@@ -229,6 +265,7 @@ export function pickMenu(kind: PickKind): Picker | undefined {
     return spec({
       ctx,
       placeholder: tr('tasks.owner.set'),
+      empty: ownerEmpty,
     numbers: true,
       items: (q) => {
         const mm = getModel(), cur = ids.map((id) => mm.task(id)).filter((x): x is Task => !!x);
@@ -249,6 +286,8 @@ export function pickMenu(kind: PickKind): Picker | undefined {
     return spec({
       ctx,
       placeholder: tr('tasks.project.moveTo'),
+      empty: projectEmpty,
+      numbers: true,
       items: (q) => {
         const mm = getModel(), cur = ids.map((id) => mm.task(id)).filter((x): x is Task => !!x);
         return projectItems(q, (id) => cur.every((x) => (mm.project(x.project) ? x.project ?? null : null) === id), (project, label) => {
@@ -274,6 +313,7 @@ export function pickMenu(kind: PickKind): Picker | undefined {
     return spec({
       ctx,
       placeholder: kind === 'status' ? tr('tasks.status.change') : tr('tasks.prio.set'),
+      bare: true,
       numbers: true,
       letters: kind === 'status',
       items: (q) => {
@@ -282,7 +322,7 @@ export function pickMenu(kind: PickKind): Picker | undefined {
           .filter((o) => match(o.label, q))
           .map((o) => ({
             ...o,
-            keys: q ? [] : [kind === 'status' ? o.letter : String(o.num)],
+            keys: q ? [] : [String(o.num)],
             current: cur.length > 0 && cur.every((x) => (kind === 'status' ? x.status : x.priority) === o.id),
             run: () => {
               void act(
@@ -301,6 +341,7 @@ export function pickMenu(kind: PickKind): Picker | undefined {
       return spec({
         ctx,
         placeholder: tr('tasks.session.color'),
+        empty: (q) => tr('tasks.tags.noneMatch', { q }),
         items: (q) => {
           const mm = getModel(), cur = liveB();
           const opts: { id: string | null; label: string; icon: ReactNode; sub?: string }[] = [
@@ -315,48 +356,31 @@ export function pickMenu(kind: PickKind): Picker | undefined {
     return spec({
       ctx,
       placeholder: tr('tasks.tags.add'),
+      empty: tagsEmpty,
       multi: true,
+      numbers: true,
       items: (q) => {
         const mm = getModel(), cur = ids.map((id) => mm.task(id)).filter((x): x is Task => !!x);
-        return mm.tagNames
-          .filter((k) => match(k, q))
-          .map((k) => ({
-            label: k,
-            icon: <Dot c={mm.tagColor(k)} />,
-            checked: cur.length > 0 && cur.every((x) => x.tags.includes(k)),
-            run: () => {
-              const live = ids.map((id) => getModel().task(id)).filter((x): x is Task => !!x);
-              const all = live.every((x) => x.tags.includes(k));
-              void actMany(
-                live.map((x) => ({ kind: 'updateTask', id: x._id, patch: { tags: all ? x.tags.filter((y) => y !== k) : x.tags.includes(k) ? x.tags : [...x.tags, k] } })),
-                many ? to(tr(all ? 'tasks.tags.removed' : 'tasks.tags.added', { tag: k })) : undefined,
-              );
-              flashTasks(ids);
-            },
-          }));
-      },
-    });
-  }
-
-  if (kind === 'len') {
-    const LENS = [15, 30, 45, 60, 90, 120, 180, 240];
-    const curLen = blockMode ? b!.end - b!.start : t!.length;
-    const apply = (mins: number) => {
-      if (blockMode) {
-        const s = liveB();
-        if (s) void act({ kind: 'moveSession', id: bid, day: s.day, start: s.start, end: Math.min(1440, s.start + mins) }, to(dur(mins)));
-      } else void act({ kind: 'setLength', id: tid, length: mins }, to(dur(mins)));
-    };
-    return spec({
-      ctx,
-      placeholder: blockMode ? tr('tasks.len.session') : tr('tasks.len.task'),
-      items: (q) => {
-        const pm = q ? parseLen(q) : null, out: MenuItem[] = [];
-        if (pm && !LENS.includes(pm)) out.push({ label: dur(pm), icon: I.enter, keys: ['↵'], run: () => apply(pm) });
-        LENS.filter((x) => !q || x === pm || dur(x).includes(q)).forEach((x) =>
-          out.push({ label: dur(x), icon: I.len, current: x === curLen, run: () => apply(x) }),
-        );
-        return out;
+        const toggle = (k: string) => {
+          const live = ids.map((id) => getModel().task(id)).filter((x): x is Task => !!x);
+          const all = live.every((x) => x.tags.includes(k));
+          void actMany(
+            live.map((x) => ({ kind: 'updateTask', id: x._id, patch: { tags: all ? x.tags.filter((y) => y !== k) : x.tags.includes(k) ? x.tags : [...x.tags, k] } })),
+            many ? to(tr(all ? 'tasks.tags.removed' : 'tasks.tags.added', { tag: k })) : undefined,
+          );
+          flashTasks(ids);
+        };
+        return [
+          ...mm.tagNames
+            .filter((k) => match(k, q))
+            .map((k) => ({
+              label: k,
+              icon: <Dot c={mm.tagColor(k)} />,
+              checked: cur.length > 0 && cur.every((x) => x.tags.includes(k)),
+              run: () => toggle(k),
+            })),
+          ...createTagRow(q, toggle),
+        ];
       },
     });
   }
@@ -366,59 +390,84 @@ export function pickMenu(kind: PickKind): Picker | undefined {
     return spec({
       ctx,
       placeholder: liveT()?.link ? tr('tasks.link.replace') : tr('tasks.link.paste'),
+      empty: (q) => (q ? tr('tasks.link.notUrl') : null),
       items: (q) => {
-        const out: MenuItem[] = [];
-        if (/^https?:\/\/\S+$/i.test(q)) out.push({ label: q, icon: I.link, keys: ['↵'], run: () => apply(q) });
         const cur = liveT()?.link;
-        if (cur && !q) out.push({ label: tr('tasks.link.open'), icon: I.link, run: () => openExternal(cur) }, { label: tr('tasks.link.copy'), icon: I.link, run: () => { void navigator.clipboard.writeText(cur); toast(tr('tasks.link.copied')); } }, { label: tr('tasks.link.remove'), icon: I.x, run: () => apply('') });
+        if (q) return linkRows(q, !!cur, apply);
+        const out: MenuItem[] = [];
+        if (cur) out.push({ label: tr('tasks.link.open'), icon: I.link, run: () => openExternal(cur) }, { label: tr('tasks.link.copy'), icon: I.link, run: () => { void navigator.clipboard.writeText(cur); toast(tr('tasks.link.copied')); } }, { label: tr('tasks.link.remove'), icon: I.x, run: () => apply('') });
         return out;
       },
     });
   }
 
-  // when
-  const len = blockMode ? b!.end - b!.start : t!.length || 60;
-  const apply = (day: string, time: number | null, L?: number | null) => {
-    const msg = to(time != null ? dayTime(dayLabel(day), tshort(time)) : dayLabel(day));
+  // when: a task's due date, a day with no time; a session moves to a day and time
+  const len = blockMode ? b!.end - b!.start : 60;
+  const apply = (day: string, time: number | null) => {
     if (blockMode) {
       const s = liveB();
       if (!s) return;
       const BL = s.end - s.start;
-      void act({ kind: 'moveSession', id: bid, day, start: time ?? s.start, end: time != null ? Math.min(1440, time + BL) : s.end }, msg);
-    } else void act({ kind: 'schedule', id: tid, day, time, length: L ?? undefined }, msg);
+      void act({ kind: 'moveSession', id: bid, day, start: time ?? s.start, end: time != null ? Math.min(1440, time + BL) : s.end }, to(time != null ? dayTime(dayLabel(day), tshort(time)) : dayLabel(day)));
+    } else void act({ kind: 'schedule', id: tid, day, time: null }, to(dayLabel(day)));
   };
-  const days = quickDays();
-  const scheduled = !blockMode && !!(t!.sessionId || t!.day);
+  const dated = !blockMode && !!(t!.sessionId || t!.day);
   return spec({
     ctx,
     placeholder: blockMode ? tr('tasks.when.moveSession') : tr('tasks.when.schedule'),
+    empty: dateEmpty,
+    numbers: !blockMode,
     items: (q) => {
       const out: MenuItem[] = [];
+      let typed: string | null = null;
       if (q) {
         const p = parseQuick(q, getModel());
-        if (!blockMode) p.time = null;
-        if (p.day || p.time != null) {
-          const day = p.day || todayKey(), L = blockMode ? len : p.length || len;
-          out.push({
-            label:
-              p.time != null ? dayTime(longDate(day), range(p.time, Math.min(1440, p.time + L))) : longDate(day),
-            icon: I.enter,
-            keys: ['↵'],
-            run: () => apply(day, p.time, blockMode ? null : p.length),
-          });
+        if (!blockMode) {
+          const day = (typed = p.day || parseDateOnly(q));
+          if (day) out.push({ label: longDate(day), icon: I.cal, keys: ['↵'], run: () => apply(day, null) });
+        } else if (p.day || p.time != null) {
+          const day = p.day || todayKey();
+          out.push({ label: p.time != null ? dayTime(longDate(day), range(p.time, Math.min(1440, p.time + len))) : longDate(day), icon: I.cal, keys: ['↵'], run: () => apply(day, p.time) });
         }
       }
-      days.filter((o) => match(o.label + ' ' + o.sub, q)).forEach((o) => out.push({ label: o.label, sub: o.sub, icon: I.cal, run: () => apply(o.day, null) }));
-      const due = !blockMode && !!liveT()?.due;
-      if ((scheduled || due) && match(`${tr('tasks.when.clear')} clear remove unschedule`, q))
+      const live = liveT(), current = blockMode ? liveB()?.day : live && (getModel().sessionOf(live)?.day ?? live.day);
+      out.push(...dueRows(q, current, (day) => apply(day, null), !blockMode, typed));
+      const due = !blockMode && !!live?.due;
+      if ((dated || due) && match(`${tr('tasks.dueDate.none')} clear remove unschedule none`, q))
         out.push({
-          label: tr('tasks.when.clear'),
+          label: tr('tasks.dueDate.none'),
           icon: I.x,
-          run: () => void actMany([...(scheduled ? [{ kind: 'unschedule' as const, id: tid }] : []), ...(due ? [{ kind: 'updateTask' as const, id: tid, patch: { due: null } }] : [])], to(tr('tasks.dateFilter.none'))),
+          run: () => void actMany([...(dated ? [{ kind: 'unschedule' as const, id: tid }] : []), ...(due ? [{ kind: 'updateTask' as const, id: tid, patch: { due: null } }] : [])], to(tr('tasks.dueDate.none'))),
         });
       return out;
     },
   });
+}
+
+/** The due date quick picks as menu rows (Today, Tomorrow, End of week, each with its date); with `numbered`, 1 to 3 pick them before you type. `typed` is the day the field already previews, so no pick repeats it. */
+export function dueRows(q: string, current: string | null | undefined, apply: (day: string) => void, numbered = true, typed?: string | null): MenuItem[] {
+  return dueQuickPicks()
+    .filter((o) => o.day !== typed && match(`${o.label} ${o.sub}`, q))
+    .map((o) => ({ label: o.label, sub: o.sub, icon: I.cal, current: !!current && current === o.day, ...(numbered ? { num: o.num, keys: q ? [] : [String(o.num)] } : {}), run: () => apply(o.day) }));
+}
+
+/** What a value picker's card says when it has no rows, so none shows a bare "no matches". */
+export const ownerEmpty = (q: string): string => (q ? tr('tasks.owner.noneMatch', { q }) : tr('tasks.owner.noneFound'));
+export const projectEmpty = (q: string): string | null => (q ? null : tr('tasks.project.empty'));
+export const tagsEmpty = (q: string): string => (q ? tr('tasks.tags.noneMatch', { q }) : tr('tasks.tags.empty'));
+export const dateEmpty = (q: string): string | null => (q ? tr('tasks.when.unreadable', { q }) : null);
+
+/** Create tag “…” for a typed name no tag has yet; once it exists, `then` puts it on. */
+export function createTagRow(q: string, then: (name: string) => void): MenuItem[] {
+  const name = tagSlug(q);
+  if (!name || checkTagName(name)) return [];
+  return [{ label: tr('tasks.tags.create', { name }), icon: I.plus, run: () => void createTag(name).then((r) => (r.error ? toast(r.error, false, 'error') : then(name))) }];
+}
+
+/** A typed link as one row, Add link (or Replace link) with where it goes, or none while it isn't a link yet. */
+export function linkRows(q: string, replace: boolean, apply: (href: string) => void): MenuItem[] {
+  const href = linkHref(q);
+  return href ? [{ label: tr(replace ? 'tasks.link.replaceRow' : 'tasks.link.add'), sub: linkPreview(href), icon: I.link, keys: ['↵'], run: () => apply(href) }] : [];
 }
 
 /* ---------- bulk edits on picked rows ---------- */
@@ -459,7 +508,7 @@ function subtaskOps(subs: { t: Task; i: number }[], edit: (it: ChecklistItem) =>
 function pickBulk(kind: PickKind): Picker | undefined {
   const { tasks, subs } = pickedRows();
   if (!tasks.length && !subs.length) return;
-  if (kind === 'len' || kind === 'link') return { note: tr('tasks.note.pickOne') };
+  if (kind === 'link') return { note: tr('tasks.note.pickOne') };
   const taskOnly = kind === 'prio' || kind === 'tags' || kind === 'project';
   if (taskOnly && !tasks.length) return { note: tr(kind === 'prio' ? 'tasks.bulk.noPriority' : kind === 'tags' ? 'tasks.bulk.noTags' : 'tasks.bulk.noProject') };
   const label = pickedLabel(tasks.length, taskOnly ? 0 : subs.length);
@@ -479,6 +528,7 @@ function pickBulk(kind: PickKind): Picker | undefined {
     return spec({
       ctx,
       placeholder: kind === 'status' ? tr('tasks.status.change') : tr('tasks.prio.set'),
+      bare: true,
       numbers: true,
       letters: kind === 'status',
       items: (q) => {
@@ -502,23 +552,28 @@ function pickBulk(kind: PickKind): Picker | undefined {
     return spec({
       ctx,
       placeholder: tr('tasks.tags.add'),
+      empty: tagsEmpty,
       multi: true,
       items: (q) => {
         const mm = getModel(), cur = pickedRows().tasks;
-        return mm.tagNames
-          .filter((k) => match(k, q))
-          .map((k) => ({
-            label: k,
-            icon: <Dot c={mm.tagColor(k)} />,
-            checked: cur.length > 0 && cur.every((x) => x.tags.includes(k)),
-            run: () => {
-              const live = pickedRows().tasks, all = live.every((x) => x.tags.includes(k));
-              commit(
-                live.filter((x) => all || !x.tags.includes(k)).map((x) => ({ kind: 'updateTask', id: x._id, patch: { tags: all ? x.tags.filter((y) => y !== k) : [...x.tags, k] } })),
-                to(tr(all ? 'tasks.tags.removed' : 'tasks.tags.added', { tag: k })),
-              );
-            },
-          }));
+        const toggle = (k: string) => {
+          const live = pickedRows().tasks, all = live.every((x) => x.tags.includes(k));
+          commit(
+            live.filter((x) => all || !x.tags.includes(k)).map((x) => ({ kind: 'updateTask', id: x._id, patch: { tags: all ? x.tags.filter((y) => y !== k) : [...x.tags, k] } })),
+            to(tr(all ? 'tasks.tags.removed' : 'tasks.tags.added', { tag: k })),
+          );
+        };
+        return [
+          ...mm.tagNames
+            .filter((k) => match(k, q))
+            .map((k) => ({
+              label: k,
+              icon: <Dot c={mm.tagColor(k)} />,
+              checked: cur.length > 0 && cur.every((x) => x.tags.includes(k)),
+              run: () => toggle(k),
+            })),
+          ...createTagRow(q, toggle),
+        ];
       },
     });
 
@@ -526,6 +581,7 @@ function pickBulk(kind: PickKind): Picker | undefined {
     return spec({
       ctx,
       placeholder: tr('tasks.project.moveTo'),
+      empty: projectEmpty,
       items: (q) => {
         const mm = getModel(), cur = pickedRows().tasks;
         return projectItems(q, (id) => cur.every((x) => (mm.project(x.project) ? x.project ?? null : null) === id), (project, name) =>
@@ -542,6 +598,7 @@ function pickBulk(kind: PickKind): Picker | undefined {
     return spec({
       ctx,
       placeholder: tr('tasks.owner.set'),
+      empty: ownerEmpty,
       numbers: true,
       items: (q) => {
         const cur = pickedRows(), owners = [...cur.tasks.map((x) => x.owner), ...cur.subs.map((x) => x.t.checklist[x.i].owner)];
@@ -578,18 +635,20 @@ function pickBulk(kind: PickKind): Picker | undefined {
         return day ? { ...rest, date: day } : rest;
       }),
     );
-    commit(ops, to(day ? dayLabel(day) : tr('tasks.dateFilter.none')));
+    commit(ops, to(day ? dayLabel(day) : tr('tasks.dueDate.none')));
   };
   return spec({
     ctx,
-    placeholder: tr('tasks.when.date'),
+    placeholder: tr('tasks.when.schedule'),
+    empty: dateEmpty,
+    numbers: true,
     items: (q) => {
       const out: MenuItem[] = [];
       const day = q ? parseQuick(q, getModel()).day || parseDateOnly(q) : null;
-      if (day) out.push({ label: longDate(day), icon: I.enter, keys: ['↵'], run: () => apply(day) });
-      quickDays().filter((o) => match(o.label + ' ' + o.sub, q)).forEach((o) => out.push({ label: o.label, sub: o.sub, icon: I.cal, run: () => apply(o.day) }));
+      if (day) out.push({ label: longDate(day), icon: I.cal, keys: ['↵'], run: () => apply(day) });
+      out.push(...dueRows(q, null, apply, true, day));
       const cur = pickedRows();
-      if ((cur.tasks.some((t) => t.sessionId || t.day || t.due) || cur.subs.some((x) => x.t.checklist[x.i].date)) && match(`${tr('tasks.when.clear')} clear remove unschedule`, q)) out.push({ label: tr('tasks.when.clear'), icon: I.x, run: () => apply(null) });
+      if ((cur.tasks.some((t) => t.sessionId || t.day || t.due) || cur.subs.some((x) => x.t.checklist[x.i].date)) && match(`${tr('tasks.dueDate.none')} clear remove unschedule none`, q)) out.push({ label: tr('tasks.dueDate.none'), icon: I.x, run: () => apply(null) });
       return out;
     },
   });
@@ -609,17 +668,13 @@ function deletePicked(): void {
   openMenu({ ctx: tr('tasks.delete.ask', { what: label }), placeholder: tr('tasks.delete.hint'), bare: true, items: () => [{ label: tr('tasks.delete.item', { what: label }), icon: I.trash, keys: ['↵'], run: go }, { label: tr('settings.cancel'), icon: I.x, keys: ['esc'], run: () => undefined }] });
 }
 
-/** The two presets every date menu offers; anything else is typed. */
-function quickDays(): { label: string; sub: string; day: string }[] {
-  const td = day0(new Date());
-  return [0, 1].map((i) => {
-    const d = addDays(td, i);
-    return { label: tr(i ? 'time.tomorrow' : 'time.today'), sub: monthDay(d), day: dkey(d) };
-  });
+/** ⇧D on a subtask: Today, Tomorrow, End of week, a typed date, or Clear. */
+export function pickSubtaskDate(id: string, index: number): void {
+  const p = subtaskDateMenu(id, index);
+  if (p) openMenu(p);
 }
 
-/** ⇧D on a subtask: Today, Tomorrow, a typed date, or Clear. */
-export function pickSubtaskDate(id: string, index: number): void {
+export function subtaskDateMenu(id: string, index: number): MenuSpec | undefined {
   const t = getModel().task(id), it = t?.checklist[index];
   if (!t || !it) return;
   const apply = (date: string | null) => {
@@ -630,13 +685,15 @@ export function pickSubtaskDate(id: string, index: number): void {
       date ? <>{trunc(it.text, 28)} → <b>{dayLabel(date)}</b></> : `${trunc(it.text, 28)} → ${tr('tasks.dateFilter.none')}`,
     );
   };
-  openMenu({
+  return spec({
     ctx: tr('tasks.subtask.ctx', { title: it.text }),
     placeholder: tr('tasks.when.subtaskDate'),
+    empty: dateEmpty,
+    numbers: true,
     items: (q) => {
       const out: MenuItem[] = [], k = q ? parseDateOnly(q) : null;
-      if (k) out.push({ label: longDate(k), icon: I.enter, keys: ['↵'], run: () => apply(k) });
-      quickDays().filter((o) => match(o.label + ' ' + o.sub, q)).forEach((o) => out.push({ label: o.label, sub: o.sub, icon: I.cal, current: it.date === o.day, run: () => apply(o.day) }));
+      if (k) out.push({ label: longDate(k), icon: I.cal, keys: ['↵'], run: () => apply(k) });
+      out.push(...dueRows(q, it.date, apply, true, k));
       if (getModel().task(id)?.checklist[index]?.date && match(`${tr('tasks.when.clear')} clear remove`, q)) out.push({ label: tr('tasks.when.clear'), icon: I.x, run: () => apply(null) });
       return out;
     },
@@ -655,6 +712,7 @@ export function subtaskStatusMenu(id: string, index: number): MenuSpec | undefin
   return spec({
     ctx: tr('tasks.subtask.ctx', { title: it.text }),
     placeholder: tr('tasks.status.change'),
+    bare: true,
     numbers: true,
     letters: true,
     items: (q) =>
@@ -848,6 +906,7 @@ export function moveSel(d: number): void {
   i = i < 0 ? (d > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + d));
   if (ui.page === 'task') return openTask(ids[i]);
   setUI({ sel: { kind: 'task', id: ids[i] } });
+  keyNav();
   scrollToTask(ids[i]);
 }
 
@@ -888,7 +947,7 @@ export function renameSel(): void {
 export function renameSubtask(id: string, index: number): void {
   const here = liveQuery<HTMLElement>(`.tp-sub[data-task-id="${id}"][data-index="${index}"] .subtask-text`);
   if (here) return here.click();
-  void import('./Detail').then((d) => d.openSubtask(id, index, true));
+  void import('./TaskSubtasks').then((d) => d.openSubtask(id, index, true));
 }
 
 export function addToBlock(): void {
@@ -971,7 +1030,6 @@ function cmdActions(): MenuItem[] {
     add(bm ? tr('tasks.cmd.tagSession') : tr('tasks.tags.add'), ['L'], () => pick('tags'), I.hash, selection);
     add(b ? tr('tasks.cmd.moveSession') : tr('tasks.cmd.schedule'), ['H'], () => pick('when'), I.cal, selection);
     if (!bm) add(tr('tasks.owner.set'), ['O'], () => pick('owner'), I.user, selection);
-    add(tr('tasks.cmd.length'), ['⇧', 'E'], () => pick('len'), I.len, selection);
     add(tr('tasks.cmd.markDone'), ['D'], toggleDone, <StatusIcon s="done" />, selection);
     if (b) add(tr('tasks.cmd.addToSession'), ['A'], addToBlock, I.plus, selection);
     add(tr('tasks.cmd.rename'), ['R'], renameSel, I.pencil, selection);
@@ -1051,6 +1109,7 @@ export function openCmdk(): void {
               </>
             ),
             sec: tr('tasks.title'),
+            intent: () => warmTask(x._id),
             run: () => revealTask(getModel().task(x._id)),
           }),
         );
@@ -1102,6 +1161,13 @@ export function openBlockPop(id: string, focus?: 'title' | 'add'): void {
   if (!getModel().session(id)) return;
   setUI({ sel: { kind: 'block', id } });
   pushLayer({ kind: 'popover', type: 'bpop', id, focus });
+}
+
+/** A click on a calendar block: a block that is one task opens that task's page; any other block opens its popover. */
+export function openBlock(id: string): void {
+  const m = getModel(), s = m.session(id);
+  if (s && m.solo(s) && !draftOpen(id)) return revealTask(m.tasksIn(s)[0]);
+  openBlockPop(id);
 }
 
 export function closeBlockPop(): void {
@@ -1276,6 +1342,19 @@ export function reorder(id: string, beforeId: string | null, group: { items: Tas
   flashTasks([id]);
 }
 
+/** Make a copy: a new task with the selected task's fields, subtasks and due date, picked and flashed in the list. Undo removes it. */
+export function duplicateTask(): void {
+  const sel = getUI().sel, m = getModel(), t = sel?.kind === 'task' ? m.task(sel.id) : undefined;
+  if (!t) return;
+  const day = m.sessionOf(t)?.day ?? t.day;
+  const task = { title: t.title, status: t.status, priority: t.priority, tags: [...t.tags], length: t.length, notes: t.notes, link: t.link, project: t.project, owner: t.owner, checklist: t.checklist.map((x) => ({ ...x })), ...(t.parent ? { parent: t.parent } : {}) };
+  void act({ kind: 'createTask', task, ...(day ? { day } : {}) }, tr('tasks.toast.madeCopy', { id: idOf(t) })).then((r) => {
+    if (!r?.taskId) return;
+    setUI({ sel: { kind: 'task', id: r.taskId } });
+    showCreated(r.taskId);
+  });
+}
+
 export function copyId(withTitle = false): void {
   const ts = selTargets();
   if (!ts.length) return;
@@ -1293,7 +1372,10 @@ export function boardStep(d: number, carry: boolean): boolean {
   const ci = gs.findIndex((g) => g.items.some((t) => t._id === id));
   if (ci < 0) {
     const first = gs.find((g) => g.items.length)?.items[0];
-    if (first) setUI({ sel: { kind: 'task', id: first._id } });
+    if (first) {
+      setUI({ sel: { kind: 'task', id: first._id } });
+      keyNav();
+    }
     return true;
   }
   const to = gs[Math.max(0, Math.min(gs.length - 1, ci + d))];
@@ -1306,6 +1388,7 @@ export function boardStep(d: number, carry: boolean): boolean {
   const next = to.items[Math.min(row, to.items.length - 1)];
   if (next) {
     setUI({ sel: { kind: 'task', id: next._id }, picked: [] });
+    keyNav();
     scrollToTask(next._id);
   }
   return true;
@@ -1325,7 +1408,7 @@ export function toggleFilter<K extends keyof Filters>(key: K, value: Filters[K][
   });
 }
 
-/** ⇧F: the filter menu. Pick any mix of statuses, priorities, tags and dates. */
+/** ⇧F: the filter menu. Pick any mix of statuses, dates, priorities, tags and projects; Date sits high enough that Overdue shows without scrolling. */
 export function openFilters(): void {
   if (getUI().page !== 'tasks') return;
   const r = liveQuery('.vh .fbtn')?.getBoundingClientRect();
@@ -1338,10 +1421,10 @@ export function openFilters(): void {
       const f = getUI().filters, mm = getModel();
       const out: MenuItem[] = [
         ...STATUSES.map(([s]) => ({ label: tr(STATUS_KEY[s]), sec: tr('tasks.statusLabel'), icon: <StatusIcon s={s} />, checked: f.status.includes(s), run: () => toggleFilter('status', s) })),
+        ...DATE_FILTERS.map(([d, label]) => ({ label: tr(label), sec: tr('tasks.date'), icon: I.cal, checked: f.date.includes(d), run: () => toggleFilter('date', d) })),
         ...[1, 2, 3, 4, 0].map((p) => ({ label: tr(PRIO_KEY[p]), sec: tr('tasks.priority'), icon: <PrioIcon p={p} />, checked: f.prio.includes(p), run: () => toggleFilter('prio', p) })),
         ...mm.tagNames.map((k) => ({ label: k, sec: tr('tasks.tag'), icon: <Dot c={mm.tagColor(k)} />, checked: f.tags.includes(k), run: () => toggleFilter('tags', k) })),
         ...[...mm.projects.map((p) => ({ id: p._id, label: p.name, c: p.color as string | undefined, icon: p.icon })), { id: '', label: tr('tasks.noProject'), c: undefined, icon: undefined }].map((p) => ({ label: p.label, sec: tr('tasks.project'), icon: <ProjectIcon c={p.c} icon={p.icon} />, checked: (f.projects ?? []).includes(p.id), run: () => toggleFilter('projects', p.id) })),
-        ...DATE_FILTERS.map(([d, label]) => ({ label: tr(label), sec: tr('tasks.when'), icon: I.cal, checked: f.date.includes(d), run: () => toggleFilter('date', d) })),
       ];
       return out.filter((o) => match(`${o.sec} ${o.label}`, q));
     },

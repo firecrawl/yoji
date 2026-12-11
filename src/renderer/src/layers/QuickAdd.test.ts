@@ -3,7 +3,7 @@ import { Model } from '../../../shared/model';
 import { applyOp, Draft } from '../../../shared/ops';
 import { highlight, parseQuick } from '../../../shared/parse';
 import { DEFAULT_TAGS, STATUSES, type Snapshot } from '../../../shared/types';
-import { quickAddOperation, resolveQuickAdd, withDraftDate, type QuickAddChoices } from '../../../shared/quickAdd';
+import { notesWithFiles, quickAddOperation, resolveQuickAdd, withDraftDate, type QuickAddChoices } from '../../../shared/quickAdd';
 
 const snapshot: Snapshot = {
   tasks: [],
@@ -184,5 +184,31 @@ describe('Quick Add scheduling choices', () => {
     const { task, session } = create('Polish tomorrow 10-11am', { ...choices, when: undefined });
     expect(task.day).toBe('2026-10-14');
     expect(session).toBeUndefined();
+  });
+});
+
+describe('Quick Add attachments', () => {
+  const files = [
+    { url: 'https://files.example/sketch', name: 'sketch.png', type: 'image/png', bytes: 2048 },
+    { url: 'https://files.example/brief', name: 'brief.pdf', type: 'application/pdf', bytes: 9000 },
+  ];
+
+  it('keeps a plain description as it is when nothing is attached', () => {
+    expect(notesWithFiles('Call the venue', [])).toBe('Call the venue');
+  });
+
+  it('puts each file after the description, a picture as an image and anything else as a file card', () => {
+    expect(JSON.parse(notesWithFiles('Call the venue', files))).toEqual({
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Call the venue' }] },
+        { type: 'image', attrs: { src: 'https://files.example/sketch', alt: 'sketch.png' } },
+        { type: 'fileAttachment', attrs: { src: 'https://files.example/brief', name: 'brief.pdf', size: 9000 } },
+      ],
+    });
+  });
+
+  it('holds only the files when there is no description', () => {
+    expect(JSON.parse(notesWithFiles('', files.slice(1))).content).toEqual([{ type: 'fileAttachment', attrs: { src: 'https://files.example/brief', name: 'brief.pdf', size: 9000 } }]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysBetween, dkey, plusDays, shiftDays, whenAt } from './time';
+import { daysBetween, dkey, dueQuickPicks, endOfWeek, plusDays, shiftDays, whenAt } from './time';
 
 describe('moving by whole days', () => {
   it('counts calendar days between date keys, in either direction', () => {
@@ -55,5 +55,23 @@ describe('when something happened, in a sentence', () => {
     expect(whenAt(new Date(2026, 10, 24, 14, 32).getTime(), now)).toBe('at 2:32 PM');
     expect(whenAt(new Date(2026, 10, 24, 0, 7).getTime(), now)).toBe('at 12:07 AM');
     expect(whenAt(new Date(2026, 10, 23, 9, 0).getTime(), now)).toBe('on Nov 23 at 9:00 AM');
+  });
+});
+
+describe('due date quick picks', () => {
+  const at = (d: number) => new Date(2026, 11, d, 15, 30);
+  it('ends the week on Friday: this Friday Monday to Thursday, today on a Friday, next Friday on a weekend', () => {
+    expect([7, 8, 9, 10, 11, 12, 13, 14].map((d) => dkey(endOfWeek(at(d))))).toEqual(['2026-12-11', '2026-12-11', '2026-12-11', '2026-12-11', '2026-12-11', '2026-12-18', '2026-12-18', '2026-12-18']);
+    expect(dkey(endOfWeek(new Date(2026, 11, 31)))).toBe('2027-01-01');
+    expect(endOfWeek(at(9)).getHours()).toBe(0);
+  });
+
+  it('offers Today, Tomorrow and End of week, numbered 1 to 3, each with its date', () => {
+    expect(dueQuickPicks(at(7))).toEqual([
+      { label: 'Today', sub: 'Dec 7', day: '2026-12-07', num: 1 },
+      { label: 'Tomorrow', sub: 'Dec 8', day: '2026-12-08', num: 2 },
+      { label: 'End of week', sub: 'Dec 11', day: '2026-12-11', num: 3 },
+    ]);
+    expect(dueQuickPicks(at(13)).map((o) => o.day)).toEqual(['2026-12-13', '2026-12-14', '2026-12-18']);
   });
 });

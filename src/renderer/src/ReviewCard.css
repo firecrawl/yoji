@@ -1,0 +1,5 @@
+.ya-rv .ya-ch .ic{display:flex;color:var(--text-3)}
+.ya-rv .ya-ch .ic svg{width:14px;height:14px}
+.ya-rv .ya-ch button.ttl{flex:0 1 auto;padding:0;border:0;background:none;font:inherit;font-weight:500;color:var(--text);text-align:left;cursor:default}
+.ya-rv .ya-ch button.ttl:hover:not(:disabled){text-decoration:underline;text-underline-offset:2px;text-decoration-color:var(--b3)}
+.ya-rv.partly .ya-ch .brief{color:var(--text-2)}

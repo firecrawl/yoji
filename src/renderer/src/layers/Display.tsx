@@ -66,7 +66,6 @@ const PROPS: [keyof DisplayProps, Key][] = [
   ['project', 'tasks.project'],
   ['when', 'tasks.when'],
   ['due', 'tasks.display.deadline'],
-  ['length', 'tasks.length'],
 ];
 
 function Select<T extends string>({ value, options, onChange, label }: { value: T; options: [T, Key][]; onChange: (v: T) => void; label: string }) {

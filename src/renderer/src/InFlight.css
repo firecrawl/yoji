@@ -75,8 +75,7 @@
 .flight-empty{padding:28px 12px;text-align:center;color:var(--text-3);font-size:12.5px}
 .flight-empty span{display:block;margin-top:4px;font-size:12px}
 .flight-sk{padding:10px 16px}
-.flight-tip{position:fixed;z-index:60;transform:translateY(-50%);width:272px;padding:11px 13px 10px 15px;background:var(--popover);border:1px solid var(--b2);border-radius:11px;box-shadow:inset 0 1px 0 var(--hl),var(--sh-pop);pointer-events:none;animation:flight-tip-in var(--dur-fast) var(--ease-enter)}
-.flight-tip::before{content:'';position:absolute;left:0;top:12px;bottom:12px;width:2px;border-radius:0 2px 2px 0;background:var(--acc)}
+.flight-tip{position:fixed;z-index:60;transform:translateY(-50%);width:272px;padding:11px 13px 10px;background:var(--popover);border:1px solid var(--b2);border-radius:11px;box-shadow:inset 0 1px 0 var(--hl),var(--sh-pop);pointer-events:none;animation:flight-tip-in var(--dur-fast) var(--ease-enter)}
 @keyframes flight-tip-in{from{opacity:0;transform:translate(4px,-50%)}}
 .flight-tip-t{font-size:13px;font-weight:600;line-height:1.35;color:var(--text);letter-spacing:-.01em}
 .flight-tip-s{margin-top:4px;font-size:12.5px;line-height:1.45;color:var(--text-2)}
@@ -109,4 +108,12 @@ button.flight-card-keys:hover kbd{background:var(--sec-hover,var(--b2));color:va
 .od-list{margin-left:-10px;user-select:none;-webkit-user-select:none;cursor:default}
 .od-list .flight-row:first-child{margin-top:0}
 .od-list .over{color:var(--orange)}
+/* The overdue card sits under the layers (menus, the status card) its rows open. Its rows light like the Tasks list's
+   (rowHover.ts), not on :hover, and its status icon opens the status card. */
+.od-card{z-index:49}
+.od-list .flight-row:hover{background:none}
+.od-list .od-row[data-hov]{background:var(--row-hover)}
+.od-st{display:grid;place-items:center;flex:none;cursor:pointer}
+/* A row the keyboard moved to shows a soft fill, never a ring. */
+:where(:root:not(.pointer)) .od-list .od-row:focus-visible{box-shadow:none;background:var(--row-hover)}
 @media (prefers-reduced-motion:reduce){.flight,.flight-tip{animation:none}.flight-row,.flight-gh{transition:opacity var(--dur-slow) linear}.flight-row.out,.flight-group.out .flight-gh{transform:none;margin-bottom:0}.flight-row.two.out{margin-bottom:0}.flight-group.out{margin-bottom:0}.flight-group.out+.flight-group{margin-top:8px}.flight-row.enter{animation-name:flight-fade}@keyframes flight-fade{from{opacity:0}}}

@@ -8,11 +8,14 @@ import { useResumeAgentSends } from '../../shared/agentOutbox';
 import { trackAgentChips } from './agentChips';
 import { trackAgentTabs } from './agentTabs';
 import { useDocuments } from './documentsData';
-import { documentsModule, taskNotesModule } from './editorModules';
+import { documentsModule, taskActivityModule, taskNotesModule } from './editorModules';
+import { warmTask, watchTaskIntent } from './taskWarmup';
+import { watchImageSizes } from './imageSizes';
 import { Tabs, getTabsState, goBack, openTab, openTask, setTabView, type TabRoute } from './Tabs';
 import { activeRoute, routeKey, type PageRoute, type TabView } from './tabsModel';
 import { SplitView } from './Split';
 import { liveQuery, setLiveTab, useSplitBeta } from './splitBridge';
+import { heldReveal, heldScroll, holdReveal, holdScroll, leaveList, returnToList } from './listReturn';
 import { Detail } from './Detail';
 import { Inbox } from './Inbox';
 import { Agents, useTabChats } from './Agents';
@@ -58,9 +61,20 @@ export function App(): ReactElement {
   const docs = useDocuments(), chats = [...useFavoriteTabChats(), ...useTabChats()], panel = useFlightRoom(), splitBeta = useSplitBeta();
   const Documents = documentsModule.use()?.Documents;
   useEffect(() => {
-    const id = requestIdleCallback(() => void Promise.all([documentsModule.preload(), taskNotesModule.preload()]), { timeout: 2000 });
+    const id = requestIdleCallback(() => void Promise.all([documentsModule.preload(), taskNotesModule.preload(), taskActivityModule.preload()]), { timeout: 2000 });
     return () => cancelIdleCallback(id);
   }, []);
+  useEffect(() => {
+    const intent = watchTaskIntent(), sizes = watchImageSizes();
+    return () => {
+      intent();
+      sizes();
+    };
+  }, []);
+  const picked = ui.sel?.kind === 'task' && ui.page !== 'task' ? ui.sel.id : null;
+  useEffect(() => {
+    if (picked) warmTask(picked);
+  }, [picked]);
   useSharedPrefs();
   useFavoritesSync();
   useDraftSync();
@@ -161,11 +175,19 @@ function navigate(route: TabRoute, view?: TabView): void {
   const prev = getUI();
   setLiveTab(routeKey(route));
   if (route.kind === 'task') {
+    if (prev.page !== 'task') leaveList(routeKey(route.from ?? { kind: 'tasks' }));
     if (!(prev.page === 'task' && prev.detail === route.id)) setUI({ page: 'task', detail: route.id, sel: { kind: 'task', id: route.id }, picked: [], editing: null, peek: null });
   } else if (!isShowing(prev, route)) {
     const back = prev.page === 'task' && prev.detail;
     setUI({ page: route.kind === 'project' ? 'tasks' : route.kind === 'document' ? 'documents' : route.kind, project: route.kind === 'project' ? route.id : null, document: route.kind === 'document' ? route.id : null, chat: route.kind === 'chat' ? route.id : null, tag: back ? prev.tag : null, sel: back ? { kind: 'task', id: back } : null, picked: [], detail: null });
-    if (back) afterRender(() => document.querySelector(`.row[data-task="${back}"]`)?.scrollIntoView({ block: 'center' }));
+    if (back) {
+      returnToList(routeKey(route), back);
+      afterRender(() => {
+        if (heldReveal() !== back) return;
+        holdReveal(null);
+        liveQuery(`.row[data-task="${back}"]`)?.scrollIntoView({ block: 'nearest' });
+      });
+    }
   }
   if (view) applyView(view);
 }
@@ -210,7 +232,10 @@ function applyView(view: TabView): void {
   const s = view.scroll as Partial<TabScroll> | null | undefined;
   scroll = s && typeof s.page === 'string' && typeof s.sel === 'string' && typeof s.top === 'number' ? { page: s.page, sel: s.sel, top: s.top } : null;
   const restore = scroll;
+  holdScroll(restore);
   if (restore) afterRender(() => {
+    if (heldScroll() !== restore) return;
+    holdScroll(null);
     const el = getUI().page === restore.page ? liveQuery(`.views ${restore.sel}`) : null;
     if (el) el.scrollTop = restore.top;
   });

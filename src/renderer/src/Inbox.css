@@ -266,7 +266,7 @@ img.emo{--emo:16px;width:var(--emo);height:var(--emo);object-fit:contain;font:in
 
 .ibx-md{white-space:normal}
 .ibx-md p,.ibx-md li{white-space:pre-line}
-.ibx-quote{margin:6px 0;padding-left:12px;border-left:2px solid var(--b3);color:var(--text-2)}
+.ibx-quote{margin:6px 0;padding:6px 12px;border-radius:6px;background:var(--sec);color:var(--text-2)}
 .ibx-quote:first-child{margin-top:0}
 .ibx-quote:last-child{margin-bottom:0}
 .ctxm.media-menu{z-index:1001}

@@ -72,7 +72,6 @@ export function Keys(): ReactElement {
             [t('shell.keys.priority'), K('P')],
             [t('shell.keys.tags'), K('L')],
             [t('shell.keys.schedule'), K('⇧', 'D')],
-            [t('shell.keys.length'), K('⇧', 'E')],
             [t('shell.keys.markDone'), K('S', 'D')],
             [t('settings.rename'), K('R')],
             [t('shell.keys.open'), K('↵')],

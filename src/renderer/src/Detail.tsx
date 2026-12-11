@@ -1,26 +1,29 @@
 // The task page: title, description and subtasks on the left, properties on the right.
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
-import { dkey, dur, longDate, todayKey } from '../../shared/time';
-import { DUR, EASE, easeCss } from '../../shared/motion';
+import { dkey, longDate, todayKey } from '../../shared/time';
 import { dateTone } from '../../shared/rowMeta';
-import { idOf, PRIO_KEY, STATUS_KEY, type ChecklistItem, type Task } from '../../shared/types';
+import { idOf, PRIO_KEY, STATUS_KEY, type Task } from '../../shared/types';
 import { t as tr, type Key } from '../../shared/i18n';
 import { useT } from '../../shared/i18n/react';
-import { loadOwners, openMenu, pick, pickSubtaskOwner, pickSubtaskStatus, subtaskOwnerMenu, subtaskStatusMenu, type PickKind } from './actions';
-import { act, run, useModel } from './data';
+import { loadOwners, moveSel, pick, type PickKind } from './actions';
+import { act, errorText, getModel, run, uploadImage, useModel } from './data';
+import { notesWithFiles } from '../../shared/quickAdd';
+import { mediaTypeOf } from '../../shared/uploads';
 import { openExternal } from './integrationsData';
-import { ClaudeGlyph, Dot, I, OwnerFace, PrioIcon, ProgressRing, ProjectIcon, StatusIcon } from './icons';
-import { setUI, useUI, type MenuSpec } from './store';
-import { getTabsState, goBack, openTask } from './Tabs';
+import { ClaudeGlyph, Dot, I, OwnerFace, PrioIcon, ProjectIcon, StatusIcon } from './icons';
+import { getUI, setUI, toast, useUI } from './store';
+import { getTabsState, goBack } from './Tabs';
 import { activeRoute } from './tabsModel';
-import { movedSubtask, subtaskProgress, subtaskStatus, toggledSubtask } from '../../shared/tasksModel';
-import { DatePicker } from './DatePicker';
-import { taskNotesModule } from './editorModules';
+import { flatRows } from '../../shared/tasksModel';
+import { Paperclip } from 'lucide-react';
+import { leaveTask, openParent, ParentLine, SubtaskPicks, TaskSubtasks } from './TaskSubtasks';
+import { taskActivityModule, taskNotesModule } from './editorModules';
 import type { Editor } from '@tiptap/react';
 import './Documents.css';
 import './subtasks.css';
 import './TaskPage.css';
 import { ChatStrip } from './ChatStrip';
+import { warmTask } from './taskWarmup';
 
 /** A text field that edits live but doesn't fight the user while focused. */
 function useLiveText(id: string, value: string): [string, (v: string) => void, React.RefObject<HTMLTextAreaElement | null>] {
@@ -32,39 +35,25 @@ function useLiveText(id: string, value: string): [string, (v: string) => void, R
   return [text, setText, ref];
 }
 
-const setChecklist = (t: Task, checklist: ChecklistItem[], msg?: string) => void act({ kind: 'updateTask', id: t._id, patch: { checklist } }, msg);
-
-/** Right-click on a subtask, on the task page or nested under its task in the list. */
-export function subtaskMenu(t: Task, i: number, rename: () => void): MenuSpec {
-  const it = t.checklist[i];
-  return {
-    placeholder: tr('tasks.subtask.actions'),
-    items: (q) => [
-      { label: tr('tasks.subtask.rename'), icon: I.pencil, run: rename },
-      { label: tr('tasks.statusLabel'), icon: <StatusIcon s={subtaskStatus(it)} />, keys: ['S'], run: () => pickSubtaskStatus(t._id, i), submenu: () => subtaskStatusMenu(t._id, i) },
-      { label: it.owner ? tr('tasks.subtask.ownerName', { name: it.owner.name }) : tr('tasks.owner'), icon: it.owner ? <OwnerFace o={it.owner} /> : I.user, keys: ['O'], run: () => pickSubtaskOwner(t._id, i), submenu: () => subtaskOwnerMenu(t._id, i) },
-      { label: it.done ? tr('tasks.subtask.reopenIt') : tr('tasks.subtask.completeIt'), icon: I.check, run: () => setChecklist(t, t.checklist.map((x, j) => (j === i ? toggledSubtask(x) : x))) },
-      { label: tr('tasks.subtask.duplicate'), icon: I.plus, run: () => setChecklist(t, [...t.checklist.slice(0, i + 1), { ...it, done: false }, ...t.checklist.slice(i + 1)], tr('tasks.subtask.duplicated')) },
-      { label: tr('tasks.subtask.delete'), icon: I.x, run: () => setChecklist(t, t.checklist.filter((_, j) => j !== i), tr('tasks.subtask.deleted')) },
-    ].filter((x) => x.label.toLowerCase().includes(q.toLowerCase())),
-  };
-}
-
-let pending: { id: string; index: number; edit: boolean } | null = null;
-
-/** Opens a task's page with one of its subtasks in view, optionally renaming it. */
-export function openSubtask(id: string, index: number, edit = false): void {
-  pending = { id, index, edit };
-  openTask(id);
-}
+export { openSubtask } from './TaskSubtasks';
 
 const FROM: Record<string, Key> = { tasks: 'tasks.title', cal: 'tasks.place.calendar', inbox: 'tasks.place.inbox', documents: 'tasks.place.documents', document: 'tasks.place.document' };
+
+/** Where the task sits in the list it was opened from (the rows j and k step through), or null when it isn't in that list. */
+function usePlace(id: string | undefined): { n: number; total: number } | null {
+  const ui = useUI(), m = useModel();
+  if (!id || ui.page !== 'task') return null;
+  const ids = flatRows(m, ui), i = ids.indexOf(id);
+  return i < 0 ? null : { n: i + 1, total: ids.length };
+}
 
 function Crumbs({ t: task }: { t?: Task }) {
   const t = useT();
   const m = useModel(), route = activeRoute(getTabsState());
   const from = route.kind === 'task' ? route.from : undefined;
   const project = from?.kind === 'project' ? m.project(from.id) : undefined;
+  const place = usePlace(task?._id);
+  const parent = task ? m.parentOf(task) : undefined;
   return (
     <div className="vh tp-head">
       <span className="vt crumbs">
@@ -73,9 +62,41 @@ function Crumbs({ t: task }: { t?: Task }) {
           {project?.name ?? t(FROM[from?.kind ?? 'tasks'] ?? 'tasks.title')}
         </button>
         <span className="crumb-sep">{I.right}</span>
-        {task ? <span className="crumb-cur tp-id">{idOf(task)}</span> : null}
+        {task && parent ? (
+          <>
+            <button className="crumb tp-crumb-parent" onClick={() => openParent(task)}>
+              <span className="tp-id">{idOf(parent)}</span>
+              <span className="tp-crumb-title">{parent.title}</span>
+            </button>
+            <span className="crumb-sep">{I.right}</span>
+          </>
+        ) : null}
+        {task ? (
+          <span className="crumb-cur tp-cur">
+            <span className="tp-id">{idOf(task)}</span>
+            <span className="tp-crumb-title">{task.title}</span>
+          </span>
+        ) : null}
       </span>
+      {place && place.total > 1 ? (
+        <span className="tp-nav">
+          <span className="tp-place">{t('tasks.detail.place', { n: place.n, total: place.total })}</span>
+          <button type="button" className="tp-ib tp-step" aria-label={t('tasks.detail.next')} title={`${t('tasks.detail.next')}  J`} disabled={place.n >= place.total} onClick={() => moveSel(1)}>{I.chev}</button>
+          <button type="button" className="tp-ib tp-step up" aria-label={t('tasks.detail.previous')} title={`${t('tasks.detail.previous')}  K`} disabled={place.n <= 1} onClick={() => moveSel(-1)}>{I.chev}</button>
+        </span>
+      ) : null}
     </div>
+  );
+}
+
+/** Files attached before the description's editor has loaded: uploaded and added at the description's end the way the New task modal adds them. */
+function attachToNotes(id: string, files: File[]): void {
+  void Promise.all(files.map(async (f) => ({ url: await uploadImage(f), name: f.name, type: mediaTypeOf(f), bytes: f.size }))).then(
+    (done) => {
+      const cur = getModel().task(id);
+      if (cur) void act({ kind: 'updateTask', id, patch: { notes: notesWithFiles(cur.notes, done) } });
+    },
+    (e: unknown) => toast(tr('tasks.notes.uploadFailed', { error: errorText(e) }), false, 'error'),
   );
 }
 
@@ -110,41 +131,17 @@ export function TaskBody({ t: task }: { t: Task }) {
   const t = useT();
   const m = useModel();
   const b = m.sessionOf(task);
-  const [item, setItem] = useState('');
-  const [editingSubtask, setEditingSubtask] = useState<number | null>(null);
-  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const clip = useRef<HTMLInputElement>(null), notes = useRef<Editor | null>(null);
+  const notesModule = taskNotesModule.use(), Notes = notesModule?.Notes, Activity = taskActivityModule.use()?.TaskActivity;
   useEffect(() => void loadOwners().catch(() => undefined), []);
-  const list = useRef<HTMLDivElement>(null), addInput = useRef<HTMLTextAreaElement>(null), notes = useRef<Editor | null>(null);
-  const Notes = taskNotesModule.use()?.Notes;
-  useEffect(() => {
-    if (pending?.id !== task._id) return;
-    const { index, edit } = pending;
-    pending = null;
-    const el = list.current?.querySelector<HTMLElement>(`[data-index="${index}"]`);
-    el?.scrollIntoView({ block: 'center' });
-    el?.animate([{ background: 'var(--shine)' }, { background: 'transparent' }], { duration: DUR.highlight, easing: easeCss(EASE.enter) });
-    if (edit) setEditingSubtask(index);
-  }, [task._id]);
+  /** A property opens its card under its pill, for this task (picks of other rows let go). */
   const pk = (kind: PickKind) => () => {
-    setUI({ sel: { kind: 'task', id: task._id } });
+    const picked = getUI().picked;
+    setUI({ sel: { kind: 'task', id: task._id }, picked: picked.includes(task._id) ? picked : [] });
     pick(kind);
   };
-  const setSubtaskDate = (index: number, date: string) => {
-    setChecklist(task, task.checklist.map((x, i) => {
-      if (i !== index) return x;
-      const next = { ...x };
-      if (date) next.date = date;
-      else delete next.date;
-      return next;
-    }));
-  };
-  const addSubtask = () => {
-    if (!item.trim()) return false;
-    setChecklist(task, [...task.checklist, { text: item.trim(), done: false }]);
-    setItem('');
-    return true;
-  };
-  const progress = subtaskProgress(task.checklist), cr = new Date(task.createdAt), project = m.project(task.project);
+  const prop = (kind: PickKind) => ({ 'data-prop': kind, 'data-prop-for': task._id });
+  const cr = new Date(task.createdAt), project = m.project(task.project);
   const when = b ? (
     <>
       <span>{longDate(b.day)}</span>
@@ -162,6 +159,7 @@ export function TaskBody({ t: task }: { t: Task }) {
       <div className="tp-wrap">
         <div className="tp-main">
           <TaskTitle task={task} notes={notes} />
+          <ParentLine task={task} />
           {task.aiDraft === 'claude' ? (
             <div className="tp-ai">
               <ClaudeGlyph />
@@ -174,149 +172,37 @@ export function TaskBody({ t: task }: { t: Task }) {
               <p className="is-editor-empty" data-placeholder={t('tasks.detail.descriptionHint')} />
             </div>
           )}
-          <ChatStrip taskId={task._id} />
-          <div className="tp-subs subtasks" role="group" aria-label={t('tasks.subtasks')} ref={list} onKeyDown={(e) => {
-            if (e.key === 'Enter') e.stopPropagation();
-          }}>
-            <div className="tp-subhead">
-              <span className="tp-sublab">{t('tasks.subtasks')}</span>
-              {progress.total ? (
-                <span className={`tp-progress ${progress.ratio >= 1 ? 'all' : ''}`}>
-                  <ProgressRing ratio={progress.ratio} />
-                  {progress.done}/{progress.total}
-                </span>
-              ) : null}
-              <span className="sp" />
-              <button type="button" className="tp-ib" aria-label={t('tasks.subtask.new')} onClick={() => addInput.current?.focus()}>
-                {I.plus}
-              </button>
-            </div>
-            {task.checklist.map((it, i) => (
-              <div
-                key={i}
-                data-index={i}
-                data-task-id={task._id}
-                data-subtask={`${task._id}:${i}`}
-                className={`chk tp-sub ${it.done ? 'on' : ''} ${drag && drag.to !== drag.from && drag.to !== drag.from + 1 ? (drag.to === i ? 'drop-above' : drag.to === i + 1 && i === task.checklist.length - 1 ? 'drop-below' : '') : ''}`}
-                draggable={editingSubtask !== i}
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData('application/x-yoji-subtask', String(i));
-                  setDrag({ from: i, to: i });
-                }}
-                onDragOver={(e) => {
-                  if (!drag) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const r = e.currentTarget.getBoundingClientRect(), to = e.clientY < r.top + r.height / 2 ? i : i + 1;
-                  if (to !== drag.to) setDrag({ ...drag, to });
-                }}
-                onDrop={(e) => {
-                  if (!drag) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setDrag(null);
-                  if (drag.to === drag.from || drag.to === drag.from + 1) return;
-                  setChecklist(task, movedSubtask(task.checklist, drag.from, drag.to));
-                }}
-                onDragEnd={() => setDrag(null)}
-                onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                openMenu(subtaskMenu(task, i, () => setEditingSubtask(i)));
-              }}>
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={it.done}
-                  aria-label={t('tasks.subtask.nth', { n: i + 1, title: it.text })}
-                  className="tp-check"
-                  onClick={() => setChecklist(task, task.checklist.map((x, j) => (j === i ? toggledSubtask(x) : x)))}
-                >
-                  <StatusIcon s={subtaskStatus(it)} />
-                </button>
-                {editingSubtask === i ? <textarea rows={1} className="subtask-field" autoFocus aria-label={t('tasks.subtask.title')} defaultValue={it.text} onChange={(e) => {
-                  if (e.currentTarget.value) return;
-                  setChecklist(task, task.checklist.filter((_, j) => j !== i));
-                  setEditingSubtask(null);
-                  requestAnimationFrame(() => addInput.current?.focus());
-                }} onBlur={(e) => {
-                  const text = e.currentTarget.value.trim();
-                  if (text && text !== it.text) setChecklist(task, task.checklist.map((x, j) => (j === i ? { ...x, text } : x)));
-                  setEditingSubtask(null);
-                }} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } if (e.key === 'Escape') { e.currentTarget.value = it.text; e.currentTarget.blur(); } }} /> : <span className="subtask-text" onClick={() => setEditingSubtask(i)}>{it.text}</span>}
-                {it.owner ? (
-                  <button type="button" className="tp-owner" title={`${t('tasks.ownerName', { name: it.owner.name })}  O`} aria-label={t('tasks.ownerName', { name: it.owner.name })} onClick={() => pickSubtaskOwner(task._id, i)}>
-                    <OwnerFace o={it.owner} size={18} />
-                  </button>
-                ) : null}
-                <DatePicker
-                  className="subtask-date"
-                  label={t('tasks.subtask.dateFor', { n: i + 1, title: it.text })}
-                  placeholder=""
-                  value={it.date ?? ''}
-                  tone={it.date && !it.done ? dateTone(it.date, todayKey()) : ''}
-                  onChange={(k) => setSubtaskDate(i, k)}
-                />
-                <button type="button" className="tp-ib tp-more" aria-label={t('tasks.subtask.actionsFor', { n: i + 1 })} onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  openMenu({ ...subtaskMenu(task, i, () => setEditingSubtask(i)), anchor: { left: r.right - 240, top: r.bottom + 4 }, width: 240 });
-                }}>
-                  {I.dots}
-                </button>
-              </div>
-            ))}
-            <div className="chk subtask-add">
-              <button
-                type="button"
-                className="subtask-plus"
-                aria-label={t('tasks.subtask.add')}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  addSubtask();
-                  addInput.current?.focus();
-                }}
-              >
-                {I.plus}
-              </button>
-              <textarea
-                ref={addInput}
-                rows={1}
-                className="subtask-field"
-                aria-label={t('tasks.subtask.title')}
-                placeholder={t('tasks.subtask.addHint')}
-                value={item}
-                onChange={(e) => setItem(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter') return;
-                  e.preventDefault();
-                  addSubtask();
-                }}
-              />
-            </div>
+          <div className="tp-tools">
+            <input ref={clip} type="file" multiple hidden onChange={(e) => {
+              const files = [...(e.target.files ?? [])];
+              e.target.value = '';
+              if (notes.current && notesModule) notesModule.attachFiles(notes.current, files);
+              else if (files.length) attachToNotes(task._id, files);
+            }} />
+            <button type="button" className="tp-ib tp-clip" aria-label={t('tasks.quick.attach')} title={t('tasks.quick.attach')} onClick={() => clip.current?.click()}>
+              <Paperclip size={15} strokeWidth={1.8} />
+            </button>
           </div>
+          <ChatStrip taskId={task._id} />
+          <TaskSubtasks task={task} canAdd={!task.parent} />
+          {Activity ? <Activity task={task} /> : null}
         </div>
         <aside className="tp-side" aria-label={t('tasks.detail.properties')}>
           <div className="tp-lab">{t('tasks.detail.properties')}</div>
-          <button type="button" className="tp-prop" onClick={pk('status')}>
+          <button type="button" className="tp-prop" {...prop('status')} onClick={pk('status')}>
             <StatusIcon s={task.status} />
             {t(STATUS_KEY[task.status])}
           </button>
-          <button type="button" className={`tp-prop ${task.priority ? '' : 'dim'}`} onClick={pk('prio')}>
+          <button type="button" className={`tp-prop ${task.priority ? '' : 'dim'}`} {...prop('prio')} onClick={pk('prio')}>
             <PrioIcon p={task.priority} />
             {task.priority ? t(PRIO_KEY[task.priority]) : t('tasks.detail.setPriority')}
           </button>
-          <button type="button" className="tp-prop" onClick={pk('len')}>
-            {I.len}
-            {dur(task.length)}
-            {b && !m.solo(b) ? <span className="sub">{t('tasks.detail.ofSession', { length: dur(b.end - b.start) })}</span> : null}
-          </button>
-          <button type="button" className={`tp-prop ${when ? '' : 'dim'} ${tone}`} onClick={pk('when')}>
+          <button type="button" className={`tp-prop ${when ? '' : 'dim'} ${tone}`} title={t('tasks.date')} {...prop('when')} onClick={pk('when')}>
             {tone === 'late' ? I.calX : I.cal}
-            {when ? <span className="tp-val">{when}</span> : t('tasks.schedule')}
+            {when ? <span className="tp-val">{when}</span> : t('tasks.date')}
           </button>
           {task.link ? (
-            <div className="tp-link">
+            <div className="tp-link" {...prop('link')}>
               <button type="button" className="tp-prop" title={task.link} onClick={() => openExternal(task.link!)}>
                 {I.link}
                 <span className="trunc">{task.link.replace(/^https?:\/\//, '')}</span>
@@ -324,17 +210,17 @@ export function TaskBody({ t: task }: { t: Task }) {
               <button type="button" className="tp-ib" aria-label={t('tasks.link.edit')} title={t('tasks.link.edit')} onClick={pk('link')}>{I.pencil}</button>
             </div>
           ) : (
-            <button type="button" className="tp-prop dim" onClick={pk('link')}>
+            <button type="button" className="tp-prop dim" {...prop('link')} onClick={pk('link')}>
               {I.link}
               {t('tasks.link.add')}
             </button>
           )}
-          <button type="button" className={`tp-prop ${task.owner ? '' : 'dim'}`} onClick={pk('owner')} title={`${t('tasks.owner')}  O`}>
+          <button type="button" className={`tp-prop ${task.owner ? '' : 'dim'}`} {...prop('owner')} onClick={pk('owner')} title={`${t('tasks.owner')}  O`}>
             {task.owner ? <OwnerFace o={task.owner} /> : I.user}
             {task.owner?.name ?? t('tasks.detail.setOwner')}
           </button>
           <div className="tp-lab">{t('tasks.detail.labels')}</div>
-          <button type="button" className={`tp-prop ${task.tags.length ? 'wrap' : 'dim'}`} onClick={pk('tags')}>
+          <button type="button" className={`tp-prop ${task.tags.length ? 'wrap' : 'dim'}`} {...prop('tags')} onClick={pk('tags')}>
             {task.tags.length ? (
               task.tags.map((k) => (
                 <span key={k} className="tp-pill">
@@ -347,7 +233,7 @@ export function TaskBody({ t: task }: { t: Task }) {
             )}
           </button>
           <div className="tp-lab">{t('tasks.project')}</div>
-          <button type="button" className={`tp-prop ${project ? '' : 'dim'}`} onClick={pk('project')}>
+          <button type="button" className={`tp-prop ${project ? '' : 'dim'}`} {...prop('project')} onClick={pk('project')}>
             <ProjectIcon c={project?.color} icon={project?.icon} />
             {project?.name ?? t('tasks.detail.addToProject')}
           </button>
@@ -362,15 +248,23 @@ export function TaskBody({ t: task }: { t: Task }) {
 export function Detail(): ReactElement {
   const ui = useUI(), m = useModel(), t = useT();
   const task = m.task(ui.detail);
+  useEffect(() => {
+    if (!task) return;
+    const ids = flatRows(getModel(), getUI()), i = ids.indexOf(task._id);
+    for (const id of [...(i < 0 ? [] : [ids[i - 1], ids[i + 1]]), task.parent]) if (id) warmTask(id);
+  }, [task?._id]);
   return (
     <section className="view tp">
       <Crumbs t={task} />
       {task ? (
-        <TaskBody key={task._id} t={task} />
+        <>
+          <TaskBody key={task._id} t={task} />
+          <SubtaskPicks task={task} />
+        </>
       ) : (
         <div className="empty-state">
           <b>{t('tasks.detail.gone')}</b>
-          <button className="btn" onClick={goBack}>
+          <button className="btn" onClick={leaveTask}>
             {t('tasks.back')}
           </button>
         </div>

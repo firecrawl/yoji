@@ -1,0 +1,45 @@
+/* The @ picker and chips in the yoji Agent composer (AgentMentions.tsx). The picker sits over the composer like the #
+   picker; it fades up on open and its highlight moves on the same short curve as the rest of the panel. A chip in the
+   text keeps its text's exact width so the caret stays the textarea's own: its room on each side is the two pads the
+   field holds around it (a figure space, .648em in Inter, then a three-per-em space, .333em), the pill reaches 2px past
+   the text on each side with a shadow, the @ is painted over with the task or document mark (pulled into the first pad,
+   so the mark has room before the words), and the weight comes from a stroke. Vertically the pill is trimmed to the
+   capitals and baseline, then padded to clear the tallest letters (.78em up, as drawn) and the descenders (.22em down)
+   by the same .3em, about 4px: .355em above and .52em below. Padding on an inline box changes neither the line nor the text,
+   and the question and the composer have 26px lines, so chips on stacked lines keep a gap of more than 4px. */
+.pop.ym-pick{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-width:360px;padding:4px;z-index:6;display:flex;flex-direction:column;transform-origin:bottom left;transition:opacity var(--dur-fast) var(--ease-enter),transform var(--dur-fast) var(--ease-enter)}
+@starting-style{.pop.ym-pick{opacity:0;transform:translateY(4px) scale(.985)}}
+.ym-list{max-height:296px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scroll-padding:4px}
+.ym-head{padding:8px 8px 4px;font-size:11px;font-weight:500;color:var(--text-3);letter-spacing:.01em}
+.ym-head:first-child{padding-top:4px}
+.ym-pick .opt{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 8px;border-radius:6px;font-size:13px;color:var(--text-2);text-align:left;transition:background-color var(--dur-fast) var(--ease-enter),color var(--dur-fast) var(--ease-enter)}
+.ym-pick .opt.on{background:var(--sec);color:var(--text)}
+.ym-pick .opt .ic{flex:none;display:grid;place-items:center;width:14px;height:14px;color:var(--text-3)}
+.ym-pick .opt .ic svg{width:14px;height:14px}
+.ym-pick .opt .lab{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ym-pick .opt .sub{flex:none;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--text-3)}
+.ym-pick .opt .add{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:11.5px;color:var(--text-3)}
+.ym-pick .opt .add svg{width:11px;height:11px}
+.ym-pick .opt.added .lab{color:var(--text-3)}
+.ym-note{padding:9px 8px;font-size:12.5px;color:var(--text-3)}
+.ym-foot{display:flex;gap:12px;margin:4px -4px -4px;padding:7px 12px;border-top:1px solid var(--b1);font-size:11px;color:var(--text-3)}
+.ym-foot span{display:inline-flex;align-items:center;gap:3px}
+.ym-foot kbd{min-width:0;height:auto;padding:0 1px;border:0;background:none;font:11px var(--sans);color:var(--text-2)}
+.ym-foot span>kbd:last-of-type{margin-right:2px}
+
+.ym-chip{position:relative;padding-block:.355em .52em;border-radius:4px;background:color-mix(in oklab,var(--acc-ink) 13%,transparent);box-shadow:-2px 0 0 color-mix(in oklab,var(--acc-ink) 13%,transparent),2px 0 0 color-mix(in oklab,var(--acc-ink) 13%,transparent);text-box:trim-both cap alphabetic;color:var(--acc-ink);-webkit-text-stroke:.3px currentColor;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-color var(--dur-slow) var(--ease-enter),box-shadow var(--dur-slow) var(--ease-enter)}
+/* The field and the text drawn under it share the taller line that leaves room between chips on stacked lines. */
+.ya-panel>.ya-comp textarea,.ya-panel>.ya-comp .ibx-ta-mirror{line-height:26px}
+@starting-style{.ym-chip:not(.sent){background:transparent;box-shadow:-2px 0 0 transparent,2px 0 0 transparent}}
+.ym-chip .ym-at{position:relative;color:transparent;-webkit-text-stroke:0}
+.ym-chip .ym-at::before{content:'';position:absolute;left:0;top:50%;width:.82em;height:.82em;margin:-.33em 0 0 -.28em;background:currentColor;color:var(--acc-ink)}
+.ym-chip.task .ym-at::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5.2' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M4.8 7.1l1.5 1.5 2.9-3' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
+.ym-chip.doc .ym-at::before{-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M8.3 1.8H4a1.4 1.4 0 0 0-1.4 1.4v7.6A1.4 1.4 0 0 0 4 12.2h6a1.4 1.4 0 0 0 1.4-1.4V4.9L8.3 1.8Z M8 2v3h3' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
+
+/* The same chip in a sent message, where it opens its task or document: its padding is the composer's pads, so it draws
+   the same; hover and focus deepen the fill, nothing moves. */
+.ym-chip.sent{padding-inline:.648em .333em;cursor:pointer;outline:none}
+.ym-chip.sent:hover{background:color-mix(in oklab,var(--acc-ink) 21%,transparent);box-shadow:-2px 0 0 color-mix(in oklab,var(--acc-ink) 21%,transparent),2px 0 0 color-mix(in oklab,var(--acc-ink) 21%,transparent)}
+:where(:root:not(.pointer)) .ym-chip.sent:focus-visible{box-shadow:var(--focus-ring-round)}
+
+@media (prefers-reduced-motion:reduce){.pop.ym-pick,.ym-pick .opt,.ym-chip{transition:none}}

@@ -112,6 +112,11 @@ export class Draft {
     this.tasks.delete(id);
   }
 
+  /** The ids of a task's subtasks among the tasks loaded, in their order (rank, else number). */
+  childrenOf(id: string): string[] {
+    return [...this.tasks.values()].filter((t) => t.parent === id).sort(byRank).map((t) => t._id);
+  }
+
   removeSession(id: string): void {
     this.sessions.delete(id);
   }
@@ -146,6 +151,9 @@ export class Draft {
     return out;
   }
 }
+
+/** Subtasks in their order: by rank, else by number. */
+export const byRank = (a: Pick<TaskFields, 'rank' | 'num'>, b: Pick<TaskFields, 'rank' | 'num'>): number => (a.rank ?? a.num) - (b.rank ?? b.num) || a.num - b.num;
 
 /* ---------- rules (ported from the mockup) ---------- */
 
@@ -243,6 +251,15 @@ export function isOverdue(
 
 /* ---------- operations ---------- */
 
+/** A subtask made along with its task (quick add's suggestions, yoji Agent's breakdowns). */
+export interface NewSubtask {
+  title: string;
+  status?: Status;
+  owner?: TaskOwner;
+  /** YYYY-MM-DD, the day it's planned for. */
+  day?: string;
+}
+
 export interface NewTask {
   title: string;
   status: Status;
@@ -256,6 +273,10 @@ export interface NewTask {
   aiDraft?: 'claude';
   checklist?: ChecklistItem[];
   launch?: boolean;
+  /** Makes it a subtask of this task, which must not be a subtask itself. Its project comes from there unless given. */
+  parent?: string;
+  /** Subtasks made with it, each a task of its own. */
+  subtasks?: NewSubtask[];
 }
 
 export type TaskPatch = Partial<{
@@ -306,7 +327,7 @@ export interface OpResult {
 export function opDeps(op: Op): { tasks: string[]; sessions: string[] } {
   switch (op.kind) {
     case 'createTask':
-      return { tasks: [], sessions: op.sessionId ? [op.sessionId] : [] };
+      return { tasks: op.task.parent ? [op.task.parent] : [], sessions: op.sessionId ? [op.sessionId] : [] };
     case 'setStatus':
     case 'setPriority':
       return { tasks: op.ids, sessions: [] };
@@ -326,11 +347,27 @@ export function opDeps(op: Op): { tasks: string[]; sessions: string[] } {
   }
 }
 
+/** A new subtask of `parent` called `title`: a Todo task in the parent's project, after its other subtasks. */
+export const subtaskOp = (parent: string, title: string): Extract<Op, { kind: 'createTask' }> => ({
+  kind: 'createTask',
+  task: { title: title.trim(), status: 'todo', priority: 0, tags: [], length: 60, notes: '', link: '', parent },
+});
+
+/** How many task numbers an op uses: a new task's, then one for each subtask made with it. */
+export const numbersFor = (op: Op): number => (op.kind === 'createTask' ? 1 + (op.task.subtasks?.length ?? 0) : 0);
+
+/** The rank that puts a new subtask after its siblings. */
+const lastRank = (d: Draft, parent: string, num: number): number => Math.max(num, ...d.childrenOf(parent).map((id) => { const c = d.tasks.get(id)!; return (c.rank ?? c.num) + 1; }));
+
 export function applyOp(d: Draft, op: Op, env: OpEnv): OpResult {
   const { now } = env;
   if (op.kind === 'createTask') {
+    const parent = op.task.parent ? d.tasks.get(op.task.parent) : undefined;
+    if (op.task.parent && !parent) throw new Error('That task no longer exists');
+    if (parent?.parent || (parent && op.task.subtasks?.length)) throw new Error('A subtask has no subtasks of its own');
+    const num = env.num ?? 0;
     const t = d.newTask({
-      num: env.num ?? 0,
+      num,
       title: op.task.title,
       notes: op.task.notes,
       status: op.task.status,
@@ -346,6 +383,29 @@ export function applyOp(d: Draft, op: Op, env: OpEnv): OpResult {
       createdAt: now,
       updatedAt: now,
       completedAt: op.task.status === 'done' ? now : undefined,
+      ...(parent ? { parent: parent._id, project: op.task.project ?? parent.project, rank: lastRank(d, parent._id, num) } : {}),
+    });
+    (op.task.subtasks ?? []).forEach((s, i) => {
+      const status = s.status ?? 'todo';
+      d.newTask({
+        num: num + 1 + i,
+        title: s.title,
+        notes: '',
+        status,
+        priority: 0,
+        tags: [],
+        length: 30,
+        link: '',
+        checklist: [],
+        project: t.project,
+        owner: s.owner,
+        day: s.day,
+        parent: t._id,
+        rank: num + 1 + i,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: status === 'done' ? now : undefined,
+      });
     });
     const s = d.session(op.sessionId);
     if (s) attach(d, t, s);
@@ -450,6 +510,11 @@ export function applyOp(d: Draft, op: Op, env: OpEnv): OpResult {
       detach(d, t);
       break;
     case 'deleteTask':
+      for (const id of d.childrenOf(t._id)) {
+        const c = d.task(id)!;
+        detach(d, c);
+        d.removeTask(c._id);
+      }
       detach(d, t);
       d.removeTask(t._id);
       break;

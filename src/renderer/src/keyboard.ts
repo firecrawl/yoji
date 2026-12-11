@@ -33,8 +33,10 @@ import {
   pickSubtaskOwner,
 } from './actions';
 import { closeTop, getUI, layerOpen, openSettings, pushLayer, setUI, toggleFlight, toggleSidebar, topLayer } from './store';
-import { goBack, openTab } from './Tabs';
+import { openTab } from './Tabs';
+import { leaveTask } from './TaskSubtasks';
 import { agentToggled } from './agentDismiss';
+import { focusReturning } from './focusReturn';
 import { inTextField } from './textField';
 import { accountKeyDown, primaryDown } from './platform';
 
@@ -50,6 +52,12 @@ function targetHovered() {
   const sel = el.dataset.task ? { kind: 'task' as const, id: el.dataset.task } : el.dataset.block ? { kind: 'block' as const, id: el.dataset.block } : null;
   const cur = getUI().sel;
   if (sel && (cur?.kind !== sel.kind || cur.id !== sel.id)) setUI({ sel });
+}
+
+/** Something on the calendar owns ← and →: a popover, menu or event editor, a Google event's popover, the hover card holding focus, or a drag. */
+function calendarBusy(): boolean {
+  const ui = getUI();
+  return layerOpen() || !!ui.moving || !!ui.lift || !!ui.ghost || !!ui.pill || !!document.querySelector('.xev-pop, #cal-card:focus-within');
 }
 
 function onKeyDown(e: KeyboardEvent) {
@@ -95,7 +103,7 @@ function onKeyDown(e: KeyboardEvent) {
       return;
     }
     if (ui.picked.length) return clearPicks();
-    if (ui.page === 'task') return goBack();
+    if (ui.page === 'task') return leaveTask();
     if (ui.sel) setUI({ sel: null });
     return;
   }
@@ -164,6 +172,12 @@ function onKeyDown(e: KeyboardEvent) {
     return;
   }
   if (mod || e.altKey) return;
+  if (k === 'ArrowLeft' || k === 'ArrowRight') {
+    if (getUI().page === 'cal' && calendarBusy()) return;
+    e.preventDefault();
+    shiftView(k === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
   if ((k === 'Backspace' || k === 'Delete') && getUI().page === 'cal' && !e.shiftKey) {
     e.preventDefault();
     if (!e.repeat) removeFromCalendar();
@@ -236,7 +250,6 @@ function onKeyDown(e: KeyboardEvent) {
       const at = sub.lastIndexOf(':');
       pickSubtaskOwner(sub.slice(0, at), Number(sub.slice(at + 1)));
     },
-    E: () => pick('len'),
     d: () => (document.querySelectorAll('[data-task]:hover, [data-block]:hover').length ? undefined : getUI().page === 'cal' ? setCalView('day') : openTab({ kind: 'documents' })),
     r: renameSel,
     t: () => {
@@ -245,8 +258,6 @@ function onKeyDown(e: KeyboardEvent) {
       goPage('tasks');
     },
     a: () => (getUI().page === 'cal' && getUI().sel?.kind === 'block' ? addToBlock() : openAgents()),
-    ArrowLeft: () => shiftView(-1),
-    ArrowRight: () => shiftView(1),
     w: () => setCalView('week'),
     m: () => setCalView('month'),
     x: () => {
@@ -270,6 +281,8 @@ function onPointerDown(e: PointerEvent) {
   if (top.type === 'display' && t.closest('.dispbtn')) return;
   if (top.type === 'account' && t.closest('.side-me')) return;
   if (top.type === 'bpop' && t.closest(`.blk[data-block="${top.id}"]`)) return;
+  if (top.type === 'prop' && top.el.contains(t)) return;
+  if (top.type === 'ctx' && top.el?.contains(t)) return;
   closeTop();
 }
 
@@ -306,7 +319,7 @@ const inputMode = (e: Event): void => {
 };
 
 const onFocusIn = (e: FocusEvent): void => {
-  if (keyMoved && !quietFocus && !inTextField(e.target)) document.documentElement.classList.remove('pointer');
+  if (keyMoved && !quietFocus && !focusReturning() && !inTextField(e.target)) document.documentElement.classList.remove('pointer');
 };
 
 const NAVS = [

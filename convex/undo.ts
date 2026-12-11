@@ -5,6 +5,7 @@ import type { MutationCtx } from './_generated/server';
 import { counter, scheduleMirror, userMutation, type Mirror, type UndoEntry } from './lib';
 import { undoEntry } from './validators';
 import { withProject } from './taskProject';
+import { moveActivity, recordRestore } from './taskEvents';
 import { deleteDocument, dropFolder, putDocument, restoreDocument, saveDocument } from './documents';
 import { mergeDocuments } from '../src/shared/documentMerge';
 
@@ -63,25 +64,35 @@ export async function restoreEntries(ctx: MutationCtx, entries: UndoEntry[]): Pr
       touched.push(remap[e.id]);
     }
   }
-  for (const e of entries) {
+  const tasksFirst = entries.filter((e) => e.table === 'tasks').sort((a, b) => Number(!!(a.table === 'tasks' && a.before?.parent)) - Number(!!(b.table === 'tasks' && b.before?.parent)));
+  for (const e of tasksFirst) {
     if (e.table !== 'tasks') continue;
     const id = ctx.db.normalizeId('tasks', e.id);
     const cur = id ? await ctx.db.get(id) : null;
     if (cur?.sessionId) touched.push(cur.sessionId);
     if (!e.before) {
-      if (cur) await ctx.db.delete(cur._id);
+      if (cur) {
+        await ctx.db.delete(cur._id);
+        await recordRestore(ctx, cur._id, cur, null);
+      }
       continue;
     }
     const before: WithoutSystemFields<Doc<'tasks'>> = { ...e.before };
     if (before.project && remap[before.project]) before.project = remap[before.project];
+    if (before.parent && remap[before.parent]) before.parent = remap[before.parent];
     if (before.sessionId) {
       const sid = ctx.db.normalizeId('sessions', remap[before.sessionId] ?? before.sessionId);
       before.sessionId = sid && (await ctx.db.get(sid)) ? (sid as Id<'sessions'>) : undefined;
     }
     if (before.sessionId) touched.push(before.sessionId);
     const filed = await withProject(ctx, before);
-    if (cur) await ctx.db.replace(cur._id, filed);
-    else remap[e.id] = await ctx.db.insert('tasks', filed);
+    if (cur) {
+      await ctx.db.replace(cur._id, filed);
+      await recordRestore(ctx, cur._id, cur, filed);
+    } else {
+      remap[e.id] = await ctx.db.insert('tasks', filed);
+      await moveActivity(ctx, e.id, remap[e.id]);
+    }
   }
   for (const t of unmade.length ? await ctx.db.query('tasks').collect() : []) {
     if (t.project && unmade.includes(t.project)) await ctx.db.patch(t._id, await withProject(ctx, { project: t.project }));

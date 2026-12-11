@@ -1,7 +1,7 @@
 import { authTables } from '@convex-dev/auth/server';
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { projectFields, sessionFields, tagFields, taskFields } from './validators';
+import { projectFields, sessionFields, tagFields, taskCommentFields, taskEventFields, taskFields } from './validators';
 import { documentFields, documentSummaryFields, folderFields } from './documents';
 import { integrationTables } from './integrationsSchema';
 import { agentTables } from './agentSchema';
@@ -54,7 +54,11 @@ export default defineSchema({
   /** What documents:list shows of each document, kept in step at every write (documents.ts summarize). */
   documentSummaries: defineTable(documentSummaryFields).index('by_document', ['document']).index('by_updated', ['updatedAt']),
   folders: defineTable(folderFields).index('by_parent', ['parentId']),
-  tasks: defineTable(taskFields).index('by_num', ['num']).index('by_session', ['sessionId']).index('by_status', ['status']),
+  tasks: defineTable(taskFields).index('by_num', ['num']).index('by_session', ['sessionId']).index('by_status', ['status']).index('by_parent', ['parent']),
+  /** What changed on each task and who changed it, newest last (convex/taskActivity.ts). */
+  taskEvents: defineTable(taskEventFields).index('by_task', ['task', 'at']),
+  /** Comments on tasks, shown in their Activity (convex/taskActivity.ts). */
+  taskComments: defineTable(taskCommentFields).index('by_task', ['task', 'at']),
   sessions: defineTable(sessionFields).index('by_day', ['day']),
   projects: defineTable(projectFields),
   tags: defineTable(tagFields).index('by_name', ['name']),

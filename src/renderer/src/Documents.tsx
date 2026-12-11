@@ -14,17 +14,20 @@ import { DocumentAutosave, type DocumentDraft } from '../../shared/documentAutos
 import { BLOCK_COMMANDS, documentExtensions, mentionKey, mentionText, selectionTask, showVersion, slashKey, versionTr, type MentionState, type SlashState } from './documentEditor';
 import { documentSource, fileFormat, formatted, parseMarkdown, plainText, serializeMarkdown, toMarkdown, type MarkdownSource, type MdNode } from './markdownDoc';
 import { copyMarkdown, fieldSelection, fileName, filePathOf, isFileDocument, markdownIcon, markdownOptions, MarkdownText, MarkdownToggle, selectionMarkdown, useMarkdownMode } from './MarkdownView';
-import { bridge, onThis, revealLabel } from './platform';
+import { bridge, keyText, onThis, primaryDown, revealLabel } from './platform';
 import { showUploads, startUploads } from './documentUploads';
 import { openQuick } from './actions';
-import { uploadImage } from './data';
+import { pushUndoStep, uploadImage, useAgentConn } from './data';
+import { expectReviewUndo, focusHunk, ProposalDiff, showReview, type ReviewOptions } from './proposalDiff';
+import { clearReviewFocus, reviewDecide, reviewId, reviewUndo, useDocReviews, useReviewFocus } from '../../shared/agentClient';
+import './proposalDiff.css';
 import { aiTextDraft, getIntegrationsSource, textTaskDraft } from './integrationsData';
 import { setLocalBack } from './Tabs';
 import { FormatBubble, MentionMenu, SlashMenu, taskMentions } from './RichParts';
 import { documentError, useDocuments, type DocumentRecord, type DocumentsSource } from './documentsData';
 import { DocumentIcon, I } from './icons';
 import { getUI, toast, usePaneLive, type Picker } from './store';
-import { inSubmenu, subArrow, useSubmenu } from './layers/Submenu';
+import { inSubmenu, RowEnd, useSubmenu } from './layers/Submenu';
 import { inTextField } from './textField';
 import { openDocFile } from './attachFiles';
 import { openTab } from './Tabs';
@@ -595,7 +598,7 @@ function DocumentMenu({ menu, onClose }: { menu: MenuState; onClose: () => void 
   }}>
     {menu.sections.map((section, sectionIndex) => <div key={sectionIndex} className="docs-menu-section">{section.map((action) => {
       const itemIndex = ++index;
-      return <button key={itemIndex} type="button" role="menuitem" tabIndex={-1} className={`${itemIndex === active ? 'on' : ''} ${action.danger ? 'danger' : ''}`} style={action.indent ? { paddingLeft: 8 + action.indent * 14 } : undefined} aria-current={action.on || undefined} {...sub.item(itemIndex)} onMouseLeave={() => { if (sub.shown === null) setActive(-1); }} onClick={() => choose(itemIndex)}>{action.icon}<span className="docs-menu-label">{action.label}</span>{action.on ? <span className="docs-menu-check">{I.check}</span> : null}{action.submenu ? subArrow : null}</button>;
+      return <button key={itemIndex} type="button" role="menuitem" tabIndex={-1} className={`${itemIndex === active ? 'on' : ''} ${action.danger ? 'danger' : ''}`} style={action.indent ? { paddingLeft: 8 + action.indent * 14 } : undefined} aria-current={action.on || undefined} {...sub.item(itemIndex)} onMouseLeave={() => { if (sub.shown === null) setActive(-1); }} onClick={() => choose(itemIndex)}>{action.icon}<span className="docs-menu-label">{action.label}</span><RowEnd check={!!action.on} more={!!action.submenu} moreRoom={menu.sections.some((s) => s.some((x) => x.submenu))} /></button>;
     })}</div>)}
   </div>{sub.card}</>, globalThis.document.body);
 }
@@ -671,8 +674,23 @@ const DocumentEditor = forwardRef<EditorHandle, DocumentEditorProps>(function Do
   }, (cause: unknown) => toast(t('docs.error.page', { error: documentError(cause) }), false, 'error'));
   const subPages = useMemo(() => ({ source, now, open: (id: string) => openPage.current(id) }), [source, now]);
   const folder = document.folderId ? source.snapshot().folders.find((f) => f._id === document.folderId) : undefined;
+  const conn = useAgentConn(), shell = useRef<HTMLDivElement>(null), editorRef = useRef<Editor | null>(null);
+  const reviewConn = useRef(conn);
+  reviewConn.current = conn;
+  const [reviewOptions] = useState<ReviewOptions>(() => {
+    const live = () => { if (!reviewConn.current) throw new Error(tr('docs.review.failed')); return reviewConn.current; };
+    return {
+      decide: async (review, decision, hunks) => { await save.flush(); return reviewDecide(live(), review.id, document._id, decision, hunks); },
+      undo: (review, step) => reviewUndo(live(), review.id, step),
+      onStep: (review, step) => void pushUndoStep(() => { if (editorRef.current) expectReviewUndo(editorRef.current); return reviewUndo(live(), review.id, step).catch(() => false); }),
+      onError: (message) => toast(message, false, 'error'),
+      barHost: () => shell.current,
+      keyText,
+      primaryDown,
+    };
+  });
   const editor = useEditor({
-    extensions: documentExtensions(setSlash, { pages: { list: () => (source.snapshot().ready ? source.snapshot().documents : null), subscribe: source.subscribe, open: (id) => openPage.current(id) }, pageView: ReactNodeViewRenderer(SubPageCard, { className: 'docs-subpage-view' }), onNewPage: newPage, blockHandles: true, upload: uploadImage, onUploadError: (cause) => toast(t('docs.upload.failed', { error: documentError(cause) }), false, 'error'), onOpenFile: openDocFile, onLinkKey: () => setLinkOpen(true), onTooLarge: (length) => toast(t('docs.pasteTooLarge', { count: length, max: 250000 }), false, 'error'), tasks: taskMentions, onMention: setMention, keepUploads: (files) => startUploads(source, document._id, files) }),
+    extensions: [ProposalDiff.configure(reviewOptions), ...documentExtensions(setSlash, { pages: { list: () => (source.snapshot().ready ? source.snapshot().documents : null), subscribe: source.subscribe, open: (id) => openPage.current(id) }, pageView: ReactNodeViewRenderer(SubPageCard, { className: 'docs-subpage-view' }), onNewPage: newPage, blockHandles: true, upload: uploadImage, onUploadError: (cause) => toast(t('docs.upload.failed', { error: documentError(cause) }), false, 'error'), onOpenFile: openDocFile, onLinkKey: () => setLinkOpen(true), onTooLarge: (length) => toast(t('docs.pasteTooLarge', { count: length, max: 250000 }), false, 'error'), tasks: taskMentions, onMention: setMention, keepUploads: (files) => startUploads(source, document._id, files) })],
     content: (() => { try { return parseDocument(recovery?.draft.content ?? document.content); } catch { return { type: 'doc', content: [{ type: 'paragraph' }] }; } })(),
     editorProps: { attributes: { class: 'docs-prose', role: 'textbox', 'aria-label': tr('docs.content'), 'aria-multiline': 'true', spellcheck: 'true' } },
     onUpdate: ({ editor: instance, transaction }) => {
@@ -797,6 +815,22 @@ const DocumentEditor = forwardRef<EditorHandle, DocumentEditorProps>(function Do
     const picked = raw ? fieldSelection(markdownField.current) : editor && markdownOpts ? selectionMarkdown(editor, markdownOpts) : '';
     copyMarkdown(picked || wholeMarkdown(), picked ? 'selection' : 'document');
   });
+  const reviews = useDocReviews(conn, document._id), focus = useReviewFocus();
+  const [picked, setPicked] = useState<string | null>(null);
+  if (focus?.doc === document._id && focus.review !== picked) setPicked(focus.review);
+  const review = useMemo(() => {
+    const r = reviews?.find((x) => reviewId(x.messageId, x.cardId) === picked) ?? reviews?.[0];
+    return r ? { id: reviewId(r.messageId, r.cardId), base: r.base, hunks: r.hunks } : null;
+  }, [reviews, picked]);
+  useEffect(() => {
+    editorRef.current = editor;
+    if (editor && reviews !== undefined) showReview(editor, raw ? null : review);
+  }, [editor, review, reviews, raw]);
+  useEffect(() => {
+    if (!editor || !focus || focus.doc !== document._id || reviews === undefined) return;
+    const frame = requestAnimationFrame(() => { focusHunk(editor); clearReviewFocus(focus.at); });
+    return () => cancelAnimationFrame(frame);
+  }, [editor, focus, review, reviews, document._id]);
   useEffect(() => {
     if (!editor || !raw) return;
     if (!markdownSource.current) showMarkdown();
@@ -817,7 +851,7 @@ const DocumentEditor = forwardRef<EditorHandle, DocumentEditorProps>(function Do
     } }, { label: t('docs.copyMarkdown'), icon: markdownIcon, run: () => copyMarkdown(wholeMarkdown(), 'document') }],
     [{ label: t('settings.delete'), icon: trashIcon, danger: true, run: onDelete }],
   ];
-  return <div className="docs-editor-shell" onKeyDown={(event) => {
+  return <div className="docs-editor-shell" ref={shell} onKeyDown={(event) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save.flush(); }
   }}>
     <div className="vh">

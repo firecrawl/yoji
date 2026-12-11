@@ -5,7 +5,7 @@ import type { OptimisticLocalStore } from 'convex/browser';
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { api } from '../../convex/_generated/api';
-import { applyOp, Draft, type Op } from './ops';
+import { applyOp, Draft, numbersFor, type Op } from './ops';
 import { newTaskProject, preferredProjectId } from './projects';
 import { TASK_PAGE } from './types';
 
@@ -166,7 +166,7 @@ export function optimisticOps(ops: readonly Op[]) {
     let nextNum = snap.nextNum;
     for (const op of ops) {
       applyOp(d, op, { now: Date.now(), num: nextNum });
-      if (op.kind === 'createTask') nextNum++;
+      nextNum += numbersFor(op);
     }
     const { tasks, sessions } = d.current();
     writeSnapshot(store, snap, {
@@ -211,8 +211,10 @@ export function remapEntries(entries: UndoEntry[] | null, remap: Record<string, 
   return (
     entries?.map((e) => {
       if (e.table === 'counter') return e;
-      if (e.table === 'tasks' && e.before?.sessionId) return { ...e, id: m(e.id), before: { ...e.before, sessionId: m(e.before.sessionId) as never } };
-      if (e.table === 'tasks' && e.before?.project) return { ...e, id: m(e.id), before: { ...e.before, project: m(e.before.project) } };
+      if (e.table === 'tasks' && e.before) {
+        const b = e.before;
+        return { ...e, id: m(e.id), before: { ...b, ...(b.sessionId ? { sessionId: m(b.sessionId) as never } : {}), ...(b.project ? { project: m(b.project) } : {}), ...(b.parent ? { parent: m(b.parent) } : {}) } };
+      }
       return { ...e, id: m(e.id) } as UndoEntry;
     }) ?? null
   );

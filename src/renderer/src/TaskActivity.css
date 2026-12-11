@@ -1,0 +1,54 @@
+.tl-sec{margin-top:48px;padding:28px 0 48px;border-top:1px solid var(--b1)}
+.tl-h{margin:0 0 12px;font-size:15px;font-weight:600;letter-spacing:-.01em;color:var(--text)}
+.tl-note{margin:0;font-size:13px;color:var(--text-3)}
+.tl-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.tl-row{position:relative;display:flex;align-items:flex-start;gap:12px;padding:6px 0;font-size:13px;line-height:20px;color:var(--text-3)}
+.tl-row:not(:last-child)::before{content:"";position:absolute;left:9px;top:28px;bottom:-4px;width:1px;background:var(--b2)}
+.tl-ic{flex:none;width:19px;height:20px;display:grid;place-items:center;color:var(--icon)}
+.tl-ic svg{width:14px;height:14px}
+.tl-text{min-width:0;overflow-wrap:anywhere}
+.tl-when{color:inherit;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tl-when i{font-style:normal;margin:0 6px}
+.tl-edited{margin-left:6px}
+.tl-face{display:grid;place-items:center;flex:none;border-radius:50%;overflow:hidden}
+.tl-face .tl-me{width:100%;height:100%;border-radius:50%;object-fit:cover;font-size:7.5px}
+.tl-face.mark{background:var(--section);box-shadow:0 0 0 1px var(--b1)}
+.tl-face.mark .logo{border-radius:3px}
+.tl-card .ag-file-pic{width:auto;max-width:240px;height:120px;border-radius:8px}
+.tl-card .ag-file-pic img{width:auto;max-width:240px;object-fit:contain}
+.tl-edit{margin-top:6px;display:flex;flex-direction:column;gap:8px}
+.tl-edit textarea{width:100%;field-sizing:content;min-height:44px;max-height:320px;padding:7px 10px;border:1px solid var(--b2);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:13.5px;line-height:1.55;resize:none;outline:0}
+.tl-edit textarea:focus{border-color:var(--acc)}
+.tl-edit-row{display:flex;justify-content:flex-end;gap:6px}
+.tl-dots{width:3px;height:3px;border-radius:50%;background:var(--text-3);box-shadow:0 -5px 0 var(--text-3),0 5px 0 var(--text-3)}
+.tl-more-btn{height:20px;padding:0 6px;margin-left:-6px;border-radius:5px;font:inherit;font-size:12.5px;color:var(--text-3)}
+.tl-more-btn:hover,.tl-more-btn:focus-visible{color:var(--text);background:var(--section)}
+.tl-who{font-weight:500}
+.tl-ev:hover{color:var(--text)}
+.tl-ev .tl-ic{opacity:.75}
+.tl-ev:hover .tl-ic{opacity:1}
+.tl-cm{padding:8px 0}
+.tl-card{border:1px solid var(--b1);border-radius:10px;background:var(--card);overflow:hidden}
+.tl-post{padding:12px 14px 14px}
+.tl-post+.tl-post{padding-top:4px}
+.tl-post-head{display:flex;align-items:center;gap:8px;min-height:22px;font-size:13px}
+.tl-post-head .sp{flex:1}
+.tl-name{font-weight:500;color:var(--text)}
+.tl-ago{color:var(--text-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tl-more{width:22px;height:22px;margin:-2px -6px -2px 0;opacity:0}
+.tl-post:hover .tl-more,.tl-more:focus-visible{opacity:1}
+.tl-body{margin:8px 0 0;font-size:13.5px;line-height:1.55;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+.tl-box{position:relative;display:flex;flex-direction:column;gap:4px;cursor:text}
+.tl-box.main{margin-top:16px;padding:10px 10px 8px 14px;border:1px solid var(--b1);border-radius:10px;background:var(--card);transition:border-color var(--dur-fast) var(--ease-standard)}
+.tl-box.main:focus-within{border-color:var(--b2)}
+.tl-box.reply{padding:8px 10px 8px 14px;border-top:1px solid var(--b1)}
+.tl-box-row{display:flex;align-items:center;gap:10px}
+.tl-box textarea{flex:1;min-width:0;width:100%;field-sizing:content;max-height:280px;padding:4px 0;border:0;outline:0;background:transparent;color:var(--text);font:inherit;font-size:13.5px;line-height:20px;resize:none}
+.tl-box.main textarea{min-height:44px}
+.tl-box textarea::placeholder{color:var(--text-3)}
+.tl-box-tools{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.tl-clip{flex:none;width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--icon)}
+.tl-clip:hover:not(:disabled){color:var(--text);background:var(--section)}
+.tl-clip:disabled{opacity:.4}
+.tl-send{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--text);color:var(--bg)}
+.tl-send:disabled{background:var(--sec);color:var(--text-3)}

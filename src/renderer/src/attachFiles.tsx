@@ -87,11 +87,11 @@ export function SentFileChip({ name, type, bytes, page, disabled, onOpen, origin
 }
 
 /** The images and PDFs on a message of yours in a model chat (a plain chat, yoji Agent): photos open in the lightbox, a PDF in its Mac app. */
-export function SentFiles({ files, onShow }: { files: readonly { name: string; type: string; bytes?: number; url: string | null }[]; onShow: (s: Shown) => void }): ReactElement {
+export function SentFiles({ files, onShow, start = false }: { files: readonly { name: string; type: string; bytes?: number; url: string | null }[]; onShow: (s: Shown) => void; start?: boolean }): ReactElement {
   const t = useT();
   const pics = files.filter((f) => f.type.startsWith('image/') && f.url), images = pics.map((f) => ({ url: f.url!, name: f.name }));
   return (
-    <div className="ag-files">
+    <div className={start ? 'ag-files start' : 'ag-files'}>
       {files.map((f, i) => f.type.startsWith('image/') ? (
         <button key={i} type="button" className="ag-file ag-file-pic" title={f.name} aria-label={t('agents.list.viewFile', { name: f.name })} disabled={!f.url} onClick={() => onShow({ images, start: pics.indexOf(f) })}>
           {f.url ? <img src={f.url} alt={f.name} /> : null}

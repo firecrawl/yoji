@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { activeRoute, addRoute, backRoute, carryViews, closeTab, createTabsStore, dragSlot, duplicateTab, newTab, restoreViews, serializeViews, TAB_VIEWS_STORAGE_KEY, initialTabs, moveTab, openRoute, openTaskRoute, parseRoute, restoreTabs, routeKey, selectTab, serializeTabs, tabAt, tabShortcut, TABS_STORAGE_KEY, type TabRoute, type TabsState } from './tabsModel';
+import { activeRoute, addRoute, backRoute, carryViews, closeTab, createTabsStore, dragSlot, duplicateTab, newTab, restoreViews, serializeViews, TAB_VIEWS_STORAGE_KEY, initialTabs, moveTab, openRoute, openTaskRoute, parseRoute, restoreTabs, routeKey, selectTab, serializeTabs, stripKeyTarget, tabAt, tabShortcut, TABS_STORAGE_KEY, type TabRoute, type TabsState } from './tabsModel';
 import { CANVAS } from '../../shared/canvasAgent';
 
 const routes: TabRoute[] = [{ kind: 'tasks' }, { kind: 'cal' }, { kind: 'project', id: 'p1' }, { kind: 'documents' }, { kind: 'document', id: 'd1' }];
@@ -84,6 +84,35 @@ describe('tab navigation', () => {
   it('keeps a Tasks tab when the last tab is closed', () => {
     expect(closeTab(initialTabs())).toEqual(initialTabs());
     expect(closeTab({ tabs: [{ kind: 'document', id: 'd1' }], active: 'document:d1' })).toEqual(initialTabs());
+  });
+});
+
+describe('tab strip keys', () => {
+  const on = (active: string): TabsState => ({ ...allTabs(), active });
+
+  it('moves between tabs with ← and →, wrapping, and to the ends with Home and End', () => {
+    expect(on('tasks').tabs.map(routeKey)).toEqual(['tasks', 'cal', 'project:p1', 'documents', 'document:d1']);
+    expect(stripKeyTarget(on('project:p1'), 'ArrowRight')).toBe(3);
+    expect(stripKeyTarget(on('project:p1'), 'ArrowLeft')).toBe(1);
+    expect(stripKeyTarget(on('tasks'), 'ArrowLeft')).toBe(4);
+    expect(stripKeyTarget(on('document:d1'), 'ArrowRight')).toBe(0);
+    expect(stripKeyTarget(on('documents'), 'Home')).toBe(0);
+    expect(stripKeyTarget(on('documents'), 'End')).toBe(4);
+  });
+
+  it('passes ← and → on while the calendar is the active tab, so they page it', () => {
+    expect(stripKeyTarget(on('cal'), 'ArrowLeft')).toBeNull();
+    expect(stripKeyTarget(on('cal'), 'ArrowRight')).toBeNull();
+    const copy = duplicateTab(on('cal'));
+    expect(activeRoute(copy)).toEqual({ kind: 'cal', copy: 2 });
+    expect(stripKeyTarget(copy, 'ArrowRight')).toBeNull();
+    expect(stripKeyTarget(on('cal'), 'Home')).toBe(0);
+    expect(stripKeyTarget(on('cal'), 'End')).toBe(4);
+  });
+
+  it('leaves other keys alone', () => {
+    expect(stripKeyTarget(on('tasks'), 'ArrowDown')).toBeNull();
+    expect(stripKeyTarget(on('tasks'), 'a')).toBeNull();
   });
 });
 

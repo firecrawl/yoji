@@ -16,7 +16,7 @@ import { previewText, quoteRuns, slackLinkLabels } from '../../shared/markdown';
 import { shownRow } from '../../shared/shownRow';
 import { ProviderGlyph } from './layers/SettingsIntegrations';
 import { layerOpen, setUI, toast, usePaneLive, useUI, type Picker } from './store';
-import { inSubmenu, subArrow, useSubmenu } from './layers/Submenu';
+import { inSubmenu, RowEnd, useSubmenu } from './layers/Submenu';
 import { chatKeyOf, draftKey, readDraft, type ChatSend } from '../../shared/agents';
 import { itemLabel } from '../../shared/agent';
 import { mergeDraft, takeDraft, useOfferedDraft } from '../../shared/agentClient';
@@ -25,7 +25,7 @@ import { continueArgs, goneChat, newRequestId } from '../../shared/newChat';
 import { myTexts, previewReady, sendCanvasFrom, sentCopies, useCanvasMedia, useCanvasPeaks, useConnectedFrom, type CanvasPreview, type CanvasSend, type Attachment } from '../../shared/integrations';
 import { outgoing, sendReply, takeReplyRestore, useReplies, useReplyRestore } from '../../shared/replies';
 import { canvasFiles, outboxFiles, outboxUploads, UPLOAD_ACCEPT, UPLOAD_LIMITS, uploadsBlock, type Upload } from '../../shared/uploads';
-import { dragsFiles, forgetFile, keepPreview, localFile, sentLocal, UploadChips, useDraftFiles, useUploads, type LocalFile } from './uploads';
+import { forgetFile, keepPreview, localFile, sentLocal, UploadChips, useDraftFiles, useUploads, type LocalFile } from './uploads';
 import { useDraft, useDraftFocus } from '../../shared/drafts';
 import { drafts, draftSync, useKeepCaret } from './drafts';
 import { itemMessage, keepPosted, landedTs, rememberMedia, replyAuthor, withPosted, type OutgoingMessage } from '../../shared/outbox';
@@ -48,7 +48,7 @@ import './Inbox.css';
 import { keyCap } from './platform';
 import { laterLabel, laterOptions } from '../../shared/inboxLater';
 import { ViewTabs } from './ViewTabs';
-import { useDropInto } from './paneDrop';
+import { useFileDropTarget } from './paneDrop';
 import { CANVAS, CANVAS_NAME } from '../../shared/canvasAgent';
 import { ChannelPicker, chipRuns, useChannelTags, withChannelChips } from './ChannelTags';
 
@@ -131,7 +131,7 @@ const syncIcon = (
     <path d="M3 1.9v2.2h2.2M11 12.1V9.9H8.8" />
   </svg>
 );
-const sendIcon = (
+export const sendIcon = (
   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M7 11.5V2.8M3.2 6.4 7 2.6l3.8 3.8" />
   </svg>
@@ -1572,7 +1572,8 @@ export function Reply({ item, source, thread = null, mine, edit, sends, restore,
     setFiles((cur) => [...cur, ...add.filter((f) => f !== big).map(localFile)]);
     box.current?.focus();
   };
-  useDropInto(edit ? null : attach);
+  const reply = useRef<HTMLDivElement>(null);
+  const drop = useFileDropTarget(reply, edit ? null : attach);
   const shown = mine ?? myTexts(item, thread);
   const self = useIntegrations().connections.find((c) => c._id === item.connectionId)?.me;
   const q = query?.q.toLowerCase() ?? '';
@@ -1737,15 +1738,7 @@ export function Reply({ item, source, thread = null, mine, edit, sends, restore,
   };
   const placeholder = item.provider === CANVAS ? t('inbox.reply.messageTo', { name: CANVAS_NAME }) : item.provider === 'asana' ? t('inbox.reply.commentOnTask') : item.kind === 'dm' ? (item.context === 'Group message' ? t('inbox.reply.messageGroup') : t('inbox.reply.messageTo', { name: item.author })) : t('inbox.reply.inThread');
   return (
-    <div
-      className={`ibx-reply ${edit ? 'ibx-edit' : ''}`}
-      onDragOver={(e) => !edit && dragsFiles(e) && e.preventDefault()}
-      onDrop={(e) => {
-        if (edit || !e.dataTransfer.files.length) return;
-        e.preventDefault();
-        attach(e.dataTransfer.files);
-      }}
-    >
+    <div ref={reply} className={`ibx-reply ${edit ? 'ibx-edit' : ''}${drop ? ' file-drop' : ''}`}>
       {matches.length ? (
         <div className="pop ibx-mention" role="listbox" aria-label={t('inbox.reply.mention')}>
           {matches.map((p, i) => (
@@ -2074,6 +2067,7 @@ export function Menu({ x, y, sections, onClose, className = '' }: { x: number; y
       window.removeEventListener('blur', onClose);
     };
   });
+  const opens = actions.some((a) => a.submenu);
   let n = -1;
   return createPortal(
     <>
@@ -2086,13 +2080,7 @@ export function Menu({ x, y, sections, onClose, className = '' }: { x: number; y
               <button key={a.label} type="button" role="menuitem" className={`opt ${i === at ? 'on' : ''} ${a.danger ? 'danger' : ''}`} {...sub.item(i)} onMouseLeave={() => sub.shown === null && setAt(-1)} onClick={() => choose(i)}>
                 <span className="ci">{a.icon}</span>
                 <span className="lab">{a.label}</span>
-                <span className="keys">
-                  {a.keys.map((k) => (
-                    <kbd key={k}>{keyCap(k)}</kbd>
-                  ))}
-                  {a.checked ? <span className="ctx-check" aria-label={t('inbox.current')}>{I.check}</span> : null}
-                </span>
-                {a.submenu ? subArrow : null}
+                <RowEnd check={a.checked} checkLabel={t('inbox.current')} keys={a.keys.map((k) => <kbd key={k}>{keyCap(k)}</kbd>)} more={!!a.submenu} moreRoom={opens} />
               </button>
             );
           })}

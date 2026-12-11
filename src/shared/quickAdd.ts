@@ -1,8 +1,9 @@
 // Quick add: resolves typed text plus picked overrides into the task to create, shared by desktop and phone.
+import { appendBlock, attachmentNode, notesDocument, storedNotes } from './documentContent';
 import type { Model } from './model';
-import type { Op } from './ops';
+import type { NewSubtask, Op } from './ops';
 import { parseQuick, type Parsed } from './parse';
-import type { ChecklistItem, Status, TaskOwner } from './types';
+import type { Status, TaskOwner } from './types';
 
 export interface QuickAddChoices {
   status?: Status;
@@ -45,8 +46,8 @@ export function withDraftDate(choices: QuickAddChoices, day: string | undefined)
 export interface SuggestedSubtask { text: string; on: boolean }
 
 /** The kept, non-empty suggestions as the new task's subtasks. */
-export const keptSubtasks = (list: readonly SuggestedSubtask[]): ChecklistItem[] =>
-  list.filter((x) => x.on && x.text.trim()).map((x) => ({ text: x.text.trim(), done: false }));
+export const keptSubtasks = (list: readonly SuggestedSubtask[]): NewSubtask[] =>
+  list.filter((x) => x.on && x.text.trim()).map((x) => ({ title: x.text.trim() }));
 
 export function quickAddOperation(value: QuickAddValues, notes: string): Extract<Op, { kind: 'createTask' }> {
   return {
@@ -66,4 +67,12 @@ export function quickAddOperation(value: QuickAddValues, notes: string): Extract
     day: value.day ?? undefined,
     time: value.time ?? undefined,
   };
+}
+
+/** A new task's description with the files attached in the New task modal at its end, each as the block a description shows it as (an image, or a file card). */
+export function notesWithFiles(notes: string, files: readonly { url: string; name: string; type: string; bytes: number }[]): string {
+  if (!files.length) return notes;
+  let doc = notesDocument(notes);
+  for (const f of files) doc = appendBlock(doc, attachmentNode(f.url, { name: f.name, mime: f.type, size: f.bytes }));
+  return storedNotes(doc);
 }

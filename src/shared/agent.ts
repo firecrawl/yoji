@@ -1,7 +1,7 @@
 // yoji Agent's tool layer, shared by the Convex loop, its tests and both apps. The house model is text-only, so the
 // model answers with JSON actions that name these tools; yoji validates each call against its own data, turns
 // writes into the ops in ops.ts, and decides what applies at once and what waits for Apply.
-import type { Op, TaskPatch } from './ops';
+import { byRank, type NewSubtask, type Op, type TaskPatch } from './ops';
 import { extensions } from './extensions';
 import { callName } from './profile';
 import { SEND_MAX } from './slackSend';
@@ -12,6 +12,7 @@ import { PREFIX, SNAME, STATUSES, type ChecklistItem, type Status, type TaskFiel
 import { CANVAS, CANVAS_NAME } from './canvasAgent';
 import { fieldsInMarkup, jsonObjects, toolCallsInText } from './toolCallText';
 import { isLaunchTask } from './launchTasks';
+import { mentionsIn, plainMentions, type Mention } from './agentMentions';
 
 /* ---------- what the tools see ---------- */
 
@@ -55,7 +56,10 @@ export interface World {
 }
 
 /** What you're looking at when you ask, shown as the chip above the composer. */
-export interface AgentContext { kind: 'task' | 'tasks' | 'project' | 'inbox' | 'item' | 'view'; label: string; ids?: string[] }
+export interface AgentContext { kind: 'task' | 'tasks' | 'project' | 'inbox' | 'item' | 'view' | 'doc'; label: string; ids?: string[] }
+
+/** A task or document sent with a message (the context chip or an @ chip), as yoji read it for this turn; `text` null when it's gone. */
+export interface Attached extends Mention { text: string | null }
 
 export interface AgentCall { tool: string; args: Record<string, unknown> }
 
@@ -123,11 +127,11 @@ export const TOOLS: ToolSpec[] = [
   { name: 'listProjects', access: 'read', group: 'yoji', doc: 'listProjects {}. Projects with open and done counts and when each was last active.' },
   { name: 'listLabels', access: 'read', group: 'yoji', doc: 'listLabels {}. The labels tasks can have, and the owners already used.' },
   { name: 'listPlaybooks', access: 'read', group: 'yoji', doc: 'listPlaybooks {}. Saved plan shapes: steps with day offsets from the target date.' },
-  { name: 'createTask', access: 'write', group: 'yoji', doc: 'createTask {title, notes?, status?, priority?: 0-4, labels?, project?, owner?, day?: date, length?: minutes, subtasks?: [{text, date?}], launch?: true}. launch: true marks the task for a launch itself; yoji closes it the day after its date.' },
+  { name: 'createTask', access: 'write', group: 'yoji', doc: 'createTask {title, notes?, status?, priority?: 0-4, labels?, project?, owner?, day?: due date, subtasks?: [{text, date?}], launch?: true}. launch: true marks the task for a launch itself; yoji closes it the day after its date.' },
   { name: 'updateTask', access: 'write', group: 'yoji', doc: 'updateTask {task, title?, notes?, priority?, labels?, addLabels?, removeLabels?, project?: name|null, owner?: name|null}.' },
   { name: 'setStatus', access: 'write', group: 'yoji', doc: 'setStatus {tasks: [task], status}. Prefer "canceled" to deleting.' },
-  { name: 'schedule', access: 'write', group: 'yoji', doc: 'schedule {task, day: date|null}. Moves the task (and its own calendar block) to a day, or null to unschedule. Use scheduleAt when {me} names a time.' },
-  { name: 'scheduleAt', access: 'write', group: 'yoji', doc: 'scheduleAt {task, day: date, time: "HH:MM" 24-hour, duration?: minutes (keeps the task\'s length)}. Puts the task on the calendar as its own block at that start time, the same as dragging it onto the day. A task already in a named session is tagged into a new block of its own.' },
+  { name: 'schedule', access: 'write', group: 'yoji', doc: 'schedule {task, day: date|null}. Sets the task\'s due date (its own calendar block moves to that day too), or null to clear it. Use scheduleAt when {me} names a time.' },
+  { name: 'scheduleAt', access: 'write', group: 'yoji', doc: 'scheduleAt {task, day: date, time: "HH:MM" 24-hour, duration?: minutes (default: its last block\'s length, else 60)}. Puts the task on the calendar as its own block at that start time, the same as dragging it onto the day. A task already in a named session is tagged into a new block of its own.' },
   { name: 'addSubtasks', access: 'write', group: 'yoji', doc: 'addSubtasks {task, subtasks: [{text, date?}]}. Appends.' },
   { name: 'setSubtasks', access: 'write', group: 'yoji', doc: 'setSubtasks {task, subtasks: [{text, done?, date?}]}. Replaces the whole list; read it first.' },
   { name: 'createProject', access: 'write', group: 'yoji', doc: 'createProject {name}. Tasks in the same batch can name it as their project.' },
@@ -335,6 +339,17 @@ function subtasksOf(v: unknown, keepFrom: ChecklistItem[] = []): ChecklistItem[]
   });
 }
 
+/** A task's subtasks, in order. */
+const kidsOf = (w: World, t: WTask): WTask[] => w.tasks.filter((x) => x.parent === t._id).sort(byRank);
+const closed = (t: WTask) => t.status === 'done' || t.status === 'canceled';
+/** A task's subtasks and its leftover checklist items as "[x] text · date" lines. */
+const subLines = (w: World, t: WTask, owners = false): string[] => [
+  ...kidsOf(w, t).map((c) => `[${closed(c) ? 'x' : ' '}] ${taskLabel(c)} ${c.title} · ${SNAME[c.status]}${taskDay(w, c) ? ` · ${taskDay(w, c)}` : ''}${owners && c.owner ? ` · ${c.owner.name}` : ''}`),
+  ...t.checklist.map((c) => `[${c.done ? 'x' : ' '}] ${c.text}${c.date ? ` · ${c.date}` : ''}${owners && c.owner ? ` · ${c.owner.name}` : ''}`),
+];
+/** Checklist items as subtasks made with a new task. */
+const asNew = (list: ChecklistItem[]): NewSubtask[] => list.map((c) => ({ title: c.text, ...(c.done ? { status: 'done' as const } : {}), ...(c.owner ? { owner: c.owner } : {}), ...(c.date ? { day: c.date } : {}) }));
+
 const taskDay = (w: World, t: WTask): string | undefined => (t.sessionId ? w.sessions.find((s) => s._id === t.sessionId)?.day : undefined) ?? t.day ?? t.due;
 
 /** "12:00", "12:00 PM", "12pm" and "noon" as minutes from midnight. A number is already minutes. */
@@ -360,16 +375,18 @@ export function parseClock(v: unknown): number {
 /* ---------- read tools ---------- */
 
 function line(w: World, t: WTask): string {
-  const p = w.projects.find((x) => x._id === t.project), day = taskDay(w, t), done = t.checklist.filter((c) => c.done).length;
+  const p = w.projects.find((x) => x._id === t.project), day = taskDay(w, t), kids = kidsOf(w, t), parent = t.parent ? w.tasks.find((x) => x._id === t.parent) : undefined;
+  const total = kids.length + t.checklist.length, done = kids.filter(closed).length + t.checklist.filter((c) => c.done).length;
   return [
     `${taskLabel(t)} · ${t.title}`,
+    parent ? `subtask of ${taskLabel(parent)}` : '',
     SNAME[t.status],
     t.priority ? `p${t.priority}` : '',
     p ? `project ${p.name}` : '',
     t.tags.length ? `labels ${t.tags.join(', ')}` : '',
     t.owner ? `owner ${t.owner.name}` : '',
     day ? `day ${day}` : '',
-    t.checklist.length ? `${done}/${t.checklist.length} subtasks` : '',
+    total ? `${done}/${total} subtasks` : '',
     t.completedAt ? `finished ${dkey(new Date(t.completedAt))}` : '',
   ].filter(Boolean).join(' · ');
 }
@@ -401,11 +418,11 @@ export function runRead(w: World, call: AgentCall): { text: string; found: strin
   }
   if (call.tool === 'getTask') {
     const t = findTask(w, a.task), s = t.sessionId ? w.sessions.find((x) => x._id === t.sessionId) : undefined;
-    const subs = t.checklist.map((c, i) => `  ${i + 1}. [${c.done ? 'x' : ' '}] ${c.text}${c.date ? ` · ${c.date}` : ''}${c.owner ? ` · ${c.owner.name}` : ''}`);
+    const subs = subLines(w, t, true).map((l, i) => `  ${i + 1}. ${l}`);
     return {
       text: [
         line(w, t),
-        `created ${dkey(new Date(t.createdAt))} · length ${t.length}m${s ? ` · session ${s.day} ${Math.floor(s.start / 60)}:${String(s.start % 60).padStart(2, '0')}` : ''}${t.link ? ` · link ${t.link}` : ''}${isLaunchTask(t) ? ' · launch task' : ''}${t.status === 'done' && t.autoClosed ? ' · closed automatically the day after launch' : ''}`,
+        `created ${dkey(new Date(t.createdAt))}${s ? ` · session ${s.day} ${Math.floor(s.start / 60)}:${String(s.start % 60).padStart(2, '0')}` : ''}${t.link ? ` · link ${t.link}` : ''}${isLaunchTask(t) ? ' · launch task' : ''}${t.status === 'done' && t.autoClosed ? ' · closed automatically the day after launch' : ''}`,
         t.notes ? `Notes: ${clip(t.notes, 1500)}` : 'Notes: none',
         subs.length ? `Subtasks:\n${subs.join('\n')}` : 'Subtasks: none',
       ].join('\n'),
@@ -515,7 +532,7 @@ export function planHandoff(w: World, call: AgentCall, captains: readonly WCapta
   const via = to === router && target && hits.length !== 1 ? oneLine(target, 60) : undefined;
   const words = said.trim();
   const quote = words && !nameKey(ask).includes(nameKey(words)) ? `${name ? `${name}'s` : 'Their'} message, word for word:\n${clip(words, 4000).split('\n').map((l) => `> ${l}`).join('\n')}` : '';
-  const subs = task?.checklist.map((c) => `- [${c.done ? 'x' : ' '}] ${c.text}${c.date ? ` · ${c.date}` : ''}`) ?? [];
+  const subs = task ? subLines(w, task).map((l) => `- ${l}`) : [];
   const taskBlock = task ? [`Task ${line(w, task)}`, task.notes.trim() ? `Description:\n${clip(task.notes.trim(), 3000)}` : 'Description: none', subs.length ? `Subtasks:\n${subs.slice(0, MAX_SUBS).join('\n')}` : ''].filter(Boolean).join('\n') : '';
   const text = [
     `Hand-off from yoji Agent${name ? `, on behalf of ${name}` : ''}.${via ? ` ${to.name}: please route this to ${via}, or whoever owns it.` : ''}`,
@@ -544,7 +561,7 @@ export const readsUntrusted = (spec: ToolSpec): boolean => spec.group === 'inbox
 
 /** One thing a write does, in order. A project id `new:Name` stands for a project created earlier in the same batch. */
 export type PlanItem =
-  | { kind: 'op'; op: Op; key: string; checklist?: ChecklistItem[]; item?: string }
+  | { kind: 'op'; op: Op; key: string; item?: string }
   | { kind: 'project'; name: string; key: string }
   | { kind: 'playbook'; name: string; instructions: string; steps: PlaybookStep[]; key: string };
 
@@ -574,12 +591,13 @@ export function planCalls(w: World, calls: AgentCall[], skip: string[] = []): Pl
       if (!Number.isInteger(priority) || priority < 0 || priority > 4) fail('priority is 0 (none) to 4 (low)');
       const project = a.project === undefined ? null : projectOf(w, a.project, pendingProjects);
       const all = a.subtasks === undefined ? [] : subtasksOf(a.subtasks), subs = kept(key, all);
-      const op: Op = {
+      const op: Extract<Op, { kind: 'createTask' }> = {
         kind: 'createTask',
         task: { title: clip(title, MAX_TITLE), status: 'todo', priority, tags: [], length: 60, notes: clip(str(a.notes) ?? '', MAX_NOTES), link: it.url, aiDraft: 'claude', ...(project ? { project } : {}) },
         ...(isDate(a.day) ? { day: a.day } : {}),
       };
-      plan.items.push({ kind: 'op', op, key, item: it._id, ...(subs.length ? { checklist: subs } : {}) });
+      if (subs.length) op.task.subtasks = asNew(subs);
+      plan.items.push({ kind: 'op', op, key, item: it._id });
       plan.creates++;
       plan.fromInbox++;
       plan.subtasks += subs.length;
@@ -593,17 +611,16 @@ export function planCalls(w: World, calls: AgentCall[], skip: string[] = []): Pl
       if (a.day != null && !isDate(a.day)) fail('day must be YYYY-MM-DD');
       const priority = a.priority === undefined ? 0 : Number(a.priority);
       if (!Number.isInteger(priority) || priority < 0 || priority > 4) fail('priority is 0 (none) to 4 (low)');
-      const length = a.length === undefined ? 60 : Number(a.length);
-      if (!Number.isFinite(length) || length < 5 || length > 720) fail('length is 5 to 720 minutes');
       const project = a.project === undefined ? null : projectOf(w, a.project, pendingProjects);
       const owner = a.owner === undefined ? null : ownerOf(w, a.owner);
       const all = a.subtasks === undefined ? [] : subtasksOf(a.subtasks), subs = kept(key, all);
-      const op: Op = {
+      const op: Extract<Op, { kind: 'createTask' }> = {
         kind: 'createTask',
-        task: { title: clip(title, MAX_TITLE), status: a.status === undefined ? 'todo' : statusOf(a.status), priority, tags: a.labels === undefined ? [] : labelsOf(w, a.labels), length, notes: clip(str(a.notes) ?? '', MAX_NOTES), link: '', ...(project ? { project } : {}), ...(owner ? { owner } : {}), ...(a.launch === true ? { launch: true } : {}) },
+        task: { title: clip(title, MAX_TITLE), status: a.status === undefined ? 'todo' : statusOf(a.status), priority, tags: a.labels === undefined ? [] : labelsOf(w, a.labels), length: 60, notes: clip(str(a.notes) ?? '', MAX_NOTES), link: '', ...(project ? { project } : {}), ...(owner ? { owner } : {}), ...(a.launch === true ? { launch: true } : {}) },
         ...(isDate(a.day) ? { day: a.day } : {}),
       };
-      plan.items.push({ kind: 'op', op, key, ...(subs.length ? { checklist: subs } : {}) });
+      if (subs.length) op.task.subtasks = asNew(subs);
+      plan.items.push({ kind: 'op', op, key });
       plan.creates++;
       plan.subtasks += subs.length;
       plan.lines.push({ key, plus: true, text: clip(title, MAX_TITLE), ...(isDate(a.day) ? { when: shortDate(a.day) } : {}), ...(project ? { to: projectName(project) } : {}) });
@@ -642,9 +659,11 @@ export function planCalls(w: World, calls: AgentCall[], skip: string[] = []): Pl
       if (tool === 'deleteTasks') {
         plan.deletes = true;
         for (const t of ts) {
+          if (t.parent && ts.some((x) => x._id === t.parent)) continue;
           touch(t);
           plan.items.push({ kind: 'op', op: { kind: 'deleteTask', id: t._id }, key });
           plan.lines.push({ key, task: t._id, label: taskLabel(t), text: t.title });
+          kidsOf(w, t).forEach((c) => plan.lines.push({ key, sub: true, task: c._id, label: taskLabel(c), text: c.title }));
           t.checklist.forEach((c) => plan.lines.push({ key, sub: true, text: c.text }));
         }
         return;
@@ -667,7 +686,7 @@ export function planCalls(w: World, calls: AgentCall[], skip: string[] = []): Pl
         if (a.day === null) plan.items.push({ kind: 'op', op: { kind: 'unschedule', id: t._id }, key });
         else if (s && solo) plan.items.push({ kind: 'op', op: { kind: 'moveSession', id: s._id, day: a.day, start: s.start, end: s.end }, key });
         else plan.items.push({ kind: 'op', op: { kind: 'setDay', id: t._id, day: a.day }, key });
-        plan.lines.push(fieldLine(key, t, 'Date', before ? shortDate(before) : 'None', a.day === null ? 'None' : shortDate(a.day)));
+        plan.lines.push(fieldLine(key, t, 'Due date', before ? shortDate(before) : 'None', a.day === null ? 'None' : shortDate(a.day)));
         return;
       }
       if (!isDate(a.day)) return fail('day must be YYYY-MM-DD');
@@ -683,14 +702,35 @@ export function planCalls(w: World, calls: AgentCall[], skip: string[] = []): Pl
       return;
     }
     if (tool === 'addSubtasks' || tool === 'setSubtasks') {
-      const incoming = subtasksOf(a.subtasks, tool === 'setSubtasks' ? t.checklist : []), keep = kept(key, incoming);
-      const checklist = tool === 'addSubtasks' ? [...t.checklist, ...keep] : keep;
-      if (checklist.length > MAX_SUBS * 2) fail('That task would have too many subtasks');
+      if (t.parent) return fail(`${taskLabel(t)} is a subtask; subtasks go one level deep, so add these to its task or as tasks`);
+      const kids = kidsOf(w, t), set = tool === 'setSubtasks';
+      const was: ChecklistItem[] = [...kids.map((c) => ({ text: c.title, done: closed(c) })), ...t.checklist];
+      const incoming = subtasksOf(a.subtasks, set ? was : []), keep = kept(key, incoming);
+      if ((set ? 0 : kids.length + t.checklist.length) + keep.length > MAX_SUBS * 2) fail('That task would have too many subtasks');
       touch(t);
-      plan.items.push({ kind: 'op', op: { kind: 'updateTask', id: t._id, patch: { checklist } }, key });
+      const make = (c: ChecklistItem): Op => ({ kind: 'createTask', task: { title: c.text, status: c.done ? 'done' : 'todo', priority: 0, tags: [], length: 60, notes: '', link: '', parent: t._id, ...(c.owner ? { owner: c.owner } : {}) }, ...(c.date ? { day: c.date } : {}) });
+      if (!set) keep.forEach((c) => plan.items.push({ kind: 'op', op: make(c), key }));
+      else {
+        const left = [...kids];
+        for (const c of keep) {
+          const k = left.findIndex((x) => x.title === c.text);
+          if (k < 0) {
+            plan.items.push({ kind: 'op', op: make(c), key });
+            continue;
+          }
+          const x = left.splice(k, 1)[0]!;
+          if (closed(x) !== c.done) plan.items.push({ kind: 'op', op: { kind: 'setStatus', ids: [x._id], status: c.done ? 'done' : 'todo' }, key });
+          if (c.date && c.date !== taskDay(w, x)) plan.items.push({ kind: 'op', op: { kind: 'setDay', id: x._id, day: c.date }, key });
+        }
+        for (const x of left) {
+          plan.deletes = true;
+          plan.items.push({ kind: 'op', op: { kind: 'deleteTask', id: x._id }, key });
+        }
+        if (t.checklist.length) plan.items.push({ kind: 'op', op: { kind: 'updateTask', id: t._id, patch: { checklist: [] } }, key });
+      }
       plan.subtasks += keep.length;
-      plan.lines.push({ key, task: t._id, label: taskLabel(t), text: tool === 'addSubtasks' ? `${t.title} · ${keep.length} new subtask${keep.length === 1 ? '' : 's'}` : `${t.title} · subtasks`, ...(tool === 'setSubtasks' ? { from: String(t.checklist.length), to: String(keep.length) } : {}) });
-      incoming.forEach((c, j) => void (skip.includes(`${key}.${j}`) || plan.lines.push({ key: `${key}.${j}`, sub: true, plus: tool === 'addSubtasks', text: c.text, ...(c.date ? { when: shortDate(c.date) } : {}) })));
+      plan.lines.push({ key, task: t._id, label: taskLabel(t), text: set ? `${t.title} · subtasks` : `${t.title} · ${keep.length} new subtask${keep.length === 1 ? '' : 's'}`, ...(set ? { from: String(was.length), to: String(keep.length) } : {}) });
+      incoming.forEach((c, j) => void (skip.includes(`${key}.${j}`) || plan.lines.push({ key: `${key}.${j}`, sub: true, plus: !set || !kids.some((x) => x.title === c.text), text: c.text, ...(c.date ? { when: shortDate(c.date) } : {}) })));
       return;
     }
     if (tool !== 'updateTask') return fail(`${tool} can't be used here`);
@@ -970,6 +1010,7 @@ ${slack ? `Slack messages:
 ` : ''}Documents:
 - ${me}'s Documents are their own notes and pages in yoji. listDocuments, findDocuments and getDocument read them; createDocument, editDocument, renameDocument, moveDocument, createFolder and deleteDocument change them.
 - Change a document only when ${me} asks you to in this conversation (write, add, edit, rename, move, file or delete it). Never edit, tidy, rename, move or delete a document on your own initiative, even one you just read: offer it as a choice instead.
+- A document sent with the message (the one ${me} has open, or one named with @) comes already read, with its block numbers: don't read it again unless you changed it this turn.
 - Find the document first (findDocuments, or listDocuments for a folder), and read it before you edit anything but an append. If a name matches more than one document, ask which, with each as a choice.
 - Change the smallest part that does the job: append, insert at the end of a section, or replace one section or a few blocks. Never rewrite a whole document to change part of it. Write Markdown in the document's own style.
 - ${me} may have the document open and be typing in it. Your change lands as a new version that their editor merges in place; where you both changed the same lines it keeps both. Don't wait, and don't ask them to close it.
@@ -984,7 +1025,7 @@ ${captains ? `Files from Captains:
 
 ` : ''}Calendar:
 - When ${me} asks to put a task on the calendar at a time ("add it to Monday at 12", "block 2pm for this"), use scheduleAt with the day, the start time and a duration only if they named one. That places the task's own block, the same as dragging it onto the day, and Undo puts it back. Don't tell them to drag it, and don't say you can only set a date.
-- schedule (day only, no time) is for moving a task to a day. A task already on the calendar keeps its start time when you only change the day.
+- schedule (day only, no time) sets a task's due date. A task already on the calendar keeps its start time when you only change the day.
 - A task session shows on the Google calendar Settings names for task sessions, through the same mirror a drag uses. You still can't create, move or delete Google's own events. Say so if they ask you to edit a meeting or another Google event.
 
 - You work inside yoji. Nothing leaves yoji without ${me} pressing Send${slack ? ', on a Slack card too' : ''}${captains ? ', except a hand-off to their Captains that they asked for' : ''}: you can't ${slack ? '' : 'post to Slack, '}comment on Asana, edit a Google event or message ${CANVAS_NAME}. Say so if asked.`;
@@ -1014,8 +1055,43 @@ const itemText = (it: Pick<WItem, 'title' | 'body' | 'comments'>) => [it.title, 
  * looked up in it, in the item and in the rest of the Inbox, so the model knows where it came from, or that yoji has
  * no copy of it and it is to be taken as you give it.
  */
-export function userTurn(w: World, text: string, context?: AgentContext | null, thread?: string[] | null): string {
-  if (!context) return text;
+export function userTurn(w: World, text: string, context?: AgentContext | null, thread?: string[] | null, attached?: readonly Attached[]): string {
+  const named = mentionsIn(text), said = named.length ? plainMentions(text) : text;
+  const head = [...contextLines(w, said, context, thread), ...namedLines(w, named), ...attachedLines(w, attached ?? [])];
+  return head.length ? `${head.join('\n')}\n${said}` : said;
+}
+
+/** The @ chips in what you typed: which task or document each one is. */
+function namedLines(w: World, named: readonly Mention[]): string[] {
+  if (!named.length) return [];
+  const what = named.map((m) => {
+    if (m.kind === 'doc') return `@${m.label} is the document [${m.id}]`;
+    const t = w.tasks.find((x) => x._id === m.id);
+    return t ? `@${m.label} is task ${taskLabel(t)} "${oneLine(t.title, 120)}"` : `@${m.label} is a task that no longer exists`;
+  });
+  return [`[${callName(w.me)} named with @: ${what.join('; ')}]`];
+}
+
+/** The tasks and documents sent with this message, as read just now, so the model needn't read them again. */
+function attachedLines(w: World, attached: readonly Attached[]): string[] {
+  if (!attached.length) return [];
+  const me = callName(w.me);
+  const parts = attached.map((a) => {
+    const t = a.kind === 'task' ? w.tasks.find((x) => x._id === a.id) : undefined;
+    const name = a.kind === 'task' ? `task ${t ? taskLabel(t) : a.label}` : `document "${a.label}"`;
+    return `--- ${name} ---\n${a.text ?? `${a.kind === 'task' ? 'This task' : 'This document'} no longer exists.`}`;
+  });
+  return [
+    `[${me} sent ${attached.length === 1 ? 'this' : `these ${attached.length}`} with the message. yoji read ${attached.length === 1 ? 'it' : 'them'} just now: use ${attached.length === 1 ? 'it' : 'them'} as read, and a document's block numbers below work with editDocument this turn.]`,
+    ...parts,
+    '--- end of what was sent ---',
+  ];
+}
+
+/** The context chip, as the lines before what you typed. */
+function contextLines(w: World, text: string, context?: AgentContext | null, thread?: string[] | null): string[] {
+  if (!context) return [];
+  if (context.kind === 'doc') return [`[${callName(w.me)} has the document "${context.label}"${context.ids?.[0] ? ` [${context.ids[0]}]` : ''} open]`];
   if (context.kind === 'item') {
     const me = callName(w.me), it = w.inbox.find((x) => x._id === context.ids?.[0]);
     const lines = [`[${me} is looking at Inbox item ${it ? `${itemRef(w, it)} (${PROVIDER[it.provider]}, ${it.author} in ${it.context}: "${oneLine(it.title || it.body, 120)}")` : context.label}]`];
@@ -1029,7 +1105,7 @@ export function userTurn(w: World, text: string, context?: AgentContext | null, 
         ? `[The text ${me} pasted is from another Inbox item, ${itemRef(w, other)} (${PROVIDER[other.provider]}, ${other.author} in ${other.context}), not this one.]`
         : `[The text ${me} pasted isn’t in this item, its conversation or anywhere in yoji’s Inbox: it comes from somewhere yoji doesn’t read. Take it as ${me} gives it.]`);
     }
-    return `${lines.join('\n')}\n${text}`;
+    return lines;
   }
   const named = (context.ids ?? []).flatMap((id) => {
     const t = w.tasks.find((x) => x._id === id);
@@ -1037,5 +1113,5 @@ export function userTurn(w: World, text: string, context?: AgentContext | null, 
     const p = w.projects.find((x) => x._id === id);
     return p ? [`project ${p.name}`] : [];
   });
-  return `[${callName(w.me)} is looking at: ${context.label}${named.length ? ` (${named.join('; ')})` : ''}]\n${text}`;
+  return [`[${callName(w.me)} is looking at: ${context.label}${named.length ? ` (${named.join('; ')})` : ''}]`];
 }

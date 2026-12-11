@@ -6,10 +6,12 @@ import { createContext, useContext, useSyncExternalStore, type ReactNode } from 
 import { NO_FILTERS, type Filters, type Grouping, type Layout, type Ordering } from '../../shared/tasksModel';
 import type { Status } from '../../shared/types';
 import { createToastTimers, TOAST_MS, toastDuration, type ToastTone } from '../../shared/toasts';
+import { focusSpot, returnFocus, type FocusSpot } from './focusReturn';
 import { tabsStore } from './tabsStore';
 
 export type SettingsSection = 'profile' | 'general' | 'notifications' | 'shortcuts' | 'devices' | 'tags' | 'agents' | 'integrations' | 'chats' | 'agent' | 'models' | 'tools';
 
+/** `key`: the keyboard moved it there (J/K, the arrows), so the list shows it only while the keyboard is moving. */
 export type Sel = { kind: 'task' | 'block'; id: string } | null;
 
 export interface Ghost {
@@ -30,10 +32,14 @@ export interface MenuItem {
   current?: boolean;
   checked?: boolean;
   num?: number;
+  /** Before you type, this letter picks the item even when its hint shows its number. */
+  letter?: string;
   sec?: string;
   /** Nesting depth, as in a folder tree. */
   indent?: number;
   run: () => void;
+  /** Called when the item is highlighted, so what it opens can start loading. */
+  intent?: () => void;
   /** A value picker that opens beside the menu on hover instead of running `run`. */
   submenu?: () => Picker | undefined;
 }
@@ -55,8 +61,10 @@ export interface MenuSpec {
   text?: { initial: string };
   /** Places shown as one row of chips above the list until you type. */
   chips?: MenuItem[];
-  /** A plain action menu: no visible search field (typing still filters). */
+  /** A short fixed list with no search field: as a menu, typing still filters; as a hover card, a number or an item's first letter picks. */
   bare?: boolean;
+  /** What shows in place of the rows when there are none for `q`; nothing at all (just the field) when it returns null. */
+  empty?: (q: string) => ReactNode;
   /** A search field: a magnifier before the input, and no list until you type unless there are items to show. */
   search?: boolean;
 }
@@ -72,8 +80,10 @@ export type Layer =
   | { kind: 'modal'; type: 'task'; key: number; id: string }
   | { kind: 'popover'; type: 'bpop'; key: number; id: string; focus?: 'title' | 'add' }
   | { kind: 'popover'; type: 'display'; key: number; right: number; top: number }
-  | { kind: 'popover'; type: 'ctx'; key: number; x: number; y: number }
-  | { kind: 'popover'; type: 'account'; key: number; left: number; bottom: number };
+  | { kind: 'popover'; type: 'ctx'; key: number; x: number; y: number; /** A subtask's row key ("<task id>:<index>") when it's a subtask's menu. */ sub?: string; /** The picked rows' menu, opened from `el`, the bulk bar's More button. */ bulk?: boolean; el?: HTMLElement }
+  | { kind: 'popover'; type: 'account'; key: number; left: number; bottom: number }
+  /** A property's card under the pill or chip `el` that opened it; `keys` open it from the keyboard. */
+  | { kind: 'popover'; type: 'prop'; key: number; el: HTMLElement; picker: () => Picker | undefined; keys?: string[] };
 
 export interface Toast {
   id: number;
@@ -93,7 +103,6 @@ export interface Display {
   project: boolean;
   when: boolean;
   due: boolean;
-  length: boolean;
 }
 
 export interface Profile {
@@ -217,7 +226,7 @@ export const DEFAULT_PREFS: Prefs = {
   showSubtasks: true,
   folded: {},
   filters: NO_FILTERS,
-  display: { prio: true, id: true, tags: true, project: true, when: true, due: true, length: false },
+  display: { prio: true, id: true, tags: true, project: true, when: true, due: true },
   density: 'compact',
   weekStart: 'monday',
   timeFormat: 'auto',
@@ -366,6 +375,9 @@ export const useUI = (): UI => {
   return pane ?? live;
 };
 
+/** One value read from the live UI: redraws only when that value changes, not on every UI change. */
+export const useUIValue = <T,>(read: (s: UI) => T): T => useSyncExternalStore(subscribe, () => read(state), () => read(state));
+
 /** False inside a split view's unfocused pane: what acts on the window (keys, the live UI) is left to the focused pane. */
 export const usePaneLive = (): boolean => useContext(PaneUI) === null;
 
@@ -375,12 +387,12 @@ let layerKey = 0;
 type NewLayer = Layer extends infer L ? (L extends Layer ? Omit<L, 'key'> : never) : never;
 
 /** Where focus was when each layer opened, so closing it (Esc from ⌘K, a picker, a menu) puts you back where you were. */
-const returnFocus = new Map<number, HTMLElement>();
+const focusBack = new Map<number, FocusSpot>();
 
 export function pushLayer(l: NewLayer): number {
   const key = ++layerKey;
-  const at = typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null);
-  if (at && at !== document.body && typeof at.focus === 'function') returnFocus.set(key, at);
+  const at = focusSpot();
+  if (at) focusBack.set(key, at);
   setUI((s) => ({ layers: [...s.layers, { ...l, key } as Layer] }));
   return key;
 }
@@ -394,14 +406,14 @@ export const onLayerClose = (fn: (l: Layer) => void): void => {
 export function removeLayer(key: number): void {
   const l = state.layers.find((x) => x.key === key);
   if (!l) return;
-  const back = returnFocus.get(key);
-  returnFocus.delete(key);
+  const back = focusBack.get(key);
+  focusBack.delete(key);
   setUI((s) => ({ layers: s.layers.filter((x) => x.key !== key) }));
   for (const h of closeHooks) h(l);
   if (back)
     requestAnimationFrame(() => {
       const now = document.activeElement;
-      if (back.isConnected && (!now || now === document.body)) back.focus({ preventScroll: true });
+      if (!now || now === document.body) returnFocus(back);
     });
 }
 

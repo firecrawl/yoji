@@ -6,6 +6,7 @@ import type en from '../en/time';
 export default {
   'time.today': '今日',
   'time.tomorrow': '明日',
+  'time.endOfWeek': '週の終わり',
   'time.yesterday': '昨日',
   'time.at': '{time}',
   'time.onAt': '{date} {time}',
@@ -17,6 +18,9 @@ export default {
   'time.ageM': '{n}分',
   'time.ageH': '{n}時間',
   'time.ageD': '{n}日',
+  'time.ageW': '{n}週間',
+  'time.ageMo': '{n}か月',
+  'time.ageY': '{n}年',
   'time.justNow': 'たった今',
   'time.ago': '{age}前',
   // Leftovers that fell between the area batches; a first pass like the rest (../../REVIEW.md).

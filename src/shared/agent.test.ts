@@ -50,6 +50,17 @@ describe('tool registry', () => {
     expect(new Set(TOOLS.map((t) => t.name)).size).toBe(TOOLS.length);
   });
 
+  it('never offers to set a task’s length: no tool takes one, getTask doesn’t show one, and createTask ignores one', () => {
+    const doc = (name: string) => TOOLS.find((t) => t.name === name)!.doc;
+    expect(TOOLS.filter((t) => /\blength\?:/.test(t.doc)).map((t) => t.name)).toEqual([]);
+    expect(doc('createTask')).not.toMatch(/length/);
+    expect(doc('schedule')).toContain('due date');
+    expect(runRead(world(), { tool: 'getTask', args: { task: 'YJ-27' } }).text).not.toMatch(/length/);
+    expect(systemPrompt('2026-10-21', 'UTC')).not.toMatch(/task(’|')s length|length\?:|set (a |its )?length/);
+    const p = planCalls(world(), [{ tool: 'createTask', args: { title: 'Cut the teaser', length: 15 } }]);
+    expect(p.items[0]).toMatchObject({ op: { kind: 'createTask', task: { title: 'Cut the teaser', length: 60 } } });
+  });
+
   it('posts outside yoji only through a sendSlack card’s Send, and offers sendSlack only with yoji’s own Slack app', () => {
     const outside = TOOLS.filter((t) => t.group !== 'yoji' && t.group !== 'documents');
     expect(outside.filter((t) => t.access === 'write').map((t) => t.name)).toEqual(['taskFromItem', 'saveCaptainFile']);
@@ -104,7 +115,7 @@ describe('planCalls', () => {
       { kind: 'updateTask', id: 't27', patch: { priority: 2, tags: ['brand', 'social'], project: null } },
       { kind: 'setDay', id: 't27', day: '2026-10-24' },
     ]);
-    expect(p.lines.map((l) => [l.text, l.from, l.to])).toEqual([['Priority', 'None', 'p2'], ['Labels', 'brand', 'brand, social'], ['Project', 'Firecrawl', 'None'], ['Date', 'Tue, Oct 20', 'Sat, Oct 24']]);
+    expect(p.lines.map((l) => [l.text, l.from, l.to])).toEqual([['Priority', 'None', 'p2'], ['Labels', 'brand', 'brand, social'], ['Project', 'Firecrawl', 'None'], ['Due date', 'Tue, Oct 20', 'Sat, Oct 24']]);
     expect(needsApproval(p, false)).toBe(false);
   });
 
@@ -160,7 +171,7 @@ describe('planCalls', () => {
   it('holds plans, new projects, bulk edits and deletes for Apply', () => {
     const w = world();
     const plan = planCalls(w, [{ tool: 'createProject', args: { name: 'Launches' } }, { tool: 'createTask', args: { title: 'Orbit 2.0 launch', project: 'Launches', day: '2026-11-12', subtasks: [{ text: 'Brief', date: '2026-10-29' }, { text: 'Teaser', date: '2026-11-07' }] } }]);
-    expect(plan.items[1]).toMatchObject({ kind: 'op', op: { task: { project: 'new:Launches' } }, checklist: [{ text: 'Brief', date: '2026-10-29', done: false }, { text: 'Teaser', date: '2026-11-07', done: false }] });
+    expect(plan.items[1]).toMatchObject({ kind: 'op', op: { task: { project: 'new:Launches', subtasks: [{ title: 'Brief', day: '2026-10-29' }, { title: 'Teaser', day: '2026-11-07' }] } } });
     expect(needsApproval(plan, false)).toBe(true);
     expect(needsApproval(planCalls(w, [{ tool: 'setStatus', args: { tasks: ['YJ-27', 'YJ-28', 'YJ-29', 'YJ-31'], status: 'canceled' } }]), false)).toBe(true);
     const del = planCalls(w, [{ tool: 'deleteTasks', args: { tasks: ['YJ-29'] } }]);
@@ -174,13 +185,35 @@ describe('planCalls', () => {
     const calls = [{ tool: 'createTask', args: { title: 'Launch', subtasks: ['Brief', 'Hero', 'Recap'] } }, { tool: 'updateTask', args: { task: 'YJ-28', priority: 1 } }];
     const p = planCalls(world(), calls, ['0.1', '1']);
     expect(p.items).toHaveLength(1);
-    expect(p.items[0]).toMatchObject({ checklist: [{ text: 'Brief' }, { text: 'Recap' }] });
+    expect(p.items[0]).toMatchObject({ op: { task: { subtasks: [{ title: 'Brief' }, { title: 'Recap' }] } } });
     expect(p.lines.map((l) => l.key)).toEqual(['0', '0.0', '0.2']);
   });
 
   it('keeps done state and owners when the subtask list is rewritten', () => {
     const p = planCalls(world(), [{ tool: 'setSubtasks', args: { task: 'YJ-30', subtasks: [{ text: 'Teaser post' }, { text: 'Recap', date: '2026-09-22' }] } }]);
-    expect(p.items[0]).toMatchObject({ op: { patch: { checklist: [{ text: 'Teaser post', done: true, date: '2026-09-15' }, { text: 'Recap', done: false, date: '2026-09-22' }] } } });
+    expect(p.items.map((i) => i.kind === 'op' && i.op)).toMatchObject([
+      { kind: 'createTask', task: { title: 'Teaser post', status: 'done', parent: 't30' }, day: '2026-09-15' },
+      { kind: 'createTask', task: { title: 'Recap', status: 'todo', parent: 't30' }, day: '2026-09-22' },
+      { kind: 'updateTask', id: 't30', patch: { checklist: [] } },
+    ]);
+  });
+
+  it('adds subtasks as tasks of their own, and rewrites them in place', () => {
+    const w = world();
+    w.tasks.push(T(40, { title: 'Brief', parent: 't27', rank: 1, owner: { id: 'U2', name: 'Ines' } }), T(41, { title: 'Hero', parent: 't27', rank: 2, status: 'done' }));
+    const add = planCalls(w, [{ tool: 'addSubtasks', args: { task: 'YJ-27', subtasks: [{ text: 'Recap', date: '2026-10-25' }] } }]);
+    expect(add.items).toMatchObject([{ op: { kind: 'createTask', task: { title: 'Recap', parent: 't27' }, day: '2026-10-25' } }]);
+    const set = planCalls(w, [{ tool: 'setSubtasks', args: { task: 'YJ-27', subtasks: [{ text: 'Brief', done: true }, { text: 'Cut' }] } }]);
+    expect(set.items.map((i) => i.kind === 'op' && i.op)).toMatchObject([{ kind: 'setStatus', ids: ['t40'], status: 'done' }, { kind: 'createTask', task: { title: 'Cut', parent: 't27' } }, { kind: 'deleteTask', id: 't41' }]);
+    expect(set.deletes).toBe(true);
+    expect(err(() => planCalls(w, [{ tool: 'addSubtasks', args: { task: 'YJ-40', subtasks: ['x'] } }]))).toMatch(/one level deep/);
+    const read = runRead(w, { tool: 'getTask', args: { task: 'YJ-27' } }).text;
+    expect(read).toContain('1/2 subtasks');
+    expect(read).toContain('1. [ ] YJ-40 Brief · Todo · Ines');
+    expect(runRead(w, { tool: 'getTask', args: { task: 'YJ-40' } }).text).toContain('subtask of YJ-27');
+    const del = planCalls(w, [{ tool: 'deleteTasks', args: { tasks: ['YJ-27', 'YJ-40'] } }]);
+    expect(del.items).toHaveLength(1);
+    expect(del.lines.map((l) => l.text)).toEqual(['Orbit launch', 'Brief', 'Hero']);
   });
 
   it('saves playbooks with day offsets', () => {
@@ -249,10 +282,10 @@ describe('Inbox tools', () => {
   it('turns an item into a linked task with suggested subtasks, always as a proposal', () => {
     const w = world();
     const plan = planCalls(w, [{ tool: 'taskFromItem', args: { item: 'i:000001', title: 'Spike a cue sheet for the reveal', notes: 'From Theo', subtasks: ['List the cues', { text: 'Prototype a cue sheet', date: '2026-10-23' }] } }]);
-    expect(plan.items[0]).toMatchObject({ kind: 'op', item: 'kx1theo000001', op: { kind: 'createTask', task: { title: 'Spike a cue sheet for the reveal', link: 'https://slack.test/kx1theo000001', aiDraft: 'claude' } }, checklist: [{ text: 'List the cues' }, { text: 'Prototype a cue sheet', date: '2026-10-23' }] });
+    expect(plan.items[0]).toMatchObject({ kind: 'op', item: 'kx1theo000001', op: { kind: 'createTask', task: { title: 'Spike a cue sheet for the reveal', link: 'https://slack.test/kx1theo000001', aiDraft: 'claude', subtasks: [{ title: 'List the cues' }, { title: 'Prototype a cue sheet', day: '2026-10-23' }] } } });
     expect(plan.lines.map((l) => l.text)).toEqual(['Spike a cue sheet for the reveal', 'List the cues', 'Prototype a cue sheet']);
     expect(needsApproval(plan, false)).toBe(true);
-    expect(planCalls(w, [{ tool: 'taskFromItem', args: { item: 'i:000001', title: 'x', subtasks: ['a', 'b'] } }], ['0.1']).items[0]).toMatchObject({ checklist: [{ text: 'a' }] });
+    expect(planCalls(w, [{ tool: 'taskFromItem', args: { item: 'i:000001', title: 'x', subtasks: ['a', 'b'] } }], ['0.1']).items[0]).toMatchObject({ op: { task: { subtasks: [{ title: 'a' }] } } });
     expect(err(() => planCalls(w, [{ tool: 'taskFromItem', args: { item: 'i:000004', title: 'x' } }]))).toMatch(/already has YJ-28/);
   });
 

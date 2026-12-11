@@ -35,11 +35,15 @@ import { useChatPlace } from './chatPlace';
 import { chatMark, closeTab, markSeen, NEW_TAB, tabOf, useAgentTabs, type ChatMark } from './agentTabs';
 import { TryAgain, useOffline } from './Connection';
 import { errorText, getModel, pushUndoStep, useAgentConn, useModel } from './data';
+import { ReviewCard } from './ReviewCard';
 import { I } from './icons';
 import { openExternal } from './integrationsData';
 import { openTab } from './Tabs';
 import { Folded } from './Folded';
 import { ChannelPicker, ChipField, useChannelTags, withChannelChips } from './ChannelTags';
+import { docIcon, MentionPicker, mentionChipRuns, useMentions, withMentionChips } from './AgentMentions';
+import { useDocuments } from './documentsData';
+import { plainMentions, unpadMentions, type Mention } from '../../shared/agentMentions';
 import { Markdown } from './Markdown';
 import { reduced } from './motion';
 import { getUI, openSettings, setUI, toast, useUI, type UI } from './store';
@@ -57,7 +61,7 @@ import { createPortal } from 'react-dom';
 import { Lightbox, Menu, type Shown } from './Inbox';
 import { SentFiles } from './attachFiles';
 import { useIntegrationsSource } from './integrationsData';
-import { useFileDrop, usePastedFiles } from './paneDrop';
+import { useFileDropTarget, usePastedFiles } from './paneDrop';
 import { keepPreview, UploadChips, useUploads } from './uploads';
 import { chatAccept, chatRunsOn, chatTakes } from '../../shared/chatFiles';
 import { modelAttach, modelFilesBlock, storedFiles, storedUploads, UPLOAD_LIMITS, UPLOAD_MAX, type StoredFile } from '../../shared/uploads';
@@ -103,6 +107,7 @@ const CHIP_ICONS: Record<AgentContext['kind'], ReactElement> = {
   inbox: inboxIcon,
   item: inboxIcon,
   view: readIcon,
+  doc: docIcon,
 };
 
 /** When this chat's messages first showed in the panel: what arrives after that enters with motion; the history is simply there. */
@@ -112,8 +117,8 @@ const useFresh = (): boolean => {
   return useState(() => performance.now() - opened > 350)[0];
 };
 
-/** What the panel's chip names: the open task, the picked rows, the project or the Inbox item. A page alone gets no chip. */
-export function contextOf(ui: UI, m: Model): AgentContext | null {
+/** What the panel's chip names: the open task, the open document, the picked rows, the project or the Inbox item. A page alone gets no chip. */
+export function contextOf(ui: UI, m: Model, docTitle: (id: string) => string | undefined = () => undefined): AgentContext | null {
   const top = ui.layers.at(-1);
   const one = (id: string | null | undefined): AgentContext | null => {
     const t = m.task(id ?? undefined);
@@ -121,6 +126,10 @@ export function contextOf(ui: UI, m: Model): AgentContext | null {
   };
   if (top?.type === 'task') return one(top.id);
   if (ui.page === 'task') return one(ui.detail);
+  if (ui.page === 'documents' && ui.document && !ui.document.startsWith('file:')) {
+    const title = docTitle(ui.document);
+    return title === undefined ? null : { kind: 'doc', label: title || translate('docs.untitled'), ids: [ui.document] };
+  }
   const picked = ui.picked.filter(isTaskKey);
   if (ui.page === 'tasks' && picked.length > 1) return { kind: 'tasks', label: `${picked.length} selected`, ids: picked };
   if (ui.page === 'tasks' && picked.length === 1) return one(picked[0]);
@@ -212,6 +221,13 @@ export function ChatTabs({ chats, open, busy, title }: { chats: AgentChat[] | un
   );
 }
 
+/** Deletes a yoji Agent chat for good: its tab closes and it leaves Favorites. */
+export function deleteAgentChat(conn: AgentConn, id: string): void {
+  closeTab(id);
+  removeFavorite(yojiChatKey(id));
+  void agentDeleteChat(conn, id).catch((e: unknown) => toast(errorText(e), false, 'error'));
+}
+
 /**
  * Chat history: a clock in the header opens every chat, newest first, grouped Today, This week and
  * Older, each with its title and age, and the same mark as its tab. A click resumes that chat; the trash on hover
@@ -222,12 +238,7 @@ export function History({ conn, chats, open: current }: { conn: AgentConn | null
   const [open, setOpen, box] = usePopover();
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const tabs = useAgentTabs(), now = Date.now();
-  const remove = (id: string) => {
-    if (!conn) return;
-    closeTab(id);
-    removeFavorite(yojiChatKey(id));
-    void agentDeleteChat(conn, id).catch((e: unknown) => toast(errorText(e), false, 'error'));
-  };
+  const remove = (id: string) => conn && deleteAgentChat(conn, id);
   return (
     <div className="ya-more" ref={box}>
       <button type="button" className={`ya-ib ${open ? 'on' : ''}`} aria-label={t('agents.panel.history')} title={t('agents.panel.history')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{I.clock}</button>
@@ -509,7 +520,7 @@ export function Reply({ conn, m, onChoice, onRetry, onToggle, last }: { conn: Ag
   return (
     <div className={`ya-msg ${fresh ? 'fresh' : ''}`} data-place={m._id} style={{ '--ya-rd': `${Math.min(900, 250 + m.text.length * 1.6)}ms` } as CSSProperties}>
       <Work m={m} onToggle={onToggle} />
-      {m.cards.map((c) => <Card key={c.id} conn={conn} message={m} card={c} />)}
+      {m.cards.map((c) => (c.review ? <ReviewCard key={c.id} message={m} card={c} /> : <Card key={c.id} conn={conn} message={m} card={c} />))}
       {failed ? (
         <div className="ya-error" role="alert">
           <span className="ic">{alertIcon}</span>
@@ -581,16 +592,23 @@ type AskFile = Omit<StoredFile, 'storageId'> & { storageId?: string; url?: strin
 /** A sent file as the chat draws it: its own link once the chat has it, else the picture it had in the composer. */
 const sentFile = (f: AskFile) => ({ name: f.name, type: f.type, bytes: f.bytes, url: f.url ?? (f.storageId && f.type.startsWith('image/') ? sentPreviews.get(f.storageId) ?? null : null) });
 
-function You({ text, context, place, files, onShow }: { text: string; context?: AgentContext | null; place?: string; files?: readonly AskFile[]; onShow: (s: Shown) => void }): ReactElement {
+/** A chip in a sent question opens its task or document. */
+const openMention = (m: Mention) => openLine(m.kind, m.id);
+
+/**
+ * A question as you sent it: its files, then exactly what you typed, with each @ chip drawn as the composer drew it. The
+ * context chip it went with (the open task or document) stays on the message for the agent and isn't drawn: you didn't
+ * type it, so it doesn't read as a tag you added.
+ */
+function You({ text, place, files, onShow }: { text: string; place?: string; files?: readonly AskFile[]; onShow: (s: Shown) => void }): ReactElement {
   const fresh = useFresh();
-  const bubble = text || context;
+  const bubble = !!text;
   return (
     <>
       {files?.length ? <div className={`ya-youfiles ${fresh ? 'fresh' : ''}`} data-place={bubble ? undefined : place}><SentFiles files={files.map(sentFile)} onShow={onShow} /></div> : null}
       {bubble ? (
         <div className={`ya-you ${fresh ? 'fresh' : ''}`} dir="auto" data-place={place}>
-          {context ? <span className="ya-youctx" dir="auto">{CHIP_ICONS[context.kind]}{context.label}</span> : null}
-          <Folded text={text} render={(t) => withChannelChips(t)} />
+          <Folded text={text} render={(t) => withMentionChips(t, (s) => withChannelChips(s), openMention)} />
         </div>
       ) : null}
     </>
@@ -650,8 +668,8 @@ export function AgentPanel(): ReactElement {
   const models = useAgentModels(), startPick = defaultPick(agentModel), chatPick = chats?.find((c) => c._id === chatId)?.model ?? null;
   const modelName = models.built ? models.built.list.items.find((x) => x.id === choiceOf(models.built!.refs, (chatId ? chatPick : null) ?? startPick)?.modelId)?.name ?? null : null;
   const outbox = useAgentOutbox(), up = useAgentUp(conn), offline = useOffline(), messages = withStops(live, outbox);
-  const agentKey = agentDraftKey(chatId), text = useDraft(drafts, agentKey).text;
-  const setText = (v: SetStateAction<string>) => drafts.set(agentKey, 'text', v);
+  const agentKey = agentDraftKey(chatId), stored = useDraft(drafts, agentKey).text;
+  const setStored = (v: SetStateAction<string>) => drafts.set(agentKey, 'text', v);
   /** The chips belong to the chat's draft, as its text does; they upload to Convex storage as a plain chat's do. */
   const source = useIntegrationsSource(), ups = useUploads('plain', source, agentKey);
   const on = chatRunsOn(status, chatId ? chatPick : null, startPick), takes = on ? chatTakes(on.kind, on.model) : [];
@@ -659,10 +677,27 @@ export function AgentPanel(): ReactElement {
   const { misfit, block } = modelFilesBlock(takes, ups.list, off);
   const [viewing, setViewing] = useState<Shown | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const context = contextOf(ui, m), ctxKey = context ? `${context.kind}:${context.label}` : '';
+  const docs = useDocuments();
+  const context = contextOf(ui, m, (id) => docs.documents.find((d) => d._id === id)?.title), ctxKey = context ? `${context.kind}:${context.ids?.join(',') ?? context.label}` : '';
   const [dropped, setDropped] = useState<string | null>(null);
   const chip = context && dropped !== ctxKey ? context : null;
+  /** The chip that just went (dismissed, or its task or document closed), drawn fading out until it's gone. */
+  const [gone, setGone] = useState<AgentContext | null>(null), was = useRef<AgentContext | null>(null);
+  useLayoutEffect(() => {
+    const prev = was.current;
+    was.current = chip;
+    if (chip || !prev) {
+      setGone(null);
+      return;
+    }
+    setGone(prev);
+    const id = setTimeout(() => setGone(null), reduced() ? 0 : 180);
+    return () => clearTimeout(id);
+  }, [chip ? ctxKey : '', chip?.label]);
+  const ctxShown = chip ?? gone;
   const panel = useRef<HTMLElement>(null), input = useRef<HTMLTextAreaElement>(null), body = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null);
+  /** The box's text is the draft with each @ chip in its pads; the draft itself never holds them (useMentions). */
+  const ments = useMentions(input, stored, setStored, chip), { text, setText } = ments;
   const pressed = useRef<{ x: number; y: number } | null>(null);
   const shown = chatId ? messages ?? [] : [];
   const keys = messageKeys(shown);
@@ -809,7 +844,7 @@ export function AgentPanel(): ReactElement {
     if (!conn || !messages) return;
     for (const msg of messages) for (const c of msg.cards) {
       const id = `${msg._id}:${c.id}`;
-      if (c.state !== 'applied' || !c.undoable || stacked.has(id)) continue;
+      if (c.state !== 'applied' || !c.undoable || c.review || stacked.has(id)) continue;
       stacked.add(id);
       if (Date.now() - msg.createdAt > 5 * 60_000) continue;
       pushUndoStep(() => agentUndo(conn, msg._id, c.id).then((r) => r.ok, () => false));
@@ -822,7 +857,7 @@ export function AgentPanel(): ReactElement {
     const f = document.activeElement as HTMLElement | null, inside = !!f && !!panel.current?.contains(f);
     return {
       covered: !!getUI().layers.length,
-      menuOpen: !!panel.current?.querySelector('.ya-menu, .ch-pick'),
+      menuOpen: !!panel.current?.querySelector('.ya-menu, .ch-pick, .ym-pick'),
       fieldOutside: !!f && !inside && (f.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)),
       fieldInside: inside && inTextField(f),
       onPanel: !!target && target === panel.current,
@@ -840,14 +875,15 @@ export function AgentPanel(): ReactElement {
   /** Keeps the question on this device before the box clears, then sends it (shared/agentOutbox); a new chat starts on Settings › Chats' model. */
   /** Asks `value`, with `files` already in storage (a Try again's); false when it can't go now. */
   const send = (value: string, ctx = chip, files: StoredFile[] = []): boolean => {
-    const ask = value.trim();
+    const ask = unpadMentions(value).trim();
     if ((!ask && !files.length) || !conn || busy || noModel) return false;
     follow.current = followRejoin(follow.current);
     place.release();
     const model = chatId ? null : startPick;
-    queueAgentSend(conn, { id: crypto.randomUUID(), chat: chatId, text: ask ? tags.encode(ask) : '', context: ctx, ...(model ? { model } : {}), files });
+    queueAgentSend(conn, { id: crypto.randomUUID(), chat: chatId, text: ask ? ments.encode(ask, tags.encode) : '', context: ctx, ...(model ? { model } : {}), files });
     setText('');
     tags.clear();
+    ments.clear();
     return true;
   };
   /** Sends what the composer holds: its words and its chips, once every chip has uploaded. */
@@ -868,7 +904,8 @@ export function AgentPanel(): ReactElement {
     if (take.length) ups.add(take);
   };
   const canAttach = !!conn && !noModel;
-  const drop = useFileDrop(() => (canAttach ? attach : null));
+  const comp = useRef<HTMLDivElement>(null);
+  const drop = useFileDropTarget(comp, canAttach ? attach : null);
   usePastedFiles(() => panel.current, attach, false);
   const stop = () => {
     const reply = messages?.findLast((x) => x.status === 'working');
@@ -879,7 +916,7 @@ export function AgentPanel(): ReactElement {
   /** Puts a question that didn't go back in the box. */
   const takeBack = (id: string) => {
     const s = removeAgentSend(id);
-    const back = s ? tags.restore(s.text) : '';
+    const back = s ? tags.restore(ments.restore(s.text)) : '';
     if (s) setText((cur) => cur || back);
     if (s?.files?.length) ups.set((cur) => (cur.length ? cur : storedUploads(s.files)));
     input.current?.focus();
@@ -893,12 +930,12 @@ export function AgentPanel(): ReactElement {
     setText(s.text);
     caret.current = s.text.length;
   };
-  const title = chats?.find((c) => c._id === chatId)?.title ?? (sends[0] ? sends[0].text || sends[0].files?.[0]?.name : null) ?? null;
+  const title = chats?.find((c) => c._id === chatId)?.title ?? (sends[0] ? plainMentions(sends[0].text) || sends[0].files?.[0]?.name : null) ?? null;
   const empty = !shown.length && !sends.length;
   const canSend = !busy && !noModel && (!!text.trim() || !!ups.list.length) && !(ups.list.length && block) && phase !== 'starting' && phase !== 'finalizing';
 
   return (
-    <aside ref={panel} className={drop.over ? 'ya-panel pane-drop' : 'ya-panel'} role="complementary" aria-label="yoji Agent" tabIndex={-1} {...drop.handlers} onKeyDown={(e) => {
+    <aside ref={panel} className="ya-panel" role="complementary" aria-label="yoji Agent" tabIndex={-1} onKeyDown={(e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         e.stopPropagation();
@@ -927,7 +964,7 @@ export function AgentPanel(): ReactElement {
               chatId && !messages ? null : offline ? <Unreachable /> : noModel ? <NoModel /> : <Start items={suggestions(chip)} onPick={pick} />
             ) : [
               ...shown.map((msg, i, all) => msg.role === 'user' ? (
-                <You key={keys[i]} text={msg.text} context={msg.context} place={msg._id} files={msg.files} onShow={setViewing} />
+                <You key={keys[i]} text={msg.text} place={msg._id} files={msg.files} onShow={setViewing} />
               ) : conn ? (
                 <Fragment key={keys[i]}>
                   <Reply conn={conn} m={msg} last={i === all.length - 1 && !sends.length} onToggle={holdPlace} onChoice={(c) => send(c)} onRetry={(() => {
@@ -938,7 +975,7 @@ export function AgentPanel(): ReactElement {
                 </Fragment>
               ) : null),
               ...sends.flatMap((s) => [
-                <You key={askKey(s.id)} text={s.text} context={s.context} files={s.files} onShow={setViewing} />,
+                <You key={askKey(s.id)} text={s.text} files={s.files} onShow={setViewing} />,
                 <Fragment key={answerKey(s.id)}>
                   {s.failed ? <SendLine send={{ state: 'failed', error: s.failed, retry: () => conn && retryAgentSend(conn, s.id), edit: () => takeBack(s.id), remove: () => void removeAgentSend(s.id) }} /> : !s.sent && !up ? <SendLine send={{ state: 'waiting' }} /> : conn ? (
                     <Reply conn={conn} m={pendingReply(s)} last onToggle={holdPlace} onChoice={(c) => send(c)} onRetry={null} />
@@ -954,12 +991,13 @@ export function AgentPanel(): ReactElement {
           ) : null}
         </div>
       </Opened.Provider>
-      <div className="ibx-reply cap-reply cap-reply-beta ya-comp" onClick={() => input.current?.focus()}>
+      <div ref={comp} className={`ibx-reply cap-reply cap-reply-beta ya-comp${drop ? ' file-drop' : ''}`} onClick={() => input.current?.focus()}>
         <div className="ibx-reply-main">
           <UploadChips up={ups} />
           {misfit && block ? <div className="up-err" role="alert">{block}</div> : null}
           <ChannelPicker tags={tags} />
-          <ChipField tags={tags}>
+          <MentionPicker ments={ments} />
+          <ChipField tags={tags} mentions={{ picked: ments.picked, runs: (t, plain) => mentionChipRuns(t, ments.picked, plain) }}>
           <textarea
             ref={input}
             dir="auto"
@@ -967,13 +1005,20 @@ export function AgentPanel(): ReactElement {
             aria-label={t('agents.panel.askAgent')}
             placeholder={offline && empty ? t('agents.panel.unreachable') : noModel ? t('agents.panel.connectToAsk') : busy ? t('agents.panel.workingDots') : chip ? t('agents.panel.askAbout') : t('agents.panel.askYoji')}
             value={text}
-            onChange={(e) => (setText(e.target.value), tags.watch(e.target.value, e.target.selectionStart))}
+            aria-autocomplete="list"
+            aria-expanded={ments.open}
+            onChange={(e) => (setText(e.target.value), tags.watch(e.target.value, e.target.selectionStart), ments.watch(e.target.value, e.target.selectionStart))}
+            onSelect={(e) => ments.query && ments.watch(e.currentTarget.value, e.currentTarget.selectionStart)}
+            onCopy={ments.onClip}
+            onCut={ments.onClip}
+            onDragStart={ments.onClip}
             onPaste={(e) => {
               if (!e.clipboardData.files.length) return;
               e.preventDefault();
               attach(e.clipboardData.files);
             }}
             onKeyDown={(e) => {
+              if (ments.onKey(e)) return;
               if (tags.onKey(e)) return;
               if (primaryDown(e) && e.altKey && e.code === 'KeyV') {
                 e.preventDefault();
@@ -1002,11 +1047,11 @@ export function AgentPanel(): ReactElement {
           >
             {I.plus}
           </button>
-          {chip ? (
-            <span className="ya-ctx" title={chip.label}>
-              <span className="ic">{CHIP_ICONS[chip.kind]}</span>
-              <span className="l">{chip.label}</span>
-              <button type="button" className="x" aria-label={t('agents.panel.dropContext')} onClick={(e) => (e.stopPropagation(), setDropped(ctxKey))}>{I.x}</button>
+          {ctxShown ? (
+            <span className={chip ? 'ya-ctx' : 'ya-ctx out'} title={ctxShown.label} aria-hidden={chip ? undefined : true}>
+              <span className="ic" key={ctxShown.kind}>{CHIP_ICONS[ctxShown.kind]}</span>
+              <span className="l" key={ctxShown.ids?.join(',') ?? ctxShown.label}>{ctxShown.label}</span>
+              <button type="button" className="x" tabIndex={chip ? undefined : -1} aria-label={t('agents.panel.dropContext')} onClick={(e) => (e.stopPropagation(), chip && setDropped(ctxKey))}>{I.x}</button>
             </span>
           ) : null}
           <span className="sp" />

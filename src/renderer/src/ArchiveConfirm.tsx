@@ -8,6 +8,7 @@ import { trunc } from '../../shared/time';
 import { useT } from '../../shared/i18n/react';
 
 export const archiveConfirm = createArchiveConfirm();
+export type ArchiveConfirmStore = typeof archiveConfirm;
 
 const GAP = 4;
 
@@ -18,9 +19,10 @@ function place(anchor: DOMRect, box: { width: number; height: number }): { left:
   return { left, top: up ? anchor.top - GAP - box.height : anchor.bottom + GAP, up };
 }
 
-export function ArchiveConfirm({ list }: { list: RefObject<HTMLElement | null> }): ReactElement | null {
+/** `store` is the question it shows: Agents and a conversation page share archiveConfirm, the always-there sidebar has its own. */
+export function ArchiveConfirm({ list, store = archiveConfirm }: { list: RefObject<HTMLElement | null>; store?: ArchiveConfirmStore }): ReactElement | null {
   const t = useT();
-  const q = useSyncExternalStore(archiveConfirm.subscribe, archiveConfirm.get);
+  const q = useSyncExternalStore(store.subscribe, store.get);
   const [last, setLast] = useState<ArchiveQuestion | null>(q);
   if (q && q !== last) setLast(q);
   const shown = q ?? last;
@@ -36,7 +38,7 @@ export function ArchiveConfirm({ list }: { list: RefObject<HTMLElement | null> }
   useLayoutEffect(() => {
     if (!q || !box.current) return;
     const el = anchorOf(q);
-    if (!el) return archiveConfirm.cancel();
+    if (!el) return store.cancel();
     const next = place(el.getBoundingClientRect(), box.current.getBoundingClientRect());
     if (!pos || next.left !== pos.left || next.top !== pos.top || next.up !== pos.up) setPos(next);
   });
@@ -57,24 +59,24 @@ export function ArchiveConfirm({ list }: { list: RefObject<HTMLElement | null> }
     if (!q) return;
     const key = (e: KeyboardEvent) => {
       if (e.isComposing) return;
-      if (e.metaKey || e.ctrlKey) return archiveConfirm.cancel();
+      if (e.metaKey || e.ctrlKey) return store.cancel();
       e.stopImmediatePropagation();
       e.preventDefault();
-      if (archiveConfirm.key(e, document.activeElement === no.current) === 'swap') (document.activeElement === no.current ? yes : no).current?.focus({ preventScroll: true });
+      if (store.key(e, document.activeElement === no.current) === 'swap') (document.activeElement === no.current ? yes : no).current?.focus({ preventScroll: true });
     };
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && archiveConfirm.cancel();
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && store.cancel();
     const move = () => reflow((n) => n + 1);
     document.addEventListener('keydown', key, true);
     document.addEventListener('pointerdown', away, true);
     document.addEventListener('scroll', move, true);
     window.addEventListener('resize', move);
-    window.addEventListener('blur', archiveConfirm.cancel);
+    window.addEventListener('blur', store.cancel);
     return () => {
       document.removeEventListener('keydown', key, true);
       document.removeEventListener('pointerdown', away, true);
       document.removeEventListener('scroll', move, true);
       window.removeEventListener('resize', move);
-      window.removeEventListener('blur', archiveConfirm.cancel);
+      window.removeEventListener('blur', store.cancel);
     };
   }, [q?.id]);
 
@@ -100,10 +102,10 @@ export function ArchiveConfirm({ list }: { list: RefObject<HTMLElement | null> }
     >
       <h2 id="arc-title">{archiveTitle(trunc(shown.name, 40), shown.verb)}</h2>
       <div className="arc-f">
-        <button ref={no} type="button" className="btn" onClick={archiveConfirm.cancel}>
+        <button ref={no} type="button" className="btn" onClick={store.cancel}>
           {t('agents.archive.cancel')}<kbd>esc</kbd>
         </button>
-        <button ref={yes} type="button" className={shown.verb === 'delete' ? 'btn ibx-danger' : 'btn pri'} onClick={archiveConfirm.confirm}>
+        <button ref={yes} type="button" className={shown.verb === 'delete' ? 'btn ibx-danger' : 'btn pri'} onClick={store.confirm}>
           {t(shown.verb === 'delete' ? 'agents.archive.delete' : 'agents.archive.confirm')}<kbd>⏎</kbd>
         </button>
       </div>

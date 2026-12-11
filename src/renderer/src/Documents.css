@@ -77,7 +77,7 @@
 .docs-loading .docs-title{caret-color:transparent}
 .docs-skel{display:block;height:13px;margin:12px 0 16px;border-radius:4px;background:var(--section)}
 .docs-skel:nth-of-type(1){width:92%}.docs-skel:nth-of-type(2){width:84%}.docs-skel:nth-of-type(3){width:58%}
-.docs-prose{outline:none;min-height:45vh;font-size:15px;line-height:1.65;color:color-mix(in oklab,var(--text) 86%,var(--bg));overflow-wrap:anywhere;letter-spacing:-.005em}
+.docs-prose{outline:none;min-height:45vh;font-size:15px;line-height:1.75;color:color-mix(in oklab,var(--text) 86%,var(--bg));overflow-wrap:anywhere;letter-spacing:-.005em}
 .docs-prose>*+*{margin-top:8px}
 .docs-prose p.is-editor-empty:first-child::before{content:attr(data-placeholder);float:left;height:0;pointer-events:none;color:var(--text-3)}
 .docs-prose h1,.docs-prose h2,.docs-prose h3{color:var(--text);font-weight:600;line-height:1.3}
@@ -103,7 +103,7 @@
 :where(:root:not(.pointer)) .docs-prose ul[data-type=taskList] li>label input:focus-visible{box-shadow:var(--focus-ring-round)}
 .docs-prose ul[data-type=taskList] li>div{flex:1;min-width:0;margin-top:0}
 .docs-prose li[data-checked=true]>div>p{color:var(--text-3);text-decoration:line-through;text-decoration-color:var(--text-3)}
-.docs-prose blockquote{border-left:2px solid var(--b3);padding-left:14px;color:var(--text-2)}
+.docs-prose blockquote{padding:8px 14px;border-radius:8px;background:var(--sec);color:var(--text-2)}
 .docs-prose code{background:var(--sec);font:.86em/1 var(--mono);padding:2px 5px;border-radius:4px;color:var(--text);letter-spacing:0}
 .docs-prose pre{background:var(--section);border:1px solid var(--b1);border-radius:6px;padding:12px 16px;overflow:auto;margin-top:12px;margin-bottom:4px}
 .docs-prose pre code{display:block;padding:0;background:none;color:var(--text-2);font:13px/1.65 var(--mono);white-space:pre}
@@ -154,9 +154,9 @@
 .docs-prose .page-link .pl-icon{flex:none;color:var(--text-3)}
 .docs-prose .page-link .pl-title{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .docs-prose .page-link.gone{color:var(--text-3);cursor:default}
-.docs-prose .task-mention{padding:1px 6px 1px 4px;margin:0 1px;border-radius:5px;background:var(--section);box-shadow:inset 0 0 0 1px var(--b1);font-size:.92em;color:var(--text);cursor:pointer;user-select:none;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.docs-prose .task-mention{padding:.355em 7px .52em 6px;text-box:trim-both cap alphabetic;margin:0 1px;border-radius:5px;background:var(--section);box-shadow:inset 0 0 0 1px var(--b1);font-size:.92em;color:var(--text);cursor:pointer;user-select:none;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .docs-prose .task-mention:hover{background:var(--sec)}
-.docs-prose .task-mention svg{display:inline-block;vertical-align:-2px;margin-right:5px}
+.docs-prose .task-mention svg{display:inline-block;vertical-align:-3px;margin-right:5px}
 .docs-prose .task-mention .tm-id{margin-right:5px;color:var(--text-3);font-variant-numeric:tabular-nums}
 .docs-prose .task-mention.closed .tm-title{color:var(--text-2);text-decoration:line-through;text-decoration-color:var(--text-3)}
 .docs-prose .task-mention.gone{color:var(--text-3);cursor:default}
@@ -220,8 +220,6 @@
 .docs-row[draggable=true]:active{cursor:grabbing}
 .docs-menu{max-height:min(420px,70vh);overflow:auto}
 .docs-menu-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.docs-menu-check{display:grid;place-items:center;color:var(--text-2)}
-.docs-menu-check svg{width:12px;height:12px}
 
 /* Cards: the home as paper. Each card is its document drawn at 540 px with the editor's own styles and scaled to fit. */
 .docs-view-seg button{width:30px;padding:0;display:grid;place-items:center}

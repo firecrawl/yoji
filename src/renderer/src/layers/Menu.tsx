@@ -4,7 +4,7 @@ import { useModel } from '../data';
 import { I } from '../icons';
 import { closeTop, type MenuItem, type MenuSpec } from '../store';
 import { keyCap } from '../platform';
-import { subArrow, useSubmenu } from './Submenu';
+import { letterOf, RowEnd, useSubmenu } from './Submenu';
 import { useT } from '../../../shared/i18n/react';
 
 export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
@@ -35,6 +35,9 @@ export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
   useLayoutEffect(() => {
     list.current?.querySelector('.opt.on')?.scrollIntoView({ block: 'nearest' });
   }, [at, q]);
+  useEffect(() => {
+    cur[at]?.intent?.();
+  }, [at, q]);
 
   const choose = (i: number) => {
     const o = cur[i];
@@ -51,6 +54,7 @@ export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
   const Field = spec.text ? 'textarea' : 'input';
   let last: string | undefined;
   const rows: ReactElement[] = [];
+  const opens = cur.some((o) => o.submenu);
   cur.forEach((o, i) => {
     if (o.sec && o.sec !== last) {
       rows.push(
@@ -62,17 +66,10 @@ export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
     }
     rows.push(
       <div className={`opt ${i === at ? 'on' : ''}`} key={i} {...sub.item(i)} onClick={() => choose(i)}>
-        {spec.multi ? <span className="tick">{o.checked ? I.check : null}</span> : null}
         {o.icon}
         <span className="lab">{o.node ?? o.label}</span>
         {o.sub ? <span className="sub">{o.sub}</span> : null}
-        <span className="keys">
-          {(o.keys ?? []).map((k, j) => (
-            <kbd key={j}>{keyCap(k)}</kbd>
-          ))}
-        </span>
-        {!spec.multi && o.current ? <span className="tick">{I.check}</span> : null}
-        {o.submenu ? subArrow : null}
+        <RowEnd check={spec.multi ? !!o.checked : !!o.current} keys={(o.keys ?? []).map((k, j) => <kbd key={j}>{keyCap(k)}</kbd>)} more={!!o.submenu} moreRoom={opens} />
       </div>,
     );
   });
@@ -124,7 +121,7 @@ export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
               choose(i);
             }
           } else if (spec.letters && !q && /^[a-z]$/i.test(e.key) && !e.metaKey && !e.ctrlKey) {
-            const i = cur.findIndex((o) => o.keys?.length === 1 && o.keys[0]!.toLowerCase() === e.key.toLowerCase());
+            const i = cur.findIndex((o) => letterOf(o) === e.key.toLowerCase());
             if (i >= 0) {
               e.preventDefault();
               choose(i);
@@ -143,9 +140,9 @@ export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
           ))}
         </div>
       ) : null}
-      {(spec.text || (spec.search && !q.trim())) && !rows.length ? null : (
+      {(spec.text || (spec.search && !q.trim()) || (spec.empty && !spec.empty(q.trim()))) && !rows.length ? null : (
         <div className="opts" ref={list}>
-          {rows.length ? rows : <div className="empty">{t('shell.cmd.noMatches')}</div>}
+          {rows.length ? rows : <div className="empty">{spec.empty ? spec.empty(q.trim()) : t('shell.cmd.noMatches')}</div>}
         </div>
       )}
     </div>

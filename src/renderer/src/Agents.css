@@ -67,8 +67,6 @@
 .ag-doc>.ag-wait{margin:-6px 0 0;max-width:100%}
 .ag-pane>.ibx-reply{max-width:none;margin-left:max(40px,calc((100% - 720px) / 2));margin-right:max(40px,calc((100% - 720px) / 2))}
 /* Files dragged over an agent or chat pane: the whole pane takes the drop for its composer (paneDrop.tsx). */
-.ag-pane.pane-drop{position:relative}
-.ag-pane.pane-drop::after{content:"";position:absolute;inset:6px;border-radius:10px;background:var(--acc-soft);box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--acc) 55%,transparent);pointer-events:none;z-index:30}
 .ag-break{margin-top:4px;text-align:center;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
 .ag-earlier{align-self:flex-start;display:flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:13px;background:var(--section);font-size:12px;color:var(--text-2)}
 .ag-earlier:hover{color:var(--text)}
@@ -128,7 +126,7 @@
 .md-line>span:last-child{min-width:0;flex:1;overflow-wrap:anywhere}
 .md-mark{flex:none;width:1.6em;color:var(--text-3);font-variant-numeric:tabular-nums}
 .md-head{font-weight:600;color:var(--text)}
-.md blockquote{padding-left:12px;border-left:2px solid var(--b3);color:var(--text-2);white-space:pre-line}
+.md blockquote{padding:6px 12px;border-radius:6px;background:var(--sec);color:var(--text-2);white-space:pre-line}
 .md blockquote>*{margin:0}
 .md blockquote>*+*{margin-top:8px}
 .ag-text.dim,.ag-answered{color:var(--text-3)}

@@ -452,14 +452,18 @@ export function IssueCard({ tip: { row, top, right }, onEnter, onLeave, onClear 
 /**
  * The card a row's hover opens (an issue's here, the sidebar's overdue tasks in Overdue.tsx): beside its row, either
  * left of `right` or right of `left`, centred on `top` and moved up or down to stay on screen, measured again when
- * `measure` changes. Past its max height its body scrolls; it takes the pointer, so you can move onto it.
+ * `measure` changes. With `hold`, a card already open keeps its top when `measure` changes and only moves up as far as
+ * it needs to stay on screen, so a row leaving it never moves the rest. Past its max height its body scrolls; it takes
+ * the pointer, so you can move onto it.
  */
-export function FlightCard({ top, right, left, measure, id, role = 'tooltip', label, className, onEnter, onLeave, children }: { top: number; right?: number; left?: number; measure: string; id?: string; role?: 'tooltip' | 'dialog'; label?: string; className?: string; onEnter?: () => void; onLeave?: () => void; children: ReactNode }): ReactElement {
+export function FlightCard({ top, right, left, measure, hold, id, role = 'tooltip', label, className, onEnter, onLeave, children }: { top: number; right?: number; left?: number; measure: string; hold?: boolean; id?: string; role?: 'tooltip' | 'dialog'; label?: string; className?: string; onEnter?: () => void; onLeave?: () => void; children: ReactNode }): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   const [y, setY] = useState<number | null>(null);
+  const placed = useRef(top);
   useLayoutEffect(() => {
-    const h = ref.current!.offsetHeight;
-    setY(Math.max(12, Math.min(top - h / 2, window.innerHeight - 12 - h)));
+    const h = ref.current!.offsetHeight, again = hold && placed.current === top;
+    placed.current = top;
+    setY((was) => Math.max(12, Math.min(again && was !== null ? was : top - h / 2, window.innerHeight - 12 - h)));
   }, [top, measure]);
   return (
     <div ref={ref} id={id} className={className ? `flight-tip flight-card ${className}` : 'flight-tip flight-card'} role={role} aria-label={label} style={{ top: y ?? top, right, left, visibility: y === null ? 'hidden' : undefined }} onMouseEnter={onEnter} onMouseLeave={onLeave}>

@@ -112,7 +112,7 @@ export function AgentRow({ c, on, tab, menu, now, onPick, onMenu, onPin, read }:
 }
 
 /** A row's title as a field while you rename it: Return or clicking away saves, Esc keeps the name it had. */
-function RowRename({ title, onDone }: { title: string; onDone: (title: string | null) => void }): ReactElement {
+export function RowRename({ title, onDone }: { title: string; onDone: (title: string | null) => void }): ReactElement {
   const t = useT();
   const field = useRef<HTMLInputElement>(null), done = useRef(false);
   const finish = (value: string | null) => {
@@ -121,7 +121,13 @@ function RowRename({ title, onDone }: { title: string; onDone: (title: string | 
     onDone(value);
   };
   useEffect(() => {
-    const f = requestAnimationFrame(() => (field.current?.focus(), field.current?.select()));
+    const f = requestAnimationFrame(() => {
+      const el = field.current;
+      if (!el) return;
+      el.focus();
+      el.select();
+      el.scrollLeft = 0;
+    });
     return () => cancelAnimationFrame(f);
   }, []);
   return (

@@ -31,6 +31,8 @@ export interface Uploads {
   retry(id: string): void;
   /** Replaces the chips: [] after a send, or the sent ones put back when it fails. */
   set: Dispatch<SetStateAction<Upload[]>>;
+  /** Opens a file chip's file, for chips whose bytes live elsewhere than a draft's (the New task modal's). */
+  open?: (u: Upload) => void;
 }
 
 /** Previews of files that went out with a message: the message keeps showing them, so they outlive the composer. */
@@ -306,7 +308,7 @@ export function UploadChips({ up, disabled }: { up: Uploads; disabled?: boolean 
           return (
             <span key={u.id} className={`ibx-att up-att ${media ? 'pic' : 'doc'} ${busy ? 'busy' : ''} ${u.error ? 'bad' : ''}`} title={u.error ?? (busy ? t('agents.upload.progressName', { name: u.name, percent: pct }) : u.name)}>
               {!media ? (
-                <button type="button" className="up-open" title={t('agents.list.openFile', { name: u.name })} aria-label={t('agents.list.openFile', { name: u.name })} onClick={() => void openChip(u)}>
+                <button type="button" className="up-open" title={t('agents.list.openFile', { name: u.name })} aria-label={t('agents.list.openFile', { name: u.name })} onClick={() => void (up.open ? up.open(u) : openChip(u))}>
                   {src ? <img className="up-page" src={src} alt="" /> : <FileTile name={u.name} type={u.type} />}
                   <span className="up-text"><span className="lab">{u.name}</span><span className="up-meta">{busy && !blobs.has(u.id) ? t('agents.upload.converting') : `${fileLabel(u)} · ${fileSize(u.bytes)}`}</span></span>
                 </button>

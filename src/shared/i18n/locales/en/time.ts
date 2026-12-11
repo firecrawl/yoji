@@ -2,6 +2,7 @@
 export default {
   'time.today': 'Today',
   'time.tomorrow': 'Tomorrow',
+  'time.endOfWeek': 'End of week',
   'time.yesterday': 'Yesterday',
   'time.at': 'at {time}',
   'time.onAt': 'on {date} at {time}',
@@ -13,6 +14,9 @@ export default {
   'time.ageM': '{n}m',
   'time.ageH': '{n}h',
   'time.ageD': '{n}d',
+  'time.ageW': '{n}w',
+  'time.ageMo': '{n}mo',
+  'time.ageY': '{n}y',
   'time.justNow': 'just now',
   'time.ago': '{age} ago',
   // Leftovers that fell between the area batches; a first pass like the rest (../../REVIEW.md).

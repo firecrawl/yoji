@@ -1,14 +1,13 @@
-// What a task row shows after its title: first tag, project, length, then one date chip
-// last: the schedule, or the deadline when the task isn't scheduled, matching the task page's single
+// What a task row shows after its title: first tag, project, then one date chip
+// last: the due date, or the old deadline when the task has no due date, matching the task page's single
 // date property. Desktop and mobile both render rows from this.
 import type { Model } from './model';
-import { dayLabel, dur, fromKey, todayKey } from './time';
+import { dayLabel, fromKey, todayKey } from './time';
 import type { Project, Task } from './types';
 
 export interface RowDisplay {
   tags: boolean;
   project: boolean;
-  length: boolean;
   due: boolean;
   when: boolean;
 }
@@ -25,10 +24,9 @@ export function dateTone(day: string, today: string, missed = day < today): Date
 export interface RowMeta {
   tag?: { name: string; color: string; more: number };
   project?: Project;
-  length?: string;
   /** The deadline, only for tasks that aren't scheduled. */
   due?: { label: string; tone: DateTone };
-  /** The schedule. */
+  /** The due date. */
   when?: { label: string; tone: DateTone };
 }
 
@@ -38,7 +36,6 @@ export function rowMeta(m: Model, t: Task, D: RowDisplay, inProject = false, tod
   if (D.tags && t.tags.length) out.tag = { name: t.tags[0], color: m.tagColor(t.tags[0]), more: t.tags.length - 1 };
   const p = m.project(t.project);
   if (D.project && !inProject && p) out.project = p;
-  if (D.length) out.length = dur(t.length);
   const when = m.whenLabel(t), whenDay = m.sessionOf(t)?.day ?? t.day;
   if (when && whenDay) {
     if (D.when) out.when = { label: when, tone: t.status === 'done' ? '' : dateTone(whenDay, today, m.overdue(t)) };

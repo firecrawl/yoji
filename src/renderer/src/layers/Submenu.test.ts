@@ -135,7 +135,7 @@ describe('the hover card', () => {
     expect([...tags]).toEqual(['Design']);
     expect(card()!.querySelector('[aria-checked="true"]')?.textContent).toBe('Design');
     typed('res');
-    expect(rows()).toEqual(['Research']);
+    expect(rows()).toEqual(['Research↵']);
     key('Enter');
     expect([...tags].sort()).toEqual(['Design', 'Research']);
     expect(done).not.toHaveBeenCalled();

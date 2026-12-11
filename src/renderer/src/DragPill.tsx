@@ -1,5 +1,4 @@
 import type { ReactElement } from 'react';
-import { dur } from '../../shared/time';
 import { useModel } from './data';
 import { pillPos } from './drag';
 import { StatusIcon } from './icons';
@@ -20,7 +19,6 @@ export function DragPill(): ReactElement | null {
     >
       <StatusIcon s={t.status} />
       <span>{t.title}</span>
-      <span style={{ color: 'var(--text-3)', fontSize: 12 }}>{dur(t.length)}</span>
     </div>
   );
 }

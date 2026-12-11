@@ -20,13 +20,13 @@ import { AgentButton } from './AgentButton';
 import { Offline, useLoadState } from './Connection';
 import { AgentRow, ChatRow, DraftChatPane, SectionHead, MakeAgentDialog, StarterPane, StarterRow, type AgentDraft } from './AgentsBeta';
 import { PlainChatPane, plainOf } from './PlainChat';
-import { plainArchive, plainDelete, plainRead, plainRename, useAgentModel, useModelStatus, usePlainChats } from '../../shared/agentClient';
-import { chatMaker } from '../../shared/agentModels';
+import { plainArchive, plainDelete, plainRead, plainRename, usePlainChats, type AgentConn } from '../../shared/agentClient';
 import { useAgentConn } from './data';
+import { chatFace, useChatMakers } from './chatFace';
 import { archivedChats, capyChatKey, panelChats, panelSections, panelTitle, plainChatState, plainChatUrl, plainKey, plainWaiting, STARTER_AGENT, type CapyChat, type PanelChat, type PlainPanelChat } from '../../shared/agentsPanel';
 import { ListRail } from './ListRail';
 import { useCapyChatsFrom } from '../../shared/integrations';
-import { clearCaptainFrom, syncError, integrationError, openExternal, prefetchCaptain, relativeTime, useAgentConnections, useCapyModels, useCaptains, useIntegrations, type IntegrationsSource } from './integrationsData';
+import { clearCaptainFrom, syncError, integrationError, openExternal, prefetchCaptain, relativeTime, useAgentConnections, useCaptains, useIntegrations, type IntegrationsSource } from './integrationsData';
 import { invalidateToastUndo, layerOpen, setUI, toast, usePaneLive, useUI } from './store';
 import { Folded } from './Folded';
 import { Markdown } from './Markdown';
@@ -37,14 +37,13 @@ import { followArrived, followRejoin, followScrolled, nearBottom, startFollow } 
 import type { TabChat } from './Tabs';
 import { captainUrl, type Captain } from '../../shared/captains';
 import { SendLine } from './SendLine';
-import { DropPane } from './paneDrop';
 import { openFile, SentFileChip } from './attachFiles';
 import { Downloadable } from './download';
 import { canvasOriginal } from '../../shared/downloads';
 import { agentRows, shownRow } from '../../shared/shownRow';
 import { mediaFor, waitingLine, withoutFilesLine, type LocalMedia, type SendStatus } from '../../shared/outbox';
 import { archiveCaptainUndoable, archiveCapyChatUndoable, archiveChatUndoable, archivePlainUndoable, createArchiveGuard, neighbourOf, type ArchiveUndoUi } from '../../shared/archiveUndo';
-import { ArchiveConfirm, archiveConfirm } from './ArchiveConfirm';
+import { ArchiveConfirm, archiveConfirm, type ArchiveConfirmStore } from './ArchiveConfirm';
 import { ViewTabs, type ViewTab } from './ViewTabs';
 import { favoriteAction, removeFavorite } from './favorites';
 import { trunc } from '../../shared/time';
@@ -134,7 +133,7 @@ const LIVE_SYNC_MS = 8_000;
 const LIST_SYNC_MS = 30_000;
 
 /** Copies a chat as its name linked to its URL; plain-text fields get "name url". */
-function copyChatLink(title: string, url: string): void {
+export function copyChatLink(title: string, url: string): void {
   const { html, text } = chatLink(title, url);
   const item = new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) });
   void navigator.clipboard.write([item]).then(() => toast(tr('agents.list.linkCopied'), false, 'success'), () => toast(tr('agents.list.copyFailed'), false, 'error'));
@@ -246,8 +245,8 @@ export function captainKeys(c: Captain, act: { pin: (c: Captain) => void; clear:
 
 /** Archiving from Agents: a toast with Undo, which ⌘Z also runs (the same toast In flight's moves use). */
 const archiveUi: ArchiveUndoUi = {
-  pushUndoStep,
-  invalidateToastUndo,
+  pushUndoStep: (revert) => pushUndoStep(revert),
+  invalidateToastUndo: () => invalidateToastUndo(),
   archived: (name) => {
     const [before, after] = tr('agents.list.archivedName').split('{name}');
     toast(<>{before}<b>{trunc(name, 40)}</b>{after}</>, true);
@@ -255,11 +254,16 @@ const archiveUi: ArchiveUndoUi = {
   failed: (text) => toast(text, false, 'error'),
 };
 
-/** What archiving from Agents needs: the backend, the selection move off the archived row, and the error toast. */
-interface ArchiveDeps {
+/**
+ * What archiving needs: the backend, the selection move off the archived row and the error toast, plus where it asks
+ * when that isn't Agents' list (the sidebar's Favorites asks on its own row, through its own confirm).
+ */
+export interface ArchiveDeps {
   source: IntegrationsSource;
   leave: (key: string) => void;
   fail: (e: unknown) => void;
+  confirm?: ArchiveConfirmStore;
+  anchor?: Element | null;
 }
 
 /**
@@ -268,7 +272,7 @@ interface ArchiveDeps {
  */
 export function archiveChatAsking(chat: Chat, archived: boolean, d: ArchiveDeps, anchor?: Element | null): void {
   if (archived) return void d.source.archiveChat(chat.ref, false).catch(d.fail);
-  archiveConfirm.ask({ key: chat.key, name: chat.title, anchor, run: () => {
+  (d.confirm ?? archiveConfirm).ask({ key: chat.key, name: chat.title, anchor: anchor ?? d.anchor, run: () => {
     d.leave(chat.key);
     void archiveChatUndoable(d.source, chat, archiveUi);
   } });
@@ -278,9 +282,44 @@ export function archiveChatAsking(chat: Chat, archived: boolean, d: ArchiveDeps,
 export function archiveCaptainAsking(c: Captain, d: ArchiveDeps): void {
   if (c.cleared) return void clearCaptainFrom(d.source, c, false).catch(d.fail);
   const key = `capy:${c.id}`;
-  archiveConfirm.ask({ key, name: c.name, run: () => {
+  (d.confirm ?? archiveConfirm).ask({ key, name: c.name, anchor: d.anchor, run: () => {
     d.leave(key);
     void archiveCaptainUndoable(d.source, c, archiveUi);
+  } });
+}
+
+/** Archives a Capy chat in yoji only (Capy keeps the thread), asking first like any archive; bringing it back doesn't ask. */
+export function archiveCapyChatAsking(c: CapyChat, d: ArchiveDeps): void {
+  const source = d.source;
+  if (!source.archiveCapyChat) return;
+  if (c.archived) return void source.archiveCapyChat(c.id, false).catch(d.fail);
+  const k = capyChatKey(c);
+  (d.confirm ?? archiveConfirm).ask({ key: k, name: c.title, anchor: d.anchor, run: () => {
+    d.leave(k);
+    void archiveCapyChatUndoable(source, c, archiveUi);
+  } });
+}
+
+/** What a plain chat's archive and delete need: its backend instead of the integrations one. */
+export type PlainDeps = Omit<ArchiveDeps, 'source'> & { conn: AgentConn };
+
+/** Archives a plain chat, asking first and undoably like any archive; bringing it back from Archived doesn't ask. */
+export function archivePlainAsking(c: PlainPanelChat, d: PlainDeps): void {
+  if (c.archived) return void plainArchive(d.conn, c._id, false).catch(d.fail);
+  const k = plainKey(c._id);
+  (d.confirm ?? archiveConfirm).ask({ key: k, name: c.title, anchor: d.anchor, run: () => {
+    d.leave(k);
+    void archivePlainUndoable(c, (on) => plainArchive(d.conn, c._id, on), archiveUi);
+  } });
+}
+
+/** Deletes a plain chat for good once you've said yes in the same ask, and takes it out of Favorites. */
+export function deletePlainAsking(c: PlainPanelChat, d: PlainDeps): void {
+  const k = plainKey(c._id);
+  (d.confirm ?? archiveConfirm).ask({ key: k, name: c.title, verb: 'delete', anchor: d.anchor, run: () => {
+    d.leave(k);
+    removeFavorite(k);
+    void plainDelete(d.conn, c._id).then(() => toast(tr('agents.list.deleted', { name: trunc(c.title, 40) }), false, 'success'), d.fail);
   } });
 }
 
@@ -357,7 +396,7 @@ export function Agents(): ReactElement {
    */
   const { chats: capyChats } = useCapyChatsFrom(source, true);
   const [agentDraft, setAgentDraft] = useState<AgentDraft | null>(null);
-  const agentConn = useAgentConn(), plainChats = usePlainChats(agentConn), modelStatus = useModelStatus(agentConn), modelPick = useAgentModel(agentConn), catalog = useCapyModels().list;
+  const agentConn = useAgentConn(), plainChats = usePlainChats(agentConn), makers = useChatMakers();
   const capyConn = capsOn ? agentConns?.find((c) => c.kind === 'capy') : undefined;
   const sections = panelSections(liveCaps, panelChats(shownChats, capyChats ?? [], plainChats ?? []), !!capyConn);
   /**
@@ -415,16 +454,7 @@ export function Agents(): ReactElement {
   };
   const fail = (e: unknown) => toast(integrationError(e), false, 'error');
   const clearCaptain = (c: Captain) => source && archiveCaptainAsking(c, { source, leave, fail });
-  /** Archives a Capy chat in yoji only (Capy keeps the thread), asking first like any archive; bringing it back doesn't ask. */
-  const archiveCapy = (c: CapyChat) => {
-    if (!source?.archiveCapyChat) return;
-    if (c.archived) return void source.archiveCapyChat(c.id, false).catch(fail);
-    const k = capyChatKey(c);
-    archiveConfirm.ask({ key: k, name: c.title, run: () => {
-      leave(k);
-      void archiveCapyChatUndoable(source, c, archiveUi);
-    } });
-  };
+  const archiveCapy = (c: CapyChat) => source && archiveCapyChatAsking(c, { source, leave, fail });
   /** Pins or unpins a Captain; like a chat's pin, it moves the row and never what's on screen. */
   const pinCaptain = (c: Captain) => source && void source.pinCaptain(c.id, !c.pinnedAt).catch(fail);
   /** Counts a Captain's needs-you answered in yoji (Capy still holds it), or back as needing you; only the row's line changes, never what's on screen. */
@@ -489,26 +519,8 @@ export function Agents(): ReactElement {
   };
   const readAll = () => source && chats.filter(unseen).forEach((c) => void source.reviewChat(c.ref).catch(fail));
   const togglePlainRead = (c: PlainPanelChat) => agentConn && void plainRead(agentConn, c._id, plainWaitingRow(c)).catch(fail);
-  /** Archives a plain chat, asking first and undoably like any archive; bringing it back from Archived doesn't ask. */
-  const archivePlain = (c: PlainPanelChat) => {
-    if (!agentConn) return;
-    if (c.archived) return void plainArchive(agentConn, c._id, false).catch(fail);
-    const k = plainKey(c._id);
-    archiveConfirm.ask({ key: k, name: c.title, run: () => {
-      leave(k);
-      void archivePlainUndoable(c, (on) => plainArchive(agentConn, c._id, on), archiveUi);
-    } });
-  };
-  /** Deletes a plain chat for good once you've said yes in the same ask, and takes it out of Favorites. */
-  const deletePlain = (c: PlainPanelChat) => {
-    if (!agentConn) return;
-    const k = plainKey(c._id);
-    archiveConfirm.ask({ key: k, name: c.title, verb: 'delete', run: () => {
-      leave(k);
-      removeFavorite(k);
-      void plainDelete(agentConn, c._id).then(() => toast(t('agents.list.deleted', { name: trunc(c.title, 40) }), false, 'success'), fail);
-    } });
-  };
+  const archivePlain = (c: PlainPanelChat) => agentConn && archivePlainAsking(c, { conn: agentConn, leave, fail });
+  const deletePlain = (c: PlainPanelChat) => agentConn && deletePlainAsking(c, { conn: agentConn, leave, fail });
   const renamePlain = (c: PlainPanelChat) => (title: string | null) => {
     setRenaming(null);
     const name = title?.replace(/\s+/g, ' ').trim();
@@ -527,12 +539,12 @@ export function Agents(): ReactElement {
   const chatRow = (c: PanelChat, dim = false): ReactElement | null => {
     const rowMenu = (x: number, y: number, top: number) => setMenu({ x, y, key: c.key, top });
     const base = { on: key === c.key, tab: tabKey === c.key, menu: menu?.key === c.key, now, onPick: () => setSelected(c.key), onMenu: rowMenu };
-    if (c.canvas) return <ChatRow key={c.key} {...base} id={c.key} title={panelTitle(c)} sub={c.canvas.chatNo ? t('agents.list.chatNo', { number: c.canvas.chatNo }) : undefined} at={c.canvas.at} pinnedAt={c.canvas.pinnedAt} unread={c.canvas.unread} needs={c.canvas.state === 'needs'} source={CANVAS} badge={<ChatBadge chat={c.canvas} />} line={c.canvas.line} dim={dim} onPin={() => pin(c.canvas!)} />;
+    if (c.canvas) return <ChatRow key={c.key} {...base} id={c.key} title={panelTitle(c)} sub={c.canvas.chatNo ? t('agents.list.chatNo', { number: c.canvas.chatNo }) : undefined} at={c.canvas.at} pinnedAt={c.canvas.pinnedAt} unread={c.canvas.unread} needs={c.canvas.state === 'needs'} {...chatFace(c, makers)} badge={<ChatBadge chat={c.canvas} />} line={c.canvas.line} dim={dim} onPin={() => pin(c.canvas!)} />;
     if (c.plain) {
       const state = plainChatState(c.plain);
-      return <ChatRow key={c.key} {...base} id={c.key} title={panelTitle(c)} at={c.plain.updatedAt} unread={state.unread} needs={state.state === 'needs'} source="model" company={chatMaker(modelStatus, modelPick, c.plain.model, catalog)} badge={<ChatBadge chat={state} />} line={state.state === 'working' ? t('agents.list.working') : c.plain.line} dim={dim} rename={renaming === c.key ? renamePlain(c.plain) : undefined} />;
+      return <ChatRow key={c.key} {...base} id={c.key} title={panelTitle(c)} at={c.plain.updatedAt} unread={state.unread} needs={state.state === 'needs'} {...chatFace(c, makers)} badge={<ChatBadge chat={state} />} line={state.state === 'working' ? t('agents.list.working') : c.plain.line} dim={dim} rename={renaming === c.key ? renamePlain(c.plain) : undefined} />;
     }
-    if (c.capy) return <ChatRow key={c.key} {...base} id={c.key} title={panelTitle(c)} at={c.capy.lastActivityAt} pinnedAt={c.capy.pinnedAt} unread={c.capy.unread} needs={c.capy.needsYou} source="capy" line={c.capy.line} dim={dim} onPin={dim ? undefined : () => pinCapyChat(c.capy!)} read={() => prefetchCaptain(source, c.capy!.id)} />;
+    if (c.capy) return <ChatRow key={c.key} {...base} id={c.key} title={panelTitle(c)} at={c.capy.lastActivityAt} pinnedAt={c.capy.pinnedAt} unread={c.capy.unread} needs={c.capy.needsYou} {...chatFace(c, makers)} line={c.capy.line} dim={dim} onPin={dim ? undefined : () => pinCapyChat(c.capy!)} read={() => prefetchCaptain(source, c.capy!.id)} />;
     return null;
   };
   const captainRow = (c: Captain) => <CaptainRow key={c.id} c={c} on={captainId === c.id} tab={tabKey === `capy:${c.id}`} now={now} onPick={() => setSelected(`capy:${c.id}`)} menu={menu?.key === `capy:${c.id}`} onMenu={(x, y, top) => setMenu({ x, y, key: `capy:${c.id}`, top })} onPin={c.cleared ? undefined : () => pinCaptain(c)} />;
@@ -871,7 +883,7 @@ export function ChatPane({ chat, source, via, archived, onArchive, onPin, extra 
     if (newest) flashMessage(newest);
   }, [seek?.n, chatKey]);
   return (
-    <DropPane className="ibx-pane ag-pane" label={chat.title}>
+    <article className="ibx-pane ag-pane" aria-label={chat.title}>
       <AgentPaneHead face={<AgentAvatar agent={canvasFace} size={20} />} title={chat.title} via={via}>
         <button
           className="btn ghost ag-task"
@@ -933,6 +945,6 @@ export function ChatPane({ chat, source, via, archived, onArchive, onPin, extra 
       <Reply key={chatKeyOf(chat.latest)} item={chat.latest} mine={sentTexts(chat)} source={source} sends={sends} restore={editing} onRestored={() => setEditing(null)} />
       <AgentButton />
       {shown ? <Lightbox images={shown.images} start={shown.start} onClose={() => setShown(null)} /> : null}
-    </DropPane>
+    </article>
   );
 }

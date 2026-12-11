@@ -38,11 +38,11 @@ function cards(width: number): { page: number; flight: number; agent: number; st
 }
 
 describe('task page: Properties fold below TASK_STACK, measured on the page itself', () => {
-  it('derives the line from the side-by-side layout: two 40 px paddings, a 400 px body, the 48 px gap, the 248 px column', () => {
-    expect(page).toContain('.tp-wrap{display:flex;gap:48px;max-width:1120px;margin:0 auto;padding:40px 40px 96px}');
+  it('derives the line from the side-by-side layout: two 40 px paddings, a 400 px body, the 64 px gap, the 248 px column', () => {
+    expect(page).toContain('.tp-wrap{display:flex;gap:64px;max-width:1120px;margin:0 auto;padding:60px 40px 96px}');
     expect(page).toMatch(/\.tp-side\{width:248px;/);
-    expect(TASK_STACK).toBe(40 + 400 + 48 + 248);
-    expect(TASK_STACK).toBe(736);
+    expect(TASK_STACK).toBe(40 + 400 + 64 + 248);
+    expect(TASK_STACK).toBe(752);
   });
 
   it('queries the page container, not the window, and folds Properties into chips above the title there', () => {
