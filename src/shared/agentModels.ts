@@ -6,6 +6,7 @@
 // those its gateway takes, or exactly the ones its gateway lists for that model), so the picker's effort row shows
 // exactly the levels a plain chat can run at. The Mac and phone apps share this file.
 import { newer, providerLabel, providerOf, resolveModel, versionOf, type CapyModel, type CapyModelList, type ModelChoice, type ReasoningMode } from './capyModels';
+import { chatRunsOn, chatTakes, type ChatFileKind } from './chatFiles';
 import { t } from './i18n';
 
 /** One connected provider and the models it offers, as models:agentOptions lists them. */
@@ -156,6 +157,21 @@ export function chatChoice(built: { list: CapyModelList; refs: Record<string, Ag
   const at = choiceOf(built.refs, pick) ?? choiceOf(built.refs, inherit);
   const level = reasoning ?? at?.reasoningMode;
   return resolveModel({ chat: { modelId: at?.modelId ?? built.list.default.modelId, ...(level ? { reasoningMode: level } : {}) }, list: built.list }).choice;
+}
+
+/**
+ * The model a chat with a model runs on, resolved once for everything its composer says about it: the kind and model the
+ * backend runs (chatRunsOn, as Convex's chatRuns), what that model reads (chatTakes), and its name as the pickers show it
+ * (the picker row for that provider and model, else the house model's label, else the model id). The chip beside the
+ * title, a refused file's message and the attach check all read this, so they never name different models.
+ */
+export function chatRunsAs(status: AgentModelStatus | undefined, built: { list: CapyModelList; refs: Record<string, AgentModelRef> } | null | undefined, ...picks: (AgentModelRef | null | undefined)[]): { kind: string; model: string; name: string; takes: ChatFileKind[] } | null {
+  const on = chatRunsOn(status, ...picks);
+  if (!on) return null;
+  const baseUrl = status?.providers.find((p) => p._id === on.provider)?.baseUrl, picker = sameId(agentPickerId(on.kind, on.model, baseUrl));
+  const id = built && (Object.keys(built.refs).find((k) => built.refs[k]!.provider === on.provider && sameId(built.refs[k]!.model) === sameId(on.model)) ?? built.list.items.find((x) => sameId(x.id) === picker)?.id);
+  const name = (id && built.list.items.find((x) => x.id === id)?.name) || (on.kind === 'house' ? status?.labels?.[on.model] : undefined) || on.model;
+  return { kind: on.kind, model: on.model, name, takes: chatTakes(on.kind, on.model) };
 }
 
 /** Providers whose keys serve only their own company's models, so the provider is the maker. */

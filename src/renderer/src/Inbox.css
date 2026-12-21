@@ -291,3 +291,22 @@ img.emo{--emo:16px;width:var(--emo);height:var(--emo);object-fit:contain;font:in
 .ibx-dialog .btn.ibx-danger{background:var(--red);color:#fff}
 .ibx-dialog .btn.ibx-danger:hover{background:color-mix(in oklab,var(--red) 88%,white)}
 :where(:root:not(.pointer)) .ibx-dialog .btn.ibx-danger:focus-visible{background:var(--red);box-shadow:var(--focus-ring-gap)}
+/* Narrow (a split pane, or beside In flight): the header's filters keep their icons and lose their words before they
+   could crowd each other, and the reader's actions do the same, so the source and the message keep their room. */
+.view.ibx{container:ibx/inline-size}
+.ibx-src>.ibx-all{display:none}
+.ibx-src>.ibx-all svg{width:13px;height:13px}
+@container ibx (width < 640px){
+  .ibx>.vh{padding-right:10px}
+  .ibx>.vh>.ibx-src>.ibx-l{display:none}
+  .ibx>.vh>.ibx-src>.ibx-all{display:grid}
+}
+.ibx-pane{container:ibxp/inline-size}
+.ibx-ph>.btn{flex:none}
+.ibx-by{flex-wrap:wrap;row-gap:2px}
+.ibx-by b{white-space:nowrap}
+@container ibxp (width < 440px){
+  .ibx-ph{padding-left:12px;gap:2px}
+  .ibx-ph>.ibx-task>.ibx-l{display:none}
+  .ibx-doc{padding:24px 20px 48px 16px}
+}

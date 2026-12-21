@@ -83,7 +83,10 @@ export interface AgentEvent {
  * What one send came to. sent: the agent took it. queued: it holds the message (waking, or behind a running turn).
  * retry: refused for now, so the same clientKey goes again later. failed: anything else.
  */
-export type SendOutcome = { kind: 'sent' } | { kind: 'queued' } | { kind: 'retry'; error: string; after?: number } | { kind: 'failed'; error: string; code?: string };
+export type SendOutcome = { kind: 'sent'; receipt?: SendReceipt } | { kind: 'queued' } | { kind: 'retry'; error: string; after?: number } | { kind: 'failed'; error: string; code?: string };
+
+/** The id the agent gave the message, and whether a retry under the same clientKey found it already posted. */
+export interface SendReceipt { messageId: string; deduped: boolean }
 
 export interface UploadRef { fileId: string; name: string }
 

@@ -106,6 +106,9 @@ export function Sidebar(): ReactElement {
         </button>
       </div>
       <nav className="nav">
+        <button className={`ni ${ui.page === 'home' ? 'on' : ''}`} onClick={() => openTab({ kind: 'home' })}>
+          <span className="ni-ic">{I.home}</span><span className="ni-t">{t('home.title')}</span>
+        </button>
         <button className={`ni ${ui.page === 'inbox' ? 'on' : ''}`} onClick={() => openTab({ kind: 'inbox' })}>
           <span className="ni-ic"><InboxIcon /></span><span className="ni-t">{t('tasks.place.inbox')}</span>
           {unread ? <span className="n unread" aria-label={t('shell.nav.unread', { count: unread })}>{countLabel(unread)}</span> : null}

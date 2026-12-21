@@ -105,6 +105,11 @@ function pillPicker(kind: Pill, live: { current: Draft }, t: Translate): Picker 
     placeholder: t('tasks.when.subtaskDate'),
     empty: dateEmpty,
     numbers: true,
+    calendar: {
+      value: () => d().model.session(d().value.sessionId)?.day ?? d().value.day,
+      typed: (q) => parseQuick(q, d().model).day || parseDateOnly(q) || null,
+      pick: (day) => d().set({ when: { sessionId: null, day, time: null } }),
+    },
     items: (q) => {
       const { value, model } = d(), at = (day: string) => d().set({ when: { sessionId: null, day, time: null } });
       const out: MenuItem[] = [];

@@ -76,7 +76,7 @@ describe('Settings › Chats', () => {
     state.status = { ...status, providers: [...status.providers, { _id: 'l1', kind: 'openaiCompatible', name: 'OpenAI-compatible', model: 'llama3.3', active: false, baseUrl: 'http://ollama.local:11434/v1' }] };
     state.agent = { pick: null, missing: false };
     const html = page('chats');
-    expect(html.split('aria-current="page">')[1]).toMatch(/^<svg[\s\S]*?<\/svg>Chats<\/button>/);
+    expect(html.split('aria-current="page">')[1]).toMatch(/^<svg[\s\S]*?<\/svg><span class="st-nl">Chats<\/span><\/button>/);
     expect(html).not.toContain('>Models</button>');
     const main = html.slice(html.indexOf('<h1>Chats</h1>'));
     expect([...main.matchAll(/<b>([^<]*)<\/b>|<h2 class="st-h2">([^<]*)<\/h2>/g)].map((m) => m[1] ?? `## ${m[2]}`)).toEqual(['Default chat model', '## Providers', 'Anthropic', 'OpenAI', 'OpenAI-compatible', '## Add a provider', 'Provider', 'API key', 'Web search', 'Firecrawl']);

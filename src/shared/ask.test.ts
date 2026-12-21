@@ -24,9 +24,9 @@ describe('ask markers', () => {
     expect(a!.other).toBe(true);
   });
 
-  it('keeps the first five distinct options', () => {
-    const options = ['A', 'B', 'b', 'C', 'D', 'E', 'F'].map((label) => ({ label, reply: `pick ${label}` }));
-    expect(askMarkers(marker({ id: 'x', options }))[0]!.options.map((o) => o.label)).toEqual(['A', 'B', 'C', 'D', 'E']);
+  it('keeps the first six distinct options', () => {
+    const options = ['A', 'B', 'b', 'C', 'D', 'E', 'F', 'G'].map((label) => ({ label, reply: `pick ${label}` }));
+    expect(askMarkers(marker({ id: 'x', options }))[0]!.options.map((o) => o.label)).toEqual(['A', 'B', 'C', 'D', 'E', 'F']);
   });
 
   it('skips broken, nameless, repeated and option-less markers', () => {

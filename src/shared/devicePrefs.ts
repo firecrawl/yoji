@@ -4,7 +4,7 @@
 // tasks, projects or tabs (filters, folded groups, the project tab, split panes) stays with its account.
 
 /** Keys carried over whole. */
-const WHOLE = ['yoji.split.beta', 'yoji.document-markdown', 'yoji.documents-view', 'yoji.calendarChip'];
+const WHOLE = ['yoji.document-markdown', 'yoji.documents-view', 'yoji.calendarChip'];
 
 /** The display prefs (store.ts PREFS_KEY) carried over field by field; the rest of that object stays the account's. */
 const DISPLAY_KEY = 'yoji.display';

@@ -2,6 +2,7 @@
 // Clicking an item opens its popover, and dragging it to another day moves it there at the same time of day.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
+import { dayFit } from '../../shared/calendar';
 import { dkey, monthDay, tshort, todayKey, weekDays } from '../../shared/time';
 import { useT } from '../../shared/i18n/react';
 import { openBlock } from './actions';
@@ -19,13 +20,13 @@ export function MonthView({ days, month, external }: { days: Date[]; month: numb
   const m = useModel(), tk = todayKey(), { lift, dropDay } = useUI();
   const t = useT();
   const grid = useRef<HTMLDivElement>(null);
-  const [max, setMax] = useState(4);
+  const [cellH, setCellH] = useState(122);
   const [open, setOpen] = useState<{ id: string; rect: DOMRect; focus?: boolean } | null>(null);
   useDeleteKey();
   useLayoutEffect(() => {
     const el = grid.current;
     if (!el) return;
-    const fit = () => setMax(Math.max(1, Math.floor((el.clientHeight / (days.length / 7) - 34) / 22)));
+    const fit = () => setCellH(el.clientHeight / (days.length / 7));
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     fit();
@@ -36,7 +37,7 @@ export function MonthView({ days, month, external }: { days: Date[]; month: numb
     const items: Item[] = [
       ...allDayForDay(external, k).map((e) => ({ id: e._id, c: e.color, label: eventTitle(e.title), time: '', all: true, dim: false, ext: e })),
       ...[
-        ...m.sessions.filter((s) => s.day === k).map((s) => ({ id: s._id, c: m.sessionColor(s), label: m.sessionName(s), start: s.start, dim: m.isPast(s), ext: undefined })),
+        ...m.calendarSessions.filter((s) => s.day === k).map((s) => ({ id: s._id, c: m.sessionColor(s), label: m.sessionName(s), start: s.start, dim: m.isPast(s), ext: undefined })),
         ...eventsForDay(external, k).map(({ b, start }) => ({ id: b._id, c: b.color, label: eventTitle(b.title), start, dim: false, ext: b })),
       ]
         .sort((a, b) => a.start - b.start)
@@ -55,8 +56,7 @@ export function MonthView({ days, month, external }: { days: Date[]; month: numb
       </div>
       <div className="mv-grid" ref={grid} style={{ gridTemplateRows: `repeat(${days.length / 7}, minmax(0, 1fr))` }}>
         {cells.map(({ d, k, items }) => {
-          const extra = items.length - max;
-          const shown = extra > 0 ? items.slice(0, max - 1) : items;
+          const fit = dayFit(cellH, items.length), shown = items.slice(0, fit.shown);
           return (
             <button
               key={k}
@@ -67,6 +67,7 @@ export function MonthView({ days, month, external }: { days: Date[]; month: numb
               }}
             >
               <span className="mv-num">{d.getDate() === 1 ? monthDay(d) : d.getDate()}</span>
+              {fit.beside ? <span className="mv-plus" title={t('calendar.more', { count: fit.more })}>+{fit.more}</span> : null}
               {shown.map((x) => (
                 <span
                   key={x.id}
@@ -89,7 +90,7 @@ export function MonthView({ days, month, external }: { days: Date[]; month: numb
                   <ItemBody x={x} />
                 </span>
               ))}
-              {extra > 0 ? <span className="mv-more">{t('calendar.more', { count: extra + 1 })}</span> : null}
+              {fit.more && !fit.beside ? <span className="mv-more">{t('calendar.more', { count: fit.more })}</span> : null}
             </button>
           );
         })}

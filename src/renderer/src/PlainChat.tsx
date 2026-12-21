@@ -3,16 +3,17 @@
 // its steps (AgentPanel's Work), folded once it answers, and the pages its answer cites as links under it. A new one has the model pill, which starts on Settings › Chats' default model and effort; a chat
 // that started names its model beside its title and keeps it, and its pill then sets only its effort. The pill's effort
 // row is the composer's (ModelPicker), with the levels the model takes, and every send carries the effort it shows.
-// Images and PDFs attach with the paperclip, a paste, or a drop anywhere on the pane (focused or not, empty or not) when
-// the chat's model reads them (src/shared/chatFiles.ts); on a model that reads text only, each of those says so instead.
+// Files attach with the paperclip, a paste, or a drop anywhere on the pane (focused or not, empty or not): text files on
+// every model, images and PDFs when the chat's model reads them (src/shared/chatFiles.ts); a file the model can't read
+// is refused, naming the model.
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { plainReasoning, plainRetry, plainSend, useAgentMessages, useAgentModel, usePlainChats, useWebSearch } from '../../shared/agentClient';
-import { chatChoice, chatMaker, choiceOf, type AgentModelRef } from '../../shared/agentModels';
+import { chatChoice, chatMaker, chatRunsAs, type AgentModelRef } from '../../shared/agentModels';
 import { resolveModel } from '../../shared/capyModels';
-import { chatAccept, chatRunsOn, chatTakes } from '../../shared/chatFiles';
+import { chatAccept } from '../../shared/chatFiles';
 import { plainDraftKey } from '../../shared/drafts';
 import type { IntegrationsSource } from '../../shared/integrations';
-import { modelAttach, modelFilesBlock, plainFiles, UPLOAD_LIMITS, UPLOAD_MAX } from '../../shared/uploads';
+import { modelAttach, modelFilesBlock, modelLimits, plainFiles, UPLOAD_MAX } from '../../shared/uploads';
 import { useAgentModels } from './AgentModelPicker';
 import { openExternal, useCapyModels } from './integrationsData';
 import { alertIcon, Work } from './AgentPanel';
@@ -55,20 +56,19 @@ export function PlainChatPane({ id, source, onStarted }: { id: string | null; so
   useStickToBottom(doc);
   const tags = useChannelTags(box, text, setText);
   useEffect(() => box.current?.focus(), [id]);
-  const pick = id ? chat?.model ?? defaultPick(start) : model ?? defaultPick(start);
-  const modelName = (built && built.list.items.find((x) => x.id === choiceOf(built.refs, pick)?.modelId)?.name) || undefined;
   const runs = built ? chatChoice(built, id ? { pick: chat?.model, inherit: defaultPick(start), reasoning: chat?.reasoning } : { pick: model, inherit: defaultPick(start) }) : null;
   const own = built && runs && id ? built.list.items.find((x) => x.id === runs.modelId) : undefined;
   const lone = own && own.reasoningModes.some((r) => r !== 'none') ? { items: [own], default: { modelId: own.id, source: 'chat' } } : null;
-  const on = chatRunsOn(status, id ? chat?.model : model, defaultPick(start));
-  const takes = on ? chatTakes(on.kind, on.model) : [];
-  const off = t('chats.files.off', { model: modelName ?? on?.model ?? '' });
-  const { misfit, block } = modelFilesBlock(takes, ups.list, off);
+  /** The model this chat runs on, resolved once: its attachments are checked against it, and a refusal names it. */
+  const on = chatRunsAs(status, built, id ? chat?.model : model, defaultPick(start)), modelName = on?.name ?? '';
+  const takes = on?.takes ?? (['text'] as const);
+  const off = t('chats.files.off', { model: modelName });
+  const { misfit, block } = modelFilesBlock(takes, ups.list, modelName, off);
   const working = !!messages?.some((m) => m.status === 'working');
-  /** The paperclip, a paste and a drop all come here: a model that reads text only says so, and a PDF it can't read is refused by name. */
+  /** The paperclip, a paste and a drop all come here: text files attach on every model, and an image or a PDF the model can't read is refused, naming the model. */
   const attach = (files: FileList | File[]) => {
     box.current?.focus();
-    const { take, refused } = modelAttach(takes, [...files], off);
+    const { take, refused } = modelAttach(takes, [...files], modelName, off);
     if (refused) toast(refused, false, 'error');
     if (take.length) ups.add(take);
   };
@@ -167,10 +167,9 @@ export function PlainChatPane({ id, source, onStarted }: { id: string | null; so
             type="button"
             className="ibx-clip"
             aria-label={t('agents.captain.attach')}
-            title={takes.length ? t('agents.captain.attachHint', { limits: takes.includes('pdf') ? UPLOAD_LIMITS.plain : t('chats.files.limitsImages', { count: UPLOAD_MAX }) }) : off}
-            aria-disabled={!takes.length || undefined}
+            title={t('agents.captain.attachHint', { limits: modelLimits(takes) })}
             disabled={sending || ups.list.length >= UPLOAD_MAX}
-            onClick={() => (takes.length ? picker.current?.click() : toast(off, false, 'error'))}
+            onClick={() => picker.current?.click()}
           >
             {I.plus}
           </button>

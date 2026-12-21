@@ -55,7 +55,7 @@ describe('captain view', () => {
     expect(view.messages).toEqual([
       { id: 'm1', mine: true, text: 'what are you working on', at: Date.parse('2026-10-21T17:00:00Z') },
       { id: 'm2', mine: false, from: `New ${CANVAS_NAME} chat from yoji → Halcyon`, sender: { name: `New ${CANVAS_NAME} chat from yoji`, color: faceColor('jam_peer') }, senderId: 'jam_peer', text: 'Heads-up from ORB-16 on the deploy guard.', at: Date.parse('2026-10-21T17:01:00Z') },
-      { id: 'm3', mine: false, text: 'Thanks, noted.', at: Date.parse('2026-10-21T17:02:00Z') },
+      { id: 'm3', mine: false, senderId: 'cap1', text: 'Thanks, noted.', at: Date.parse('2026-10-21T17:02:00Z') },
       { id: 'm3b', mine: false, from: `New ${CANVAS_NAME} chat from yoji → Halcyon`, sender: { name: `New ${CANVAS_NAME} chat from yoji`, color: faceColor('jam_peer') }, senderId: 'jam_peer', text: 'Bramble here.', at: Date.parse('2026-10-21T17:03:30Z') },
       { id: 'm4', mine: true, qa: [{ q: 'How should we restart?', a: 'Wait, then restart once' }], text: '**Q:** How should we restart?\n**A:** Wait, then restart once', at: Date.parse('2026-10-21T17:04:00Z') },
     ]);
@@ -63,6 +63,20 @@ describe('captain view', () => {
     await t.action(api.capy.view, { id: 'cap1' });
     expect(calls.filter((c) => c.endsWith('/threads/jam_peer'))).toHaveLength(1);
     expect(calls.filter((c) => c.endsWith('/captains/jam_peer'))).toHaveLength(1);
+  });
+
+  it('names the sender of every message that isn’t yours: the Captain by its own id, with no from line, and agents by theirs', async () => {
+    const t = await capyTest();
+    capy();
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.messages.filter((m) => !m.mine).map((m) => [m.id, m.senderId, m.from ?? null])).toEqual([
+      ['m2', 'jam_peer', `New ${CANVAS_NAME} chat from yoji → Halcyon`],
+      ['m3', 'cap1', null],
+      ['m3b', 'jam_peer', `New ${CANVAS_NAME} chat from yoji → Halcyon`],
+    ]);
+    expect(view.messages.filter((m) => m.mine).every((m) => m.senderId === undefined)).toBe(true);
+    const earlier = await t.action(api.capy.earlier, { id: 'cap1', before: '01KA0000000000000000000009' });
+    expect(earlier.messages.find((m) => m.id === 'm3')?.senderId).toBe('cap1');
   });
 
   it('gives a Captain sender its own avatar: yours from the stored list, any other read from Capy once', async () => {
@@ -105,7 +119,7 @@ describe('captain view', () => {
 });
 
 describe('captain attachments', () => {
-  function capyFiles(keyed = false) {
+  function capyFiles(keyed = false, receipts: (object | null)[] = []) {
     const posts: { path: string; body: any }[] = [];
     const listed = [
       { id: 'p1', source: 'user', text: '', authorName: 'Mara Quinn', sender: null, createdAt: '2026-10-21T17:00:00Z', attachments: [{ file: { fileId: 'f1', name: 'shot.png', mediaType: 'image/png', sizeBytes: 10 } }] },
@@ -119,7 +133,8 @@ describe('captain attachments', () => {
         const body = JSON.parse(String(init.body));
         posts.push({ path: p, body });
         if (p === '/files') return new Response(JSON.stringify({ targets: [{ fileId: 'file_9', url: 'https://uploads.capy.ai/put?sig=1', expiresAt: '2026-10-21T18:00:00Z' }] }), { status: 200 });
-        return new Response(JSON.stringify({ id: 'msg' }), { status: 200 });
+        const receipt = receipts.length ? receipts.shift() : { id: 'msg' };
+        return new Response(receipt ? JSON.stringify(receipt) : '', { status: 200 });
       }
       const body = p === '/captains/cap1' ? { id: 'cap1', name: 'Halcyon', authorId: 'u', status: 'idle', archived: false, member: true, needsYou: false, crewNeedsYou: 0, crewCount: 0, hasUnreads: false, lastActivityAt: '2026-10-21T17:04:00Z' }
         : p.endsWith('/digest') ? { markdown: '' }
@@ -143,6 +158,27 @@ describe('captain attachments', () => {
     await t.action(api.capy.send, { id: 'cap1', text: '', clientKey: 'k2', files: [{ fileId: 'file_9', name: 'shot.png' }] });
     expect(posts[2]!.body).toMatchObject({ text: '', files: [{ fileId: 'file_9' }] });
     await expect(t.action(api.capy.send, { id: 'cap1', text: ' ', clientKey: 'k3' })).rejects.toThrow(/Write something/);
+  });
+
+  it('answers the id Capy gave the message, the one the view then lists it under, and whether a retry found it already sent', async () => {
+    const t = await capyTest();
+    capyFiles(true, [{ id: 'p3', deduped: false }, { id: 'p3', deduped: true }, null]);
+    const sent = await t.action(api.capy.send, { id: 'cap1', text: 'Ship it', clientKey: 'k-ship' });
+    expect(sent).toEqual({ messageId: 'p3', deduped: false });
+    expect(await t.action(api.capy.send, { id: 'cap1', text: 'Ship it', clientKey: 'k-ship' })).toEqual({ messageId: 'p3', deduped: true });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.messages.find((m) => m.key === 'k-ship')?.id).toBe(sent!.messageId);
+    expect(await t.action(api.capy.send, { id: 'cap1', text: 'Ship it', clientKey: 'k-later' })).toBeNull();
+  });
+
+  it('sends up to 25 files on one message, and refuses more before asking Capy', async () => {
+    const t = await capyTest();
+    const posts = capyFiles();
+    const files = (n: number) => Array.from({ length: n }, (_, i) => ({ fileId: `file_${i}`, name: `shot-${i}.png` }));
+    expect(await t.action(api.capy.send, { id: 'cap1', text: 'the batch', clientKey: 'k25', files: files(25) })).toEqual({ messageId: 'msg', deduped: false });
+    expect(posts[0]!.body.files).toHaveLength(25);
+    await expect(t.action(api.capy.send, { id: 'cap1', text: 'too many', clientKey: 'k26', files: files(26) })).rejects.toThrow(/at most 25 files/);
+    expect(posts).toHaveLength(1);
   });
 
   it('sends the picked model with the message, and nothing extra without one', async () => {

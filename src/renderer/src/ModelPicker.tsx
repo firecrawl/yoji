@@ -5,7 +5,8 @@
 // picker only shows it. Nothing here says "default": a level with no pick shows the model and effort it resolves to.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { choiceLabel, choiceTail, effortLabel, effortShort, filterGroups, modeLabel, pickerGroups, pickerModel, providerOf, resolveModel, sameChoice, visibleGroups, type CapyModelList, type ModelChoice, type PickerModel } from '../../shared/capyModels';
+import { choiceLabel, choiceTail, effortLabel, effortShort, foldedCount, modeLabel, pickerGroups, pickerModel, providerOf, resolveModel, shownGroups, type CapyModelList, type ModelChoice, type ModelDefaults, type PickerModel } from '../../shared/capyModels';
+import { levelPick, moveLocalPick } from '../../shared/paneModel';
 import { I } from './icons';
 import { ModelProviderMark } from './ProviderMark';
 import { useCapyModels } from './integrationsData';
@@ -24,18 +25,24 @@ function readChatModel(id: string): ModelChoice | null {
   }
 }
 
-/** One chat's own model pick, kept on this Mac (localStorage `yoji.chatModel.<id>`); null follows the defaults. */
-export function useChatModel(id: string): [ModelChoice | null, (next: ModelChoice | null) => void] {
-  const [model, setModel] = useState(() => readChatModel(id));
-  useEffect(() => setModel(readChatModel(id)), [id]);
-  const set = (next: ModelChoice | null) => {
-    setModel(next);
-    try {
-      if (next) globalThis.localStorage?.setItem(chatModelKey(id), JSON.stringify(next));
-      else globalThis.localStorage?.removeItem(chatModelKey(id));
-    } catch {}
-  };
-  return [model, set];
+/**
+ * A plain Capy chat's pick an older build kept on this Mac (localStorage `yoji.chatModel.<id>`), moved once to the
+ * deployment's `chat:<id>` so every device shares it: written only while the deployment has none for the chat, then
+ * dropped here either way.
+ */
+export function useMoveLocalChatModel(id: string, thread: boolean, defaults: ModelDefaults | null, save: ((key: string, model: ModelChoice) => Promise<unknown>) | undefined): void {
+  const step = thread && readChatModel(id) ? moveLocalPick(defaults, id) : null;
+  useEffect(() => {
+    if (!step || step === 'wait') return;
+    const local = readChatModel(id);
+    const drop = () => {
+      try {
+        globalThis.localStorage?.removeItem(chatModelKey(id));
+      } catch {}
+    };
+    if (step === 'clear' || !local || !save) return drop();
+    void save(`chat:${id}`, local).then(drop, () => undefined);
+  }, [id, step]);
 }
 
 export interface ModelPickerProps {
@@ -131,8 +138,8 @@ function Popover({ anchor, variant, list, error, loading, retry, value, onChange
   const inUse = current?.modelId;
   const all = useMemo(() => (list ? pickerGroups(list) : []), [list]);
   const searching = !!q.trim();
-  const groups = useMemo(() => (searching ? filterGroups(all, q) : visibleGroups(all, { all: older, keep: inUse })), [all, q, searching, older, inUse]);
-  const folded = useMemo(() => all.reduce((n, g) => n + g.models.filter((m) => m.older && m.id !== inUse).length, 0), [all, inUse]);
+  const groups = useMemo(() => shownGroups(all, { query: q, all: older, keep: inUse }), [all, q, older, inUse]);
+  const folded = useMemo(() => foldedCount(all, inUse), [all, inUse]);
   const rows: Row[] = useMemo(() => [...groups.flatMap((g) => g.models.map((model) => ({ kind: 'model' as const, model }))), ...(!searching && folded ? [{ kind: 'older' as const }] : [])], [groups, searching, folded]);
   const [at, setAt] = useState(() => Math.max(0, rows.findIndex((r) => r.kind === 'model' && r.model.id === inUse)));
   const model = list && current ? list.items.find((m) => m.id === current.modelId) : undefined;
@@ -171,8 +178,7 @@ function Popover({ anchor, variant, list, error, loading, retry, value, onChange
   /** Sets this level to `next`, fitted to its model, or back to following the levels under it when they already run it. */
   const pick = (next: ModelChoice) => {
     if (!list || !fallback) return;
-    const fitted = resolveModel({ chat: next, list }).choice;
-    onChange(sameChoice(fitted, fallback) ? null : fitted);
+    onChange(levelPick(list, inherit, next));
   };
   const pickRow = (row: Row | undefined) => {
     if (!row || !list) return;

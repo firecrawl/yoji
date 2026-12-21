@@ -82,6 +82,25 @@ export const rangeTitle = (first: Date, last: Date): string =>
   first.getMonth() === last.getMonth() ? capitalize(monthYear(first)) : capitalize(monthRange(first, last));
 
 /**
+ * The narrowest a week's day column gets before the week shows fewer days: wide enough that a block cascaded over another
+ * (14 px in) still shows about ten characters of its title.
+ */
+export const WEEK_DAY_MIN = 112;
+
+/** How many days a week shows in `width` px of day columns: all seven while each gets WEEK_DAY_MIN, else as many as do, at least three. */
+export const weekSpan = (width: number): number => Math.max(3, Math.min(7, Math.floor(width / WEEK_DAY_MIN)));
+
+/**
+ * The days a week shows when only `span` of them fit: a run of whole days inside the week that holds the day at index
+ * `at`, starting the day before it, so paging by `span` walks the week and the next week's start in order.
+ */
+export const weekWindow = <T>(week: readonly T[], at: number, span: number): T[] => {
+  if (span >= week.length) return [...week];
+  const start = Math.max(0, Math.min(week.length - span, at - 1));
+  return week.slice(start, start + span);
+};
+
+/**
  * Every title a calendar view can show in the current language, one per shape: each month, each month boundary a week
  * can cross (December into January too), and each weekday in each month with a two digit date. The header reserves
  * the widest, so paging never moves what sits after the title. Digits are tabular there, so the year doesn't matter.
@@ -103,12 +122,12 @@ function monthRange(first: Date, last: Date): string {
   return typeof f.formatRange === 'function' ? f.formatRange(first, last).replace(/[\u2009\u202f]/g, ' ') : `${monthName(first)} – ${monthName(last)} ${last.getFullYear()}`;
 }
 
-/** Tasks planned for the day without a time: the All day row. */
-export const anytimeTasks = (m: Model, day: string): Task[] => m.tasks.filter((t) => t.day === day && !t.sessionId && t.status !== 'canceled');
+/** Tasks planned for the day without a time: the All day row. Projects kept off the Calendar (Model.onHome) leave theirs out. */
+export const anytimeTasks = (m: Model, day: string): Task[] => m.tasks.filter((t) => t.day === day && !t.sessionId && t.status !== 'canceled' && m.onHome(t));
 
 /** Dated subtasks stay linked to their parent, but get their own all-day calendar chip. */
 export const anytimeSubtasks = (m: Model, day: string): { task: Task; item: ChecklistItem; index: number }[] =>
-  m.tasks.filter((t) => t.status !== 'canceled').flatMap((task) => task.checklist.flatMap((item, index) => item.date === day ? [{ task, item, index }] : []));
+  m.tasks.filter((t) => t.status !== 'canceled' && m.onHome(t)).flatMap((task) => task.checklist.flatMap((item, index) => item.date === day ? [{ task, item, index }] : []));
 
 export interface MonthItem {
   id: string;
@@ -128,7 +147,7 @@ export function monthItems(m: Model, external: readonly ExternalEvent[], day: st
   return [
     ...allDayForDay(external, day).map((e) => ({ id: e._id, c: e.color, label: eventTitle(e.title), time: '', all: true, dim: false, event: e })),
     ...[
-      ...m.sessions.filter((s) => s.day === day).map((s) => ({ id: s._id, c: m.sessionColor(s), label: m.sessionName(s), start: s.start, dim: m.isPast(s), session: s })),
+      ...m.calendarSessions.filter((s) => s.day === day).map((s) => ({ id: s._id, c: m.sessionColor(s), label: m.sessionName(s), start: s.start, dim: m.isPast(s), session: s })),
       ...eventsForDay(external, day).map(({ b, start }) => ({ id: b._id, c: b.color, label: eventTitle(b.title), start, dim: false, event: b })),
     ]
       .sort((a, b) => a.start - b.start)
@@ -137,6 +156,18 @@ export function monthItems(m: Model, external: readonly ExternalEvent[], day: st
 }
 
 /** Enabled calendars yoji can write to, with their account. */
+/**
+ * How a day with `count` items shows in a cell `height` px tall. Each item row takes 22 px under the date; with room for
+ * two rows or more, the last one says "N more" when they don't all fit. A shorter cell (a short split pane) shows what fits and a "+N" beside
+ * the date instead, so a day with items never looks empty.
+ */
+export function dayFit(height: number, count: number): { shown: number; more: number; beside: boolean } {
+  const rows = Math.max(0, Math.floor((height - 34) / 22));
+  if (count <= rows) return { shown: count, more: 0, beside: false };
+  if (rows >= 2) return { shown: rows - 1, more: count - rows + 1, beside: false };
+  return { shown: rows, more: count - rows, beside: true };
+}
+
 export const writableCalendars = (calendars: readonly Calendar[], connections: readonly Connection[]): { cal: Calendar; conn: Connection }[] =>
   calendars.flatMap((cal) => {
     const conn = connections.find((c) => c._id === cal.connectionId);

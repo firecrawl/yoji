@@ -5,7 +5,7 @@ import { api } from './_generated/api';
 import * as capyModule from './capy';
 import schema from './schema';
 import { answersInYoji } from '../src/shared/captains';
-import { settleCards } from '../src/shared/cards';
+import { cardSendKey, settleCards } from '../src/shared/cards';
 import { sealedBefore } from './sealed.fixture';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -55,7 +55,7 @@ describe('Capy forms in a Captain chat', () => {
     const t = await capyTest();
     capy({ items: clarify, ask: { key: 'conversation', kind: 'conversation', text: 'Answer 2 questions', causeKey: null } });
     const view = await t.action(api.capy.view, { id: 'cap1' });
-    expect(view.messages.at(-1)).toEqual({ id: 'toolu_c', mine: false, text: '', at: Date.parse(at(1)), form: { kind: 'questions', text: 'Answer 2 questions' } });
+    expect(view.messages.at(-1)).toEqual({ id: 'toolu_c', mine: false, text: '', at: Date.parse(at(1)), senderId: 'cap1', form: { kind: 'questions', text: 'Answer 2 questions' } });
     expect(view.ask).toBeNull();
   });
 
@@ -439,6 +439,38 @@ describe('Capy decision requests in a Captain chat', () => {
     expect(view.messages.flatMap((m) => m.asks ?? []).map((a) => [a.key, a.options.map((o) => o.label)])).toEqual([['moves-ship', ['Ship all', 'Hold']]]);
   });
 
+  it('fills a request the API sent without options from the options its agent wrote out with it, and answers under the card key', async () => {
+    const t = await capyTest();
+    const reader = { key: 'ask:yoji-agent-orders-feeder', kind: 'conversation', requestKind: 'conversation', text: 'Let agents read yoji tasks (private, read-only)?', causeKey: null };
+    const items = [
+      { id: 'toolu_q', source: 'tool', tool: 'request_decision', text: reader.text, createdAt: at(0) },
+      { id: 'm1', source: 'assistant', text: 'Scoped.\n\n1. **Go, personal token** (my pick): only your Captains can use it.\n2. **Go, shared token:** any Captain in the org can use it.\n3. **Not yet:** you keep pasting the copy in.', createdAt: at(1) },
+    ];
+    const calls = capy({ items, ask: reader as Ask });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.ask?.decision).toMatchObject({ key: 'yoji-agent-orders-feeder', recommended: true, approval: false, prose: true });
+    expect(view.ask?.decision?.options.map((o) => [o.label, o.does, o.reply])).toEqual([
+      ['Go, personal token', 'only your Captains can use it.', 'Go, personal token on yoji-agent-orders-feeder'],
+      ['Go, shared token', 'any Captain in the org can use it.', 'Go, shared token on yoji-agent-orders-feeder'],
+      ['Not yet', 'you keep pasting the copy in.', 'Not yet on yoji-agent-orders-feeder'],
+    ]);
+    const key = cardSendKey('cap1', 'm1', 'decision:yoji-agent-orders-feeder');
+    await t.action(api.capy.send, { id: 'cap1', text: view.ask!.decision!.options[0]!.reply!, clientKey: key });
+    const sent = JSON.parse(calls.find((c) => c.method === 'POST')!.body!);
+    expect(sent).toMatchObject({ text: 'Go, personal token on yoji-agent-orders-feeder', clientKey: key });
+  });
+
+  it('shows a request in full from a yoji:ask marker carrying the request itself, and drops the bottom card', async () => {
+    const t = await capyTest();
+    const request = { key: 'moves-ship', title: 'Ship round 12 moves', context: 'All 10 are green.\n\n- **Ship all:** merges them\n- **Hold:** nothing merges', options: [{ label: 'Ship all', does: 'I merge #23402, then the 10' }, { label: 'Hold', does: 'Nothing merges' }], recommended: 0 };
+    capy({ items: [...decisionItems.slice(0, 1), { id: 'm2', source: 'assistant', text: `Your call.\n<!-- yoji:ask ${JSON.stringify(request)} -->`, createdAt: at(2) }], ask: decisionAsk as Ask });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.ask).toBeNull();
+    const [card] = view.messages.flatMap((m) => m.asks ?? []);
+    expect(card).toMatchObject({ key: 'moves-ship', title: 'Ship round 12 moves', context: request.context, recommended: true, state: 'open' });
+    expect(card!.options.map((o) => [o.label, o.does])).toEqual([['Ship all', 'I merge #23402, then the 10'], ['Hold', 'Nothing merges']]);
+  });
+
   it('gives a crew thread waiting on a decision request its decision card', async () => {
     const t = await capyTest();
     capy({ items: [], crew: [crewThread('jam_r', 'Round 12 review', { key: 'ask:round-review', kind: 'conversation', text: 'Review the 10 round 12 moves and give ship words', causeKey: null })] });
@@ -508,5 +540,40 @@ describe('Ship asks sent as a decision request and a yoji:ship marker (Dec 4)', 
     const view = await t.action(api.capy.view, { id: 'cap1' });
     expect(view.ask?.decision?.options.map((o) => o.reply)).toEqual(['go on yoji-oss-sync-1204', 'no on yoji-oss-sync-1204']);
     expect(view.messages.flatMap((m) => m.ships ?? []).map((x) => x.number)).toEqual([847]);
+  });
+});
+
+describe('Value requests in a Captain chat', () => {
+  const env = { key: 'env', kind: 'environment', text: 'Add ORBIT_API_KEY', causeKey: null } as Ask;
+  const marker = '<!-- yoji:value {"id":"orbit-key","title":"Orbit API key","name":"ORBIT_API_KEY","summary":"For the nightly sync."} -->';
+
+  it('draws a value card beside the environment request it pairs with, with the marker out of the text', async () => {
+    const t = await capyTest();
+    capy({ items: [{ id: 'toolu_e', source: 'tool', tool: 'environment_request_variables', text: '', createdAt: at(0) }, { id: 'm1', source: 'assistant', text: `I need the Orbit key.\n${marker}`, createdAt: at(1) }], ask: env });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    const said = view.messages.find((m) => m.id === 'm1')!;
+    expect(said.text).toBe('I need the Orbit key.');
+    expect(said.values).toEqual([expect.objectContaining({ key: 'orbit-key', name: 'ORBIT_API_KEY', title: 'Orbit API key', store: true, state: 'open' })]);
+    expect(view.messages.some((m) => m.form?.kind === 'environment')).toBe(true);
+  });
+
+  it('settles on the card\'s reply, which names where the value went, and the environment form goes with it', async () => {
+    const t = await capyTest();
+    capy({ items: [
+      { id: 'toolu_e', source: 'tool', tool: 'environment_request_variables', text: '', createdAt: at(0) },
+      { id: 'm1', source: 'assistant', text: marker, createdAt: at(1) },
+      { id: 'u1', source: 'user', text: 'set on orbit-key: saved ORBIT_API_KEY to Vault (acme · prod · /).', createdAt: at(2) },
+    ], ask: env });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.messages.flatMap((m) => m.values ?? []).map((v) => v.state)).toEqual(['set']);
+    expect(view.messages.some((m) => m.form)).toBe(false);
+  });
+
+  it('a needs-you message with a value card shows the card, not the reply box', async () => {
+    const t = await capyTest();
+    capy({ items: [{ id: 'm1', source: 'assistant', text: `Need one value.\n${marker}`, createdAt: at(0) }], ask: { key: 'conversation', kind: 'conversation', text: 'Need one value', causeKey: null } as Ask });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.ask).toBeNull();
+    expect(view.messages.flatMap((m) => m.values ?? [])).toHaveLength(1);
   });
 });

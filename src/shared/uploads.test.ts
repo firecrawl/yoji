@@ -108,7 +108,7 @@ describe('sending with attachments', () => {
     const refusing = { ...source, chatUpload: async () => ({ ok: false as const, failure: { kind: 'quota' as const, message: `${CANVAS_NAME} can’t start a session.` } }) };
     expect(await grantUpload(refusing, CANVAS, up())).toEqual({ ok: false, message: `${CANVAS_NAME} can’t start a session.` });
   });
-  it('sends a plain chat’s files to Convex storage by POST, reading the id from its answer, and takes only images and PDFs a model reads', async () => {
+  it('sends a plain chat’s files to Convex storage by POST, reading the id from its answer, and takes only text files, images and PDFs a model reads', async () => {
     const source = { chatUpload: async () => { throw new Error('no'); }, captainUpload: async () => { throw new Error('no'); }, plainUpload: async () => 'https://convex/upload' };
     expect(await grantUpload(source, 'plain', up())).toEqual({ ok: true, postUrl: 'https://convex/upload' });
     expect(postedId('{"storageId":"kg2abc"}')).toBe('kg2abc');
@@ -116,7 +116,8 @@ describe('sending with attachments', () => {
     expect(plainFiles([{ ...up(), fileId: 'kg2abc' }, up({ id: 'busy' })])).toEqual([{ storageId: 'kg2abc', name: 'a.png' }]);
     expect(uploadType('plain', { name: 'a.png', type: 'image/png', size: 5 })).toEqual({ type: 'image/png' });
     expect(uploadType('plain', { name: 'b.pdf', type: '', size: 5 })).toEqual({ type: 'application/pdf' });
-    expect(uploadType('plain', { name: 'c.docx', type: '', size: 5 })).toEqual({ error: 'c.docx can’t go to this model: it reads PNG, JPEG, GIF and WebP images and PDFs.' });
+    expect(uploadType('plain', { name: 'c.docx', type: '', size: 5 })).toEqual({ error: 'c.docx can’t go to this model: it reads text files, PNG, JPEG, GIF and WebP images and PDFs.' });
+    expect(uploadType('plain', { name: 'notes.md', type: '', size: 5 })).toEqual({ type: 'text/markdown' });
     expect(uploadType('plain', { name: 'big.jpg', type: 'image/jpeg', size: 6 * 1024 * 1024 })).toEqual({ error: 'big.jpg is over the 5 MB limit for an image.' });
     expect(convertsTo('plain', { name: 'x.avif', type: 'image/avif' })).toBe('image/jpeg');
     expect(uploadRoom('plain', [{ bytes: 7 * 1024 * 1024 }], { name: 'd.pdf', size: 2 * 1024 * 1024 })).toMatch(/past 8 MB/);

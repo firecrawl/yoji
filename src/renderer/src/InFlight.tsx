@@ -31,7 +31,7 @@ import { bridge } from './platform';
 import { useFlip } from './motion';
 import { getUI, invalidateToastUndo, layerOpen, setUI, toast, useUI } from './store';
 import { inTextField } from './textField';
-import { splitMin } from './splitModel';
+import { paneMin, splitMin } from './splitModel';
 import { LIST_DEFAULT, LIST_MIN } from './ListRail';
 import { AGENT_MIN } from './AgentColumn';
 import { TASK_MIN } from './taskLayout';
@@ -92,18 +92,23 @@ export function flightRoom(win: number, view: number, list: boolean, floor: numb
 }
 
 /**
- * What In flight shares the window with: a split view (beta) as a whole, which side by side keeps both panes at their
+ * What In flight shares the window with: a split view as a whole, which side by side keeps both panes at their
  * minimum (`floor`); else a view's list and chat (Agents, Inbox); else the whole view, which on a task page keeps
- * TASK_MIN.
+ * TASK_MIN and in Calendar its pane minimum, so a week's seven days and a month's cells keep readable titles.
  */
 export function flightView(panel: HTMLElement): { el: HTMLElement; list: boolean; floor?: number } {
   const split = panel.querySelector<HTMLElement>('.split.on');
-  if (split) return { el: split, list: false, floor: split.classList.contains('split-row') ? splitMin('row') : undefined };
+  if (split) {
+    const tab = (side: 'a' | 'b') => split.querySelector<HTMLElement>(`:scope > .split-pane.${side}`)?.dataset.tab ?? '';
+    return { el: split, list: false, floor: split.classList.contains('split-row') ? splitMin('row', [tab('a'), tab('b')]) : undefined };
+  }
   const body = panel.querySelector<HTMLElement>('.ibx-pane')?.parentElement;
   if (body?.querySelector(':scope > .ibx-list')) return { el: body, list: true };
-  const task = panel.querySelector<HTMLElement>('.views > .view.tp');
+  const task = panel.querySelector<HTMLElement>('.split-pane.live > .view.tp');
   if (task) return { el: task, list: false, floor: TASK_MIN };
-  return { el: panel.querySelector<HTMLElement>('.views > .view') ?? panel.querySelector<HTMLElement>('.split-pane.live > .view') ?? panel, list: false };
+  const cal = panel.querySelector<HTMLElement>('.split-pane.live > .view.calv');
+  if (cal) return { el: cal, list: false, floor: paneMin('cal', 'row') };
+  return { el: panel.querySelector<HTMLElement>('.split-pane.live > .view') ?? panel, list: false };
 }
 
 /**

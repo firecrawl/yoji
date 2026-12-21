@@ -32,11 +32,15 @@ export interface ModelChoice {
   modes?: { fast?: boolean; pro?: boolean; ultrafast?: boolean };
 }
 
-/** The defaults yoji keeps (convex/capyModels.ts): the workspace's, each agent's by Captain id, and the Capy project new chats and agents go in. */
+/**
+ * The defaults yoji keeps (convex/capyModels.ts): the workspace's, each agent's by Captain id, the Capy project new chats
+ * and agents go in, and each plain Capy chat's own pick by thread id (absent from older backends and while none is set).
+ */
 export interface ModelDefaults {
   workspace: ModelChoice | null;
   agents: Record<string, ModelChoice>;
   projectId: string | null;
+  chats?: Record<string, ModelChoice>;
 }
 
 /* ---------- the picker's view of the catalog ---------- */
@@ -184,6 +188,14 @@ export function visibleGroups(groups: readonly PickerGroup[], { all, keep }: { a
   });
 }
 
+/** The rows a picker lists, the Mac's popover and the phone's sheet alike: the search's matches, else visibleGroups. */
+export function shownGroups(groups: readonly PickerGroup[], { query, all, keep }: { query: string; all: boolean; keep?: string }): PickerGroup[] {
+  return query.trim() ? filterGroups(groups, query) : visibleGroups(groups, { all, keep });
+}
+
+/** How many older models fold under "Show older models": every older one but the pick. */
+export const foldedCount = (groups: readonly PickerGroup[], keep?: string): number => groups.reduce((n, g) => n + g.models.filter((m) => m.older && m.id !== keep).length, 0);
+
 /** The supported effort nearest the one asked for (ties go to the higher effort), or undefined when the model takes none. */
 function nearestEffort(want: ReasoningMode, efforts: readonly ReasoningMode[]): ReasoningMode | undefined {
   if (efforts.includes(want)) return want;
@@ -254,6 +266,29 @@ export const effortShort = (effort: ReasoningMode): string => t(EFFORT_SHORT[eff
  */
 export function choiceTail(choice: ModelChoice): string {
   return [...(choice.reasoningMode ? [effortLabel(choice.reasoningMode)] : []), ...MODEL_MODES.filter((k) => choice.modes?.[k]).map(modeLabel)].join(' ');
+}
+
+/** The family word a maker puts before each of its model names, which its mark already says. */
+const MAKER_WORDS: Record<string, string> = { anthropic: 'Claude' };
+
+/**
+ * A model's name for a compact label beside its maker's mark: "Claude Opus 5.5" is "Opus 5.5". Names whose first word is
+ * not that maker's family word stay whole, since the rest ("3.5 Pro") would not name a model on its own.
+ */
+export function shortModelName(name: string, provider: string | null | undefined): string {
+  const word = provider ? MAKER_WORDS[provider] : undefined;
+  const rest = word && name.startsWith(`${word} `) ? name.slice(word.length + 1).trim() : '';
+  return /^\p{L}/u.test(rest) ? rest : name;
+}
+
+/**
+ * The quiet words after a model's name on the phone's composer chip: the effort only when it differs from the one the
+ * model runs at by default (defaultEffort), then any modes that are on.
+ */
+export function chipTail(choice: ModelChoice, list: CapyModelList | null | undefined): string {
+  const model = list?.items.find((m) => m.id === choice.modelId);
+  const effort = choice.reasoningMode && (!model || choice.reasoningMode !== defaultEffort(model)) ? [effortLabel(choice.reasoningMode)] : [];
+  return [...effort, ...MODEL_MODES.filter((k) => choice.modes?.[k]).map(modeLabel)].join(' ');
 }
 
 /** "Claude Opus 5.5 · High · Fast": the model's name, then its effort and modes when set. */

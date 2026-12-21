@@ -1,4 +1,4 @@
-import { liveQuery } from './splitBridge';
+import { leaveSplitTab, liveQuery } from './splitBridge';
 import { findPeople, getIntegrationsSource, integrationError, openExternal, type Person } from './integrationsData';
 // Commands, ported from the mockup's "selection + commands" section. They read the live
 // model and UI state, so menus and shortcuts always act on what's on screen.
@@ -39,7 +39,7 @@ import { orderBefore, moveToGroupOps, reorderOps, TAG_COLORS, tagNameError, tagS
 import { flatRows, groups, listRows, overdueInView, subtaskStatus, withSubtaskStatus, type GroupTarget } from '../../shared/tasksModel';
 import { tasksScope } from './tasksScope';
 import { warmTask } from './taskWarmup';
-import { monthGrid, openingDate, type KeptDate } from '../../shared/calendar';
+import { monthGrid, openingDate, weekWindow, type KeptDate } from '../../shared/calendar';
 import { agentFor, AgentAvatar, getArchivedChats, getChats, GridIcon } from './agentsUi';
 
 export { TAG_COLORS, tagSlug };
@@ -417,6 +417,14 @@ export function pickMenu(kind: PickKind): Picker | undefined {
     placeholder: blockMode ? tr('tasks.when.moveSession') : tr('tasks.when.schedule'),
     empty: dateEmpty,
     numbers: !blockMode,
+    calendar: {
+      value: () => {
+        const live = liveT();
+        return blockMode ? liveB()?.day : live && (getModel().sessionOf(live)?.day ?? live.day ?? live.due);
+      },
+      typed: (q) => (blockMode ? parseQuick(q, getModel()).day : parseQuick(q, getModel()).day || parseDateOnly(q)) || null,
+      pick: (day) => apply(day, null),
+    },
     items: (q) => {
       const out: MenuItem[] = [];
       let typed: string | null = null;
@@ -642,6 +650,7 @@ function pickBulk(kind: PickKind): Picker | undefined {
     placeholder: tr('tasks.when.schedule'),
     empty: dateEmpty,
     numbers: true,
+    calendar: { value: () => null, typed: (q) => parseQuick(q, getModel()).day || parseDateOnly(q) || null, pick: apply },
     items: (q) => {
       const out: MenuItem[] = [];
       const day = q ? parseQuick(q, getModel()).day || parseDateOnly(q) : null;
@@ -690,6 +699,7 @@ export function subtaskDateMenu(id: string, index: number): MenuSpec | undefined
     placeholder: tr('tasks.when.subtaskDate'),
     empty: dateEmpty,
     numbers: true,
+    calendar: { value: () => getModel().task(id)?.checklist[index]?.date, typed: (q) => parseDateOnly(q) || null, pick: apply },
     items: (q) => {
       const out: MenuItem[] = [], k = q ? parseDateOnly(q) : null;
       if (k) out.push({ label: longDate(k), icon: I.cal, keys: ['↵'], run: () => apply(k) });
@@ -874,11 +884,18 @@ export function showCreated(id: string): void {
   }
 }
 
+/** How many days Week shows: seven, or fewer in a calendar too narrow for seven readable columns (CalendarView measures it). */
+let weekDays = 7;
+export const setWeekDays = (n: number): void => {
+  weekDays = n;
+};
+
 export function visDays(ui = getUI()): Date[] {
   if (ui.calView === 'day') return [day0(new Date(ui.anchor))];
   if (ui.calView === 'month') return monthGrid(new Date(ui.anchor));
-  const first = weekStartOf(new Date(ui.anchor));
-  return Array.from({ length: 7 }, (_, i) => addDays(first, i));
+  const at = day0(new Date(ui.anchor)), first = weekStartOf(at);
+  const week = Array.from({ length: 7 }, (_, i) => addDays(first, i));
+  return weekWindow(week, Math.max(0, week.findIndex((d) => d.getTime() === at.getTime())), weekDays);
 }
 
 export function moveSel(d: number): void {
@@ -886,7 +903,7 @@ export function moveSel(d: number): void {
   const ui = getUI(), m = getModel();
   if (ui.page === 'cal') {
     const days = visDays(ui).map(dkey);
-    const bs = m.sessions.filter((b) => days.includes(b.day)).sort((a, b) => a.day.localeCompare(b.day) || a.start - b.start);
+    const bs = m.calendarSessions.filter((b) => days.includes(b.day)).sort((a, b) => a.day.localeCompare(b.day) || a.start - b.start);
     if (!bs.length) return;
     let i = ui.sel?.kind === 'block' ? bs.findIndex((b) => b._id === ui.sel!.id) : -1;
     i = i < 0 ? (d > 0 ? 0 : bs.length - 1) : Math.max(0, Math.min(bs.length - 1, i + d));
@@ -995,7 +1012,7 @@ export function shiftView(n: number): void {
   closeBlockPop();
   const a = new Date(ui.anchor);
   if (ui.calView === 'month') return setUI({ anchor: new Date(a.getFullYear(), a.getMonth() + n, 1).getTime() });
-  setUI({ anchor: addDays(a, n * (ui.calView === 'week' ? 7 : 1)).getTime() });
+  setUI({ anchor: addDays(a, n * (ui.calView === 'week' ? weekDays : 1)).getTime() });
 }
 
 /** D, W and M on the calendar. Day view lands on the selected session's day, or today when this week is showing. */
@@ -1215,6 +1232,7 @@ export function handleNav(e: NavEvent): void {
   const m = getModel();
   if (e.type === 'pushUndo') return pushUndo(e.entries as Parameters<typeof pushUndo>[0]);
   if (e.type === 'copyMarkdown') return copyActiveMarkdown();
+  if (e.type === 'unsplit') return void leaveSplitTab();
   if (e.type === 'undo' || e.type === 'redo') {
     if (inTextField(document.activeElement)) document.execCommand(e.type);
     else if (e.type === 'undo') undo();
@@ -1260,12 +1278,15 @@ export function openInboxItem(id: string): void {
 
 /* ---------- selection, bulk edits and ordering ---------- */
 
+/** The pulse on a row that just changed: the neutral --flash tint a revealed row gets, never the accent. */
+export const FLASH_FRAMES: Keyframe[] = [{ boxShadow: 'inset 0 0 0 999px var(--flash)' }, { boxShadow: 'inset 0 0 0 999px transparent' }];
+
 /** Briefly highlights tasks that just changed with a pulse on each row. */
 export function flashTasks(ids: string[]): void {
   afterRender(() => {
     for (const id of ids)
       for (const el of document.querySelectorAll<HTMLElement>(`[data-task="${id}"]`))
-        el.animate([{ boxShadow: 'inset 0 0 0 999px color-mix(in oklab, var(--acc) 14%, transparent)' }, { boxShadow: 'inset 0 0 0 999px transparent' }], { duration: DUR.long, easing: easeCss(EASE.enter) });
+        el.animate(FLASH_FRAMES, { duration: DUR.long, easing: easeCss(EASE.enter) });
   });
 }
 
@@ -1510,6 +1531,13 @@ export function setProjectIcon(id: string, icon: string): void {
   void projectAct({ kind: 'update', id, icon });
 }
 
+/** Turns a project's "Show in Home and Calendar" on or off; its tasks stay in Tasks and the project either way. */
+export function setProjectOnHome(id: string, on: boolean): void {
+  const p = getModel().project(id);
+  if (!p) return;
+  void projectAct({ kind: 'update', id, homeAndCalendar: on }, <Rich text={tr(on ? 'tasks.toast.projectOnHome' : 'tasks.toast.projectOffHome')} parts={{ name: <b>{trunc(p.name, 30)}</b> }} />);
+}
+
 export function deleteProject(id: string): void {
   const m = getModel(), p = m.project(id);
   if (!p) return;
@@ -1533,6 +1561,7 @@ export function projectMenu(id: string, rename: () => void): MenuSpec {
       [
         { label: tr('tasks.rename'), icon: I.compose, run: rename },
         { label: tr('tasks.project.changeIcon'), icon: <ProjectIcon c={getModel().project(id)?.color} icon={getModel().project(id)?.icon} />, run: () => openIconPicker(id) },
+        { label: tr('tasks.project.showHome'), icon: I.cal, current: getModel().project(id)?.homeAndCalendar !== false, run: () => setProjectOnHome(id, getModel().project(id)?.homeAndCalendar === false) },
         { label: tr('tasks.project.delete'), icon: I.x, sec: '', run: () => deleteProject(id) },
       ].filter((o) => match(o.label, q)),
   };

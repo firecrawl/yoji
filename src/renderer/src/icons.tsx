@@ -241,6 +241,18 @@ export const I = {
       <path d="M6 4h6.5M6 7.5h6.5M6 11h6.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   ),
+  home: (
+    <svg {...W14}>
+      <path d="M2.2 6.4 7 2.4l4.8 4v5a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M5.6 12.6V9.2h2.8v3.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  ),
+  automations: (
+    <svg {...W14}>
+      <path d="M2.4 6.4a4.6 4.6 0 0 1 8-2.6l.9 1M11.6 7.6a4.6 4.6 0 0 1-8 2.6l-.9-1" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M11.5 2.4v2.6H8.9M2.5 11.6V9h2.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
   cal: (
     <svg {...W14}>
       <rect x="1.8" y="2.8" width="10.4" height="9.4" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />

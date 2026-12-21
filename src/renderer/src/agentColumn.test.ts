@@ -57,7 +57,7 @@ describe('the docked column: widths', () => {
     expect(css).toContain('.ya-col{position:relative;flex:0 1 var(--agent-user,400px);min-width:320px;max-width:640px;');
     expect(css).toMatch(/\.ya-col\{[^}]*margin:0 var\(--inset\) var\(--inset\) 0/);
     expect(css).not.toMatch(/\.ya-panel\{[^}]*position:fixed/);
-    expect(css).toContain('.cards:has(>.ya-col):has(>.panel>.views>.view>.ibx-body>.ibx-list)>.panel{min-width:min(622px,calc(100% - 336px))}');
+    expect(css).toContain('.cards:has(>.ya-col):has(>.panel>.views>.split:not(.on)>.split-pane.live>.view>.ibx-body>.ibx-list)>.panel{min-width:min(622px,calc(100% - 336px))}');
   });
 });
 

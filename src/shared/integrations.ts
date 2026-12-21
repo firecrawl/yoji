@@ -10,7 +10,7 @@ import { DEFAULT_PROJECT_PREF, setPreferredProject } from './projects';
 import { agentLists, countsUnread, inboxUnread, inInbox, setAgentHome, type Chat, type ChatRef } from './agents';
 import type { Attention } from './attention';
 import { holdClient, lastResult } from './convexClient';
-import { captainPollMs, captainsRefreshDue, CAPTAINS_REFRESH, type Captain, type CaptainFile, type CaptainUploadArgs, type CaptainEarlier, type CaptainMessage, type CaptainUploadTarget, type CaptainView, keepEarlier, newerView, type PendingCaptainSend, sendLanded } from './captains';
+import { captainPollMs, captainsRefreshDue, CAPTAINS_REFRESH, type Captain, type CaptainFile, type CaptainUploadArgs, type CaptainEarlier, type CaptainMessage, type CaptainSent, type CaptainUploadTarget, type CaptainView, keepEarlier, newerView, type PendingCaptainSend, sendLanded } from './captains';
 import { FLIGHT_REFRESH, flightMessage, nextLeave, TASKS_UNREAD, withLeaving, type CrewIssue, type FlightGroup, type FlightHide, type FlightIssue, type FlightRow, type FlightSeek, type FlightThread, type IssueMeta, type Leaving } from './inFlight';
 import type { DraftEdit, DraftRow, DraftSync } from './draftSync';
 import type { ItemReaction } from './inboxReactions';
@@ -31,6 +31,8 @@ import { refusesWindow } from './fileLinks';
 import { deviceZone, ZONE_PREFS } from './timeZone';
 import { CANVAS, CANVAS_NAME } from './canvasAgent';
 import type { ChannelList } from './channelTags';
+import type { AgentDone, HomeAsk } from './home';
+import type { Automation, AutomationList, AutomationRun, AutomationsApi } from './automations';
 
 export type Provider = 'google' | 'asana' | 'slack' | typeof CANVAS;
 export interface ProviderInfo { provider: Provider; configured: boolean }
@@ -262,7 +264,7 @@ const refs = {
   captains: makeFunctionReference<'action', NoArgs, Captain[]>('capy:list'),
   captain: makeFunctionReference<'action', { id: string; landing?: Landing }, CaptainView>('capy:view'),
   captainEarlier: makeFunctionReference<'action', { id: string; before: string }, CaptainEarlier>('capy:earlier'),
-  sendCaptain: makeFunctionReference<'action', { id: string; text: string; clientKey: string; files?: CaptainFile[]; model?: ModelChoice }, null>('capy:send'),
+  sendCaptain: makeFunctionReference<'action', { id: string; text: string; clientKey: string; files?: CaptainFile[]; model?: ModelChoice }, CaptainSent | null>('capy:send'),
   captainFileUrl: makeFunctionReference<'action', { id: string; fileId: string }, { url: string; expiresAt: string }>('capy:fileUrl'),
   resolveCapyCode: makeFunctionReference<'action', { code: string }, { issue: string } | { thread: string } | null>('capy:resolveCode'),
   capyProjects: makeFunctionReference<'action', NoArgs, { id: string; name: string }[]>('capy:projects'),
@@ -275,6 +277,7 @@ const refs = {
   clearCaptain: makeFunctionReference<'mutation', { id: string; cleared: boolean; needs?: boolean; crew?: number }, null>('capy:clear'),
   pinCaptain: makeFunctionReference<'mutation', { id: string; pinned: boolean }, null>('capy:pin'),
   markAnswered: makeFunctionReference<'action', { id: string; answered: boolean; captainId?: string }, null>('capy:answer'),
+  clearAsk: makeFunctionReference<'mutation', { threadId: string; anchor: string }, boolean>('capy:clearAsk'),
   liveCaptains: makeFunctionReference<'query', NoArgs, Captain[]>('capy:captains'),
   threadCaptains: makeFunctionReference<'query', NoArgs, Captain[]>('agents:captains'),
   threadFlight: makeFunctionReference<'query', NoArgs, FlightThread[]>('agents:flight'),
@@ -313,15 +316,21 @@ const refs = {
   pinCapyChat: makeFunctionReference<'mutation', { id: string; pinned: boolean }, null>('capyChats:pin'),
   archiveCapyChat: makeFunctionReference<'mutation', { id: string; archived: boolean }, null>('capyChats:archive'),
   makeAgent: makeFunctionReference<'action', MakeAgentArgs, { captainId: string; joined: boolean }>('capyChats:makeAgent'),
+  automations: makeFunctionReference<'action', NoArgs, AutomationList>('automations:list'),
+  setAutomation: makeFunctionReference<'action', { id: string; enabled: boolean }, Automation>('automations:setEnabled'),
+  runAutomation: makeFunctionReference<'action', { id: string; requestId: string }, AutomationRun>('automations:run'),
+  homeWaiting: makeFunctionReference<'query', NoArgs, HomeAsk[]>('home:waiting'),
+  homeDone: makeFunctionReference<'query', { from: number }, AgentDone[]>('home:done'),
+  homeStarted: makeFunctionReference<'query', { tasks: string[] }, { task: string; at: number }[]>('home:started'),
 };
 
 /** What "Make this an agent" sends (convex/capyChats.ts makeAgent): a Capy chat joins the agent's crew; a chat elsewhere is linked in its brief. */
 export type MakeAgentArgs = { requestId: string; name: string; instructions: string; model?: ModelChoice; chatId?: string; from?: { title: string; url: string } };
 
-export type QueryName = 'integrations:list' | 'events:range' | 'events:details' | 'inbox:list' | 'inbox:archived' | 'inbox:unreadCount' | 'agents:list' | 'agents:connections' | 'inbox:canvasOutbox' | 'capy:captains' | 'capy:flight' | 'capy:issues' | 'capy:crewIssues' | 'capy:flightHides' | 'capy:issueMeta' | 'agents:captains' | 'agents:flight' | 'agents:workItems' | 'attention:counts' | 'prefs:get' | 'drafts:list' | 'capyChats:list' | 'capyModels:defaults';
-const queries = { 'integrations:list': refs.list, 'events:range': refs.range, 'events:details': refs.eventDetails, 'inbox:list': refs.inbox, 'inbox:archived': refs.archivedInbox, 'inbox:unreadCount': refs.unread, 'agents:list': refs.agents, 'agents:connections': refs.agentConnections, 'inbox:canvasOutbox': refs.canvasOutbox, 'capy:captains': refs.liveCaptains, 'capy:flight': refs.flight, 'capy:issues': refs.flightIssues, 'capy:crewIssues': refs.crewIssues, 'capy:flightHides': refs.flightHides, 'agents:captains': refs.threadCaptains, 'agents:flight': refs.threadFlight, 'agents:workItems': refs.workItems, 'capy:issueMeta': refs.issueMeta, 'attention:counts': refs.attention, 'prefs:get': refs.prefs, 'drafts:list': refs.drafts, 'capyChats:list': refs.capyChats, 'capyModels:defaults': refs.modelDefaults };
+export type QueryName = 'integrations:list' | 'events:range' | 'events:details' | 'inbox:list' | 'inbox:archived' | 'inbox:unreadCount' | 'agents:list' | 'agents:connections' | 'inbox:canvasOutbox' | 'capy:captains' | 'capy:flight' | 'capy:issues' | 'capy:crewIssues' | 'capy:flightHides' | 'capy:issueMeta' | 'agents:captains' | 'agents:flight' | 'agents:workItems' | 'attention:counts' | 'prefs:get' | 'drafts:list' | 'capyChats:list' | 'capyModels:defaults' | 'home:waiting' | 'home:done' | 'home:started';
+const queries = { 'integrations:list': refs.list, 'events:range': refs.range, 'events:details': refs.eventDetails, 'inbox:list': refs.inbox, 'inbox:archived': refs.archivedInbox, 'inbox:unreadCount': refs.unread, 'agents:list': refs.agents, 'agents:connections': refs.agentConnections, 'inbox:canvasOutbox': refs.canvasOutbox, 'capy:captains': refs.liveCaptains, 'capy:flight': refs.flight, 'capy:issues': refs.flightIssues, 'capy:crewIssues': refs.crewIssues, 'capy:flightHides': refs.flightHides, 'agents:captains': refs.threadCaptains, 'agents:flight': refs.threadFlight, 'agents:workItems': refs.workItems, 'capy:issueMeta': refs.issueMeta, 'attention:counts': refs.attention, 'prefs:get': refs.prefs, 'drafts:list': refs.drafts, 'capyChats:list': refs.capyChats, 'capyModels:defaults': refs.modelDefaults, 'home:waiting': refs.homeWaiting, 'home:done': refs.homeDone, 'home:started': refs.homeStarted };
 
-export interface IntegrationsSource {
+export interface IntegrationsSource extends AutomationsApi {
   scope: string;
   watch<T>(query: QueryName, args: Record<string, unknown>, listener: (value: T | undefined, error: string | null) => void): () => void;
   /** What the client already holds for a query, without subscribing (undefined when nothing is cached). */
@@ -402,7 +411,7 @@ export interface IntegrationsSource {
   /** A Captain's messages before `before` (a view's `before`, or the last call's). */
   captainEarlier(id: string, before: string): Promise<CaptainEarlier>;
   /** Sends a Captain your message; `clientKey` makes a retry land once. */
-  sendCaptain(id: string, text: string, clientKey: string, files?: CaptainFile[], model?: ModelChoice): Promise<unknown>;
+  sendCaptain(id: string, text: string, clientKey: string, files?: CaptainFile[], model?: ModelChoice): Promise<CaptainSent | null>;
   /** A short-lived link to a file on a Captain's message. */
   captainFileUrl(id: string, fileId: string): Promise<{ url: string; expiresAt: string }>;
   /** Which Capy issue (its code) or thread (its jam id) a code in agent text is, or null; see shared/capyLinks. */
@@ -411,7 +420,7 @@ export interface IntegrationsSource {
   capyProjects?(): Promise<{ id: string; name: string }[]>;
   /** Capy's model catalog for the key's owner (GET /v1/models), for the model picker. */
   capyModels?(): Promise<CapyModelList>;
-  /** Sets the workspace's default model (`workspace`) or an agent's (`agent:<captain id>`); null goes back to Capy's. */
+  /** Sets the workspace's default model (`workspace`), an agent's (`agent:<captain id>`) or a plain Capy chat's own (`chat:<thread id>`); null goes back to the levels under it. */
   setModelDefault?(key: string, model: ModelChoice | null): Promise<unknown>;
   /** The Capy project new chats and agents are made in; null leaves it to Capy. */
   setCapyProject?(projectId: string | null): Promise<unknown>;
@@ -426,6 +435,8 @@ export interface IntegrationsSource {
    * false) as still needing you. Capy's API can't close an ask, so Capy itself still shows it waiting.
    */
   markAnswered(id: string, answered: boolean, captainId?: string): Promise<unknown>;
+  /** Clears one ask from Home's Waiting on you: counted answered in yoji until the thread asks something new; Capy still holds it. */
+  clearAsk?(threadId: string, anchor: string): Promise<unknown>;
   /** Rereads your Captains and their crews into the backend, which every device's capy:flight then shows. */
   refreshFlight(): Promise<unknown>;
   /** Rereads the subtasks of the crew threads in flight that are due, which capy:flight then shows under their rows. */
@@ -742,6 +753,9 @@ export function connectIntegrations(url: string, open: (url: string) => unknown)
     unregisterPush: (token) => client.mutation(refs.unregisterPush, { token }),
     captains: () => client.action(refs.captains, {}),
     refreshFlight: () => client.action(refs.refreshFlight, {}),
+    automations: () => client.action(refs.automations, {}),
+    setAutomation: (id, enabled) => client.action(refs.setAutomation, { id, enabled }),
+    runAutomation: (id, requestId) => client.action(refs.runAutomation, { id, requestId }),
     refreshSubtasks: () => client.action(refs.refreshSubtasks, {}),
     startCapyChat: (text, requestId, model) => client.action(refs.startCapyChat, { text, requestId, ...(model ? { model } : {}) }),
     refreshCapyChats: () => client.action(refs.refreshCapyChats, {}),
@@ -768,12 +782,17 @@ export function connectIntegrations(url: string, open: (url: string) => unknown)
         optimisticUpdate: (store) => {
           const cur = store.getQuery(refs.modelDefaults, {});
           if (!cur) return;
-          const agents = { ...cur.agents };
+          const agents = { ...cur.agents }, chats = { ...cur.chats };
           if (k.startsWith('agent:')) {
             if (model) agents[k.slice(6)] = model;
             else delete agents[k.slice(6)];
           }
-          store.setQuery(refs.modelDefaults, {}, { ...cur, agents, ...(k === 'workspace' ? { workspace: model } : {}) });
+          if (k.startsWith('chat:')) {
+            if (model) chats[k.slice(5)] = model;
+            else delete chats[k.slice(5)];
+          }
+          const { chats: _old, ...rest } = cur;
+          store.setQuery(refs.modelDefaults, {}, { ...rest, agents, ...(Object.keys(chats).length ? { chats } : {}), ...(k === 'workspace' ? { workspace: model } : {}) });
         },
       }),
     setCapyProject: (projectId) =>
@@ -795,6 +814,7 @@ export function connectIntegrations(url: string, open: (url: string) => unknown)
         },
       }),
     markAnswered: (id, answered, captainId) => client.action(refs.markAnswered, { id, answered, ...(captainId ? { captainId } : {}) }),
+    clearAsk: (threadId, anchor) => client.mutation(refs.clearAsk, { threadId, anchor }),
     pinCaptain: (id, pinned) =>
       client.mutation(refs.pinCaptain, { id, pinned }, {
         optimisticUpdate: (store) => {
@@ -920,6 +940,25 @@ function useWatch<T>(source: IntegrationsSource | null, name: QueryName, args: R
   const state = useSyncExternalStore(store?.subscribe ?? noSubscribe, store?.get ?? getIdle, store?.get ?? getIdle);
   if (source && state.value !== undefined) last.current = { source, name, value: state.value };
   return state;
+}
+
+/** The zone Home counts days in: the one pinned in Settings, else this device's. */
+export function useHomeZone(source: IntegrationsSource | null): string {
+  const { value } = useWatch<Record<string, string>>(source, 'prefs:get', {});
+  return value?.[ZONE_PREFS.pinned] || deviceZone();
+}
+
+/** Home's open asks (home:waiting); null until read. */
+export const useHomeWaiting = (source: IntegrationsSource | null): HomeAsk[] | null => useWatch<HomeAsk[]>(source, 'home:waiting', {}, true).value ?? null;
+
+/** Your agents' issues closed as done since `from` (home:done); null until read. */
+export const useHomeDone = (source: IntegrationsSource | null, from: number): AgentDone[] | null => useWatch<AgentDone[]>(source, 'home:done', { from }, true).value ?? null;
+
+/** When each of these tasks last went In Progress (home:started), as a map; empty until read. */
+export function useHomeStarted(source: IntegrationsSource | null, tasks: readonly string[]): ReadonlyMap<string, number> {
+  const ids = [...tasks].sort();
+  const { value } = useWatch<{ task: string; at: number }[]>(ids.length ? source : null, 'home:started', { tasks: ids }, true);
+  return useMemo(() => new Map((value ?? []).map((r) => [r.task, r.at])), [value]);
 }
 
 const none: never[] = [];
@@ -1574,6 +1613,19 @@ export function useCaptainSends(id: string): readonly PendingCaptainSend[] {
 
 /** What the app does when a send settles (a haptic, rereading the Captains list). It can run after the chat has closed. */
 export interface CaptainSendOutcome { sent?: () => void; failed?: () => void }
+
+/**
+ * The key a card's answer goes out under (its cardSendKey), or null when an answer under that key is already on its way
+ * or sent, so a second press on the card posts nothing. A failed one gives way: it leaves the chat, and the new answer
+ * goes under a fresh key, since Capy may have kept the failed one's key.
+ */
+export function cardAnswerKey(id: string, card: string): string | null {
+  const was = captainSendsOf(id).find((x) => x.key === card || x.key.startsWith(`${card}-`));
+  if (!was) return card;
+  if (!was.failed) return null;
+  takeBackCaptainSend(id, was.key);
+  return `${card}-${Date.now().toString(36)}`;
+}
 
 /** Draws a message under the Captain's transcript and sends it. */
 export function sendToCaptain(source: IntegrationsSource, id: string, p: PendingCaptainSend, parts: SendParts, outcome: CaptainSendOutcome = {}): Promise<void> {

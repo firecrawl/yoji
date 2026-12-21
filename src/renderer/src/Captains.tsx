@@ -2,16 +2,17 @@
 // you, its recent conversation and a reply box. Kept apart from the agent chats, which have their own
 // states and actions; the Capy API is read by the server (convex/capy.ts).
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, type RefObject, type SetStateAction } from 'react';
-import { answeredLine, CAPTAIN_STATUS, captainNeed, captainUrl, captainWord, faceInitial, FACE_COLORS, foldAgentRuns, quietChat, landingSend, restingLine, restWords, runLabel, runSenders, senderFace, waiting, type AgentFace, type CapyForm, type Captain, type CaptainMessage, type PendingCaptainSend, type Rest } from '../../shared/captains';
+import { answeredLine, CAPTAIN_STATUS, captainNeed, captainUrl, captainWord, faceInitial, FACE_COLORS, foldAgentRuns, quietChat, hideComments, landingSend, restingLine, restWords, runLabel, runSenders, senderFace, waiting, type AgentFace, type CapyForm, type Captain, type CaptainMessage, type PendingCaptainSend, type Rest } from '../../shared/captains';
 import { shipRef } from '../../shared/ship';
-import { askDecision } from '../../shared/ask';
-import { decidedAt, settleCards, shipDecidedAt } from '../../shared/cards';
+import { askDecision, askGroups, type AskRow } from '../../shared/ask';
+import { valueDecision } from '../../shared/valueRequest';
+import { cardSendKey, decidedAt, settleCards, shipDecidedAt } from '../../shared/cards';
 import { DUR, EASE, easeCss } from '../../shared/motion';
 import { captainWaiting } from '../../shared/waiting';
 import { clockTime, timeBreaks } from '../../shared/chatTime';
-import { deliverToCaptain, sendToCaptain, takeBackCaptainSend, useCaptainSends, useFlightFrom, useMarkCaptainRead, type CaptainSendOutcome } from '../../shared/integrations';
+import { cardAnswerKey, deliverToCaptain, sendToCaptain, takeBackCaptainSend, useCaptainSends, useFlightFrom, useMarkCaptainRead, type CaptainSendOutcome } from '../../shared/integrations';
 import { crewLine } from '../../shared/agentsPanel';
-import { followArrived, followRejoin, followScrolled, jumpLabel, nearBottom, startFollow } from '../../shared/chatScroll';
+import { followArrived, followRejoin, followScrolled, nearBottom, startFollow } from '../../shared/chatScroll';
 import { AgentPaneHead, ThinkingIcon } from './agentsUi';
 import { I } from './icons';
 import { chatTaskDraft, getIntegrationsSource, integrationError, openExternal, prefetchCaptain, listAge, useCaptain, useCapyModels, useModelDefaults, type IntegrationsSource } from './integrationsData';
@@ -28,8 +29,10 @@ import { captainDraftKey, useDraft, useDraftFocus } from '../../shared/drafts';
 import { drafts, draftSync, useKeepCaret } from './drafts';
 import { cardDraftKey, focusedCard, useHeldCards, writingIn } from './cardDrafts';
 import { SendLine } from './SendLine';
-import { ModelPicker, useChatModel } from './ModelPicker';
-import { resolveModel, type ModelChoice } from '../../shared/capyModels';
+import { JumpToLatest } from './JumpToLatest';
+import { ModelPicker, useMoveLocalChatModel } from './ModelPicker';
+import { paneLevels, paneSend, paneTarget } from '../../shared/paneModel';
+import type { ModelChoice } from '../../shared/capyModels';
 import { fileKind, fileLabel, fileLink, isMedia, lightboxPages, rememberPreviews, showsThumb, withPreviews, type SentFile } from '../../shared/captainMedia';
 import { chatDriveFiles, inlineVideos, linkedChips, messageScope, openDriveUrl, type DriveFile } from '../../shared/driveFiles';
 import { Folded } from './Folded';
@@ -43,16 +46,19 @@ import { MicButton, useDictation, VoiceStrip } from './voice';
 import { AgentButton } from './AgentButton';
 import { t as tr } from '../../shared/i18n';
 import { useT } from '../../shared/i18n/react';
-import { AskCard as BareAskCard, CardHost, externalIcon, FormCard as BareFormCard, sendIcon, ShipCard as BareShipCard, type CardHostValue } from './cards';
+import { AskCard as BareAskCard, AskGroup as BareAskGroup, CardHost, externalIcon, FormCard as BareFormCard, sendIcon, ShipCard as BareShipCard, ValueCard as BareValueCard, type CardHostValue, type ValueBridge } from './cards';
 
 export { sendIcon };
 
 /** The cards with yoji's own host: its links, its error wording, its drafts and its Markdown. */
-const yojiCards: Partial<CardHostValue> = { openExternal, errorText: integrationError, drafts, Markdown };
+/** Where value cards hand their value: the Mac app's main process, when this window is the Mac app's. */
+const { valueTargets, configureValueStore, signInValueStore, saveValue } = bridge;
+const values: ValueBridge | undefined = valueTargets && configureValueStore && signInValueStore && saveValue ? { targets: valueTargets, configure: configureValueStore, signIn: signInValueStore, save: saveValue } : undefined;
+const yojiCards: Partial<CardHostValue> = { openExternal, errorText: integrationError, drafts, Markdown, ...(values ? { values } : {}) };
 function hosted<P extends object>(Card: (props: P) => ReactElement): (props: P) => ReactElement {
   return (props) => <CardHost value={yojiCards}><Card {...props} /></CardHost>;
 }
-export const ShipCard = hosted(BareShipCard), AskCard = hosted(BareAskCard), FormCard = hosted(BareFormCard);
+export const ShipCard = hosted(BareShipCard), AskCard = hosted(BareAskCard), AskGroup = hosted(BareAskGroup), FormCard = hosted(BareFormCard), ValueCard = hosted(BareValueCard);
 
 export const archiveIcon = (
   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
@@ -63,12 +69,12 @@ export const archiveIcon = (
 
 /** Opens a message's photos and videos in the lightbox at the one clicked; another kind of file opens in its Mac app. */
 /**
- * Scrolls a chat to a message an In flight row opened and flashes it once in the accent, quietly: a soft fill (around a
+ * Scrolls a chat to a message an In flight row opened and flashes it once, quietly: the neutral --flash tint (around a
  * bubble, else the message) that fades over DUR.highlight, with the same tint spread a little past its edges.
  */
 export function flashMessage(el: HTMLElement): void {
   el.scrollIntoView({ block: 'center' });
-  (el.querySelector<HTMLElement>('.ag-bubble') ?? el).animate([{ background: 'var(--acc-soft)', boxShadow: '0 0 0 6px var(--acc-soft)' }, { background: 'transparent', boxShadow: '0 0 0 6px transparent' }], { duration: DUR.highlight, easing: easeCss(EASE.enter) });
+  (el.querySelector<HTMLElement>('.ag-bubble') ?? el).animate([{ background: 'var(--flash)', boxShadow: '0 0 0 6px var(--flash)' }, { background: 'transparent', boxShadow: '0 0 0 6px transparent' }], { duration: DUR.highlight, easing: easeCss(EASE.enter) });
 }
 
 async function openSent(source: IntegrationsSource, captainId: string, files: SentFile[], i: number, show: (s: Shown) => void, captains: readonly Pick<Captain, 'id' | 'name'>[] = []): Promise<void> {
@@ -325,14 +331,14 @@ function AgentNote({ m, to, media, onToggle, seek }: { m: CaptainMessage; to: Ag
   useEffect(() => {
     if (seek === m.id) setOpen(true);
   }, [seek, m.id]);
-  const from = senderFace(m);
+  const from = senderFace(m), text = hideComments(m.text);
   return (
     <div className="cap-agent" data-msg={m.id}>
       <button type="button" className="cap-agent-h" aria-expanded={open} aria-label={t('agents.captain.noteTo', { from: from.name, to: to.name })} onClick={() => (setOpen(!open), onToggle?.())}>
         <span className="cap-who"><MiniFace f={from} /><b>{from.name}</b><i>→</i><MiniFace f={to} /><b>{to.name}</b></span>
-        {open ? null : <span className="cap-agent-t">{m.text.split('\n').find((l) => l.trim()) ?? m.files?.map((f) => f.name).join(', ')}</span>}
+        {open ? null : <span className="cap-agent-t">{text.split('\n').find((l) => l.trim()) ?? m.files?.map((f) => f.name).join(', ')}</span>}
       </button>
-      {open ? <Markdown className="ag-text" text={m.text} refs drive={driveOf(m, media)} /> : null}
+      {open && text ? <Markdown className="ag-text" text={text} refs drive={driveOf(m, media)} /> : null}
       {open ? <ChatFiles files={filesOf(m, media)} {...media} start /> : null}
     </div>
   );
@@ -410,11 +416,6 @@ export function RestLine({ rest, lines }: { rest: Rest; lines?: ReadonlyMap<stri
   );
 }
 
-/** The pill a chat scrolled up shows: back to the newest, with how many arrived meanwhile. */
-export function JumpToLatest({ unseen, onJump }: { unseen: number; onJump: () => void }): ReactElement {
-  return <div className="cap-jump-wrap"><button type="button" className="cap-jump" onClick={onJump}>{jumpLabel(unseen)}<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 2v6M2.5 5.5 5 8l2.5-2.5" /></svg></button></div>;
-}
-
 /** How near the top of a Captain's chat (px) scrolling loads earlier messages. */
 const EARLIER_AT = 240;
 
@@ -430,14 +431,14 @@ const EARLIER_AT = 240;
 function usePaneModel(id: string, thread: boolean, source: IntegrationsSource) {
   const t = useT();
   const defaults = useModelDefaults(), { list } = useCapyModels();
-  const [chat, setChat] = useChatModel(id);
-  const agent = thread ? null : (defaults?.agents[id] ?? null), workspace = defaults?.workspace ?? null;
+  useMoveLocalChatModel(id, thread, defaults, source.setModelDefault);
+  const { value, inherit } = paneLevels(defaults, id, thread);
   return {
     caption: t(thread ? 'agents.captain.modelThisChat' : 'agents.captain.modelAgentDefault'),
-    value: thread ? chat : agent,
-    inherit: { workspace },
-    change: (model: ModelChoice | null) => (thread ? setChat(model) : void source.setModelDefault?.(`agent:${id}`, model).catch((e: unknown) => toast(integrationError(e), false, 'error'))),
-    send: (): { model?: ModelChoice } => (list ? { model: resolveModel({ chat: thread ? chat : null, agent, workspace, list }).choice } : {}),
+    value,
+    inherit,
+    change: (model: ModelChoice | null) => void source.setModelDefault?.(paneTarget(id, thread), model).catch((e: unknown) => toast(integrationError(e), false, 'error')),
+    send: (): { model?: ModelChoice } => (list ? { model: paneSend(list, defaults, id, thread) } : {}),
   };
 }
 
@@ -591,14 +592,17 @@ export function CaptainPane({ id, fallback, source, onChanged, via, thread = fal
    * (keep) leaves the chat where it is, even at the end, so the card settles in place and the rows below only follow
    * its height; the reply shows up under them without a scroll.
    */
-  const answerCaptain = async (body: string, hold = false) => {
+  const answerCaptain = async (body: string, hold = false, card?: string) => {
+    const key = card ? cardAnswerKey(id, card) : crypto.randomUUID();
+    if (!key) return;
     keep.current = hold;
     place.release();
     if (!hold) follow.current = followRejoin(follow.current);
-    const p: PendingCaptainSend = { text: body, key: crypto.randomUUID(), at: Date.now(), sent: false, before: view?.messages.filter((m) => m.mine).map((m) => m.id) ?? [] };
+    const p: PendingCaptainSend = { text: body, key, at: Date.now(), sent: false, before: view?.messages.filter((m) => m.mine).map((m) => m.id) ?? [] };
     void sendToCaptain(source, id, p, { files: [], ups: [], ...models.send() }, outcome(p.key));
   };
-  const answerCard = (body: string) => answerCaptain(body, true);
+  /** Answers a card under one key per card (cardSendKey), so two presses never post two answers. */
+  const answerCard = (messageId: string, card: string) => (body: string) => answerCaptain(body, true, cardSendKey(id, messageId, card));
   /** Answers a crew thread's form with a message to that thread; Capy clears its waiting-on-you once it lands, and both lists reread. */
   const answerCrew = (threadId: string) => async (body: string) => {
     await source.sendCaptain(threadId, body, crypto.randomUUID());
@@ -670,7 +674,7 @@ export function CaptainPane({ id, fallback, source, onChanged, via, thread = fal
   const crewForms = useHeldCards(new Map((view?.crew ?? []).flatMap((t) => (t.form ? [[t.id, { id: t.id, title: t.title, form: t.form }] as const] : []))), (k) => writingIn(formDraft(`crew:${k}`)));
   const formCard = (k: string): ReactElement | null => {
     const f = forms.cards.get(k);
-    return f ? <FormCard form={f} url={captainUrl(id)} answer={answerCaptain} draft={formDraft(k)} held={forms.held(k)} onDismiss={redraw} /> : null;
+    return f ? <FormCard form={f} url={captainUrl(id)} answer={(body) => answerCaptain(body, false, f.decision ? cardSendKey(id, k, `decision:${f.decision.key}`) : undefined)} draft={formDraft(k)} held={forms.held(k)} onDismiss={redraw} /> : null;
   };
   const shown = all.slice(win.start, win.end), before = all[win.start - 1];
   const breaks = timeBreaks([...(before ? [before.at] : []), ...shown.map((m) => m.at)], Date.now()).slice(before ? 1 : 0);
@@ -738,7 +742,7 @@ export function CaptainPane({ id, fallback, source, onChanged, via, thread = fal
               </Fragment>
             );
           }
-          const m = item.m, label = breakAt.get(m.id);
+          const m = item.m, label = breakAt.get(m.id), shown = hideComments(m.text);
           return (
             <Fragment key={m.id}>
               {label ? <TimeBreak label={label} /> : null}
@@ -749,15 +753,21 @@ export function CaptainPane({ id, fallback, source, onChanged, via, thread = fal
               ) : m.qa ? (
                 <div className="ag-you"><Answer qa={m.qa} /></div>
               ) : m.mine ? (
-                <div className="ag-you" data-msg={m.id} data-place={m.id}>{m.text ? <div className="ag-bubble" dir="auto"><Folded text={m.text} render={withChannelChips} /></div> : null}<ChatFiles files={withPreviews(m)} source={source} captainId={id} onShow={setShownMedia} /><MessageActions source={source} text={m.text} author="You" chat={here} at={m.at} /></div>
+                <div className="ag-you" data-msg={m.id} data-place={m.id}>{shown ? <div className="ag-bubble" dir="auto"><Folded text={shown} render={withChannelChips} /></div> : null}<ChatFiles files={withPreviews(m)} source={source} captainId={id} onShow={setShownMedia} /><MessageActions source={source} text={m.text} author="You" chat={here} at={m.at} /></div>
               ) : (
                 <div className="ag-msg" data-msg={m.id} data-place={m.id}>
                   <MessageActions source={source} text={m.text} author={c?.name ?? 'Captain'} chat={here} at={m.at} />
-                  <div className="ag-msg-b">{m.text ? <Markdown className="ag-text" text={m.text} refs drive={driveOf(m, media)} /> : null}<ChatFiles files={filesOf(m, media)} {...media} start /></div>
+                  <div className="ag-msg-b">{shown ? <Markdown className="ag-text" text={shown} refs drive={driveOf(m, media)} /> : null}<ChatFiles files={filesOf(m, media)} {...media} start /></div>
                 </div>
               )}
-              {m.ships?.map((x) => <ShipCard key={shipRef(x)} ship={x} sends={pending} answer={answerCard} retry={retryCard} at={shipDecidedAt(all, row.get(m.id)!, x)} onToggle={keepPlace} />)}
-              {m.asks?.map((x) => <AskCard key={x.key} ask={x} sends={pending} answer={answerCard} retry={retryCard} at={x.state === 'closed' || x.state === 'replaced' ? x.closedAt : decidedAt(all, row.get(m.id)!, (t) => askDecision(t, x) !== null || t === x.said)} onToggle={keepPlace} media={media} draft={formDraft(`ask:${x.key}`)} />)}
+              {m.ships?.map((x) => <ShipCard key={shipRef(x)} ship={x} sends={pending} answer={answerCard(m.id, `ship:${shipRef(x)}`)} retry={retryCard} at={shipDecidedAt(all, row.get(m.id)!, x)} onToggle={keepPlace} />)}
+              {askGroups(m.asks ?? []).map((g) => {
+                const at = (x: AskRow) => (x.state === 'closed' || x.state === 'replaced' ? x.closedAt : decidedAt(all, row.get(m.id)!, (t) => askDecision(t, x) !== null || t === x.said));
+                if (g.length > 1) return <AskGroup key={`group:${g[0]!.key}`} asks={g} sends={pending} answer={(k) => answerCard(m.id, `ask:${k}`)} retry={retryCard} at={at} onToggle={keepPlace} media={media} draft={(k) => formDraft(`ask:${k}`)} />;
+                const x = g[0]!;
+                return <AskCard key={x.key} ask={x} sends={pending} answer={answerCard(m.id, `ask:${x.key}`)} retry={retryCard} at={at(x)} onToggle={keepPlace} media={media} draft={formDraft(`ask:${x.key}`)} />;
+              })}
+              {m.values?.map((x) => <ValueCard key={x.key} row={x} sends={pending} answer={answerCard(m.id, `value:${x.key}`)} retry={retryCard} at={decidedAt(all, row.get(m.id)!, (t) => valueDecision(t, x) !== null)} onToggle={keepPlace} />)}
               {formCard(`reply:${m.id}`)}
             </Fragment>
           );
@@ -765,7 +775,7 @@ export function CaptainPane({ id, fallback, source, onChanged, via, thread = fal
         {quiet && c ? <QuietNote face={to} latest={view?.latest ?? null} crew={all.length > 0} /> : null}
         {pending.map((p) => (
           <div key={p.key} className="ag-you">
-            {p.text ? <div className="ag-bubble" dir="auto"><Folded text={p.text} render={withChannelChips} /></div> : null}
+            {hideComments(p.text) ? <div className="ag-bubble" dir="auto"><Folded text={hideComments(p.text)} render={withChannelChips} /></div> : null}
             <ChatFiles files={p.files?.map((f) => ({ name: f.name, mediaType: f.type, preview: f.preview }))} source={source} captainId={id} onShow={setShownMedia} />
             <SendLine send={p.failed ? { state: 'failed', error: p.failed, retry: () => void deliverToCaptain(source, id, p.key, outcome(p.key)), edit: () => editFailed(p) } : { state: p.sent ? 'sent' : p.waiting ? 'waiting' : 'sending' }} />
           </div>
@@ -774,7 +784,7 @@ export function CaptainPane({ id, fallback, source, onChanged, via, thread = fal
         {answered && !working && c ? <div className="ag-wait ag-rest" role="status" title={t('agents.captain.answeredHint')}><ThinkingIcon size={14} /><span>{answeredLine(c)}</span></div> : null}
         {waitLine === 'wait' ? <div className="ag-wait" role="status"><ThinkingIcon size={14} live /><span className="ag-shimmer">{t('agents.captain.working')}</span></div>
         : waitLine === 'rest' && rest ? <RestLine rest={rest} lines={crewLines} /> : null}
-        {held !== null ? <JumpToLatest unseen={held} onJump={jump} /> : null}
+        <JumpToLatest held={held} onJump={jump} />
       </div>
       <CaptainComposer id={id} draftKey={draftKey} box={box} ups={ups} block={block} models={models} send={send} tagsRef={tagsRef} />
       <AgentButton />

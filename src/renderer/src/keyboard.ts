@@ -104,6 +104,7 @@ function onKeyDown(e: KeyboardEvent) {
     }
     if (ui.picked.length) return clearPicks();
     if (ui.page === 'task') return leaveTask();
+    if (ui.page === 'home' && ui.homeOpen) return setUI({ homeOpen: null });
     if (ui.sel) setUI({ sel: null });
     return;
   }

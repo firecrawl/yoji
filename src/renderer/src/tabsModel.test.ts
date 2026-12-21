@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { activeRoute, addRoute, backRoute, carryViews, closeTab, createTabsStore, dragSlot, duplicateTab, newTab, restoreViews, serializeViews, TAB_VIEWS_STORAGE_KEY, initialTabs, moveTab, openRoute, openTaskRoute, parseRoute, restoreTabs, routeKey, selectTab, serializeTabs, stripKeyTarget, tabAt, tabShortcut, TABS_STORAGE_KEY, type TabRoute, type TabsState } from './tabsModel';
+import { activeRoute, addRoute, backRoute, carryViews, closeTab, createTabsStore, dragSlot, movedSection, duplicateTab, newTab, restoreViews, serializeViews, TAB_VIEWS_STORAGE_KEY, initialTabs, moveTab, openRoute, openTaskRoute, parseRoute, restoreTabs, routeKey, selectTab, serializeTabs, stripKeyTarget, tabAt, tabDragStep, tabShortcut, TABS_STORAGE_KEY, type TabRoute, type TabsState } from './tabsModel';
 import { CANVAS } from '../../shared/canvasAgent';
 
 const routes: TabRoute[] = [{ kind: 'tasks' }, { kind: 'cal' }, { kind: 'project', id: 'p1' }, { kind: 'documents' }, { kind: 'document', id: 'd1' }];
@@ -146,6 +146,27 @@ describe('tab persistence', () => {
     expect(listener).toHaveBeenCalledTimes(4);
   });
 
+  it('turns a saved Automations tab into the Settings tab, opened at Automations, and keeps it active', () => {
+    const raw = JSON.stringify({ version: 1, tabs: [{ kind: 'tasks' }, { kind: 'automations' }, { kind: 'cal' }], active: 'automations' });
+    expect(restoreTabs(raw)).toEqual({ tabs: [{ kind: 'tasks' }, { kind: 'settings' }, { kind: 'cal' }], active: 'settings' });
+    expect(movedSection(raw)).toBe('automations');
+    const store = createTabsStore({ getItem: (key) => (key === TABS_STORAGE_KEY ? raw : null), setItem: () => {} });
+    expect(store.getState().active).toBe('settings');
+    expect(store.movedSection).toBe('automations');
+  });
+
+  it('folds Automations copies into a Settings tab already open, keeping its place', () => {
+    const raw = JSON.stringify({ version: 1, tabs: [{ kind: 'settings' }, { kind: 'automations', copy: 2 }, { kind: 'automations' }, { kind: 'task', id: 't1', from: { kind: 'automations' } }], active: 'automations~2' });
+    expect(restoreTabs(raw)).toEqual({ tabs: [{ kind: 'settings' }, { kind: 'task', id: 't1', from: { kind: 'settings' } }], active: 'settings' });
+  });
+
+  it('leaves Settings where it was when no Automations tab was saved', () => {
+    const raw = serializeTabs(allTabs());
+    expect(movedSection(raw)).toBeNull();
+    expect(createTabsStore({ getItem: () => raw, setItem: () => {} }).movedSection).toBeNull();
+    for (const bad of [null, 'broken', '{"tabs":{}}', '{"tabs":[{"kind":"toString"}]}']) expect(movedSection(bad)).toBeNull();
+  });
+
   it('keeps navigation working when storage is inaccessible or full', () => {
     const store = createTabsStore({ getItem: () => { throw Error('blocked'); }, setItem: () => { throw Error('full'); } });
     store.open({ kind: 'cal' });
@@ -285,6 +306,27 @@ describe('dragging a tab to a slot', () => {
     expect(dragSlot(lefts, widths, 0, 5000)).toEqual({ dx: 216, to: 2 });
     expect(dragSlot(lefts, widths, 2, -5000)).toEqual({ dx: -lefts[2], to: 0 });
     expect(dragSlot(lefts, widths, 0, 60).to).toBe(1);
+  });
+});
+
+describe('ending a tab drag', () => {
+  const at = (type: string, buttons: number, pointerId = 1) => tabDragStep(1, { type, pointerId, buttons });
+
+  it('follows moves with the button held, and lets go on the release', () => {
+    expect(at('pointermove', 1)).toBe('move');
+    expect(at('pointerup', 0)).toBe('drop');
+    expect(at('pointercancel', 0)).toBe('cancel');
+  });
+
+  it('treats a move with the button up, or a new press, as a release the page never saw', () => {
+    expect(at('pointermove', 0)).toBe('drop');
+    expect(at('pointermove', 2)).toBe('drop');
+    expect(at('pointerdown', 1)).toBe('drop');
+  });
+
+  it('ignores other pointers', () => {
+    expect(at('pointermove', 0, 2)).toBeNull();
+    expect(at('pointerup', 0, 2)).toBeNull();
   });
 });
 

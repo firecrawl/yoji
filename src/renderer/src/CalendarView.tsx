@@ -1,13 +1,13 @@
 // The calendar, ported from renderCal(), blocksHtml() and blockHtml().
 import { liveQuery } from './splitBridge';
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
-import { anytimeSubtasks, anytimeTasks, blockTasks, FULL_RANGE_MIN, rangeTitle, viewTitles } from '../../shared/calendar';
+import { anytimeSubtasks, anytimeTasks, blockTasks, FULL_RANGE_MIN, rangeTitle, viewTitles, weekSpan } from '../../shared/calendar';
 import { locale } from '../../shared/i18n';
 import type { DayEvent, ExternalEvent } from '../../shared/integrations';
 import { byStartThenLongest, layoutTogether, type Placed } from '../../shared/layout';
 import { capitalize, dkey, dow, hm, hourLabel, isoWeek, longWeekdayMonthDay, monthYear, nowMin, blockTime, todayKey, weekdayName } from '../../shared/time';
 import type { Session } from '../../shared/types';
-import { goToday, HOUR, openQuick, setCalView, shiftView, visDays } from './actions';
+import { goToday, HOUR, openQuick, setCalView, setWeekDays, shiftView, visDays } from './actions';
 import { TryAgain, useLoadState } from './Connection';
 import { useModel } from './data';
 import { onGridDoubleClick, onGridPointerDown, startTaskDrag } from './drag';
@@ -107,7 +107,7 @@ function DayItems({ day, external }: { day: string; external: readonly ExternalE
   const mv = ui.moving;
   const placed = useMemo(() => {
     const items: Item[] = [
-      ...m.sessions.filter((s) => s.day === day).map((s) => ({ start: s.start, end: s.end, s })),
+      ...m.calendarSessions.filter((s) => s.day === day).map((s) => ({ start: s.start, end: s.end, s })),
       ...eventsForDay(external, day).map((x) => ({ start: x.start, end: x.end, x })),
     ].sort(byStartThenLongest);
     return layoutTogether(items, (it) => 'x' in it);
@@ -155,6 +155,22 @@ export function CalendarView({ loading = false }: { loading?: boolean }): ReactE
   const external = useCalendarEvents(dkey(first), dkey(last)).events;
 
   const calRef = useRef<HTMLDivElement>(null), viewRef = useRef<HTMLElement>(null);
+  const [, setSpan] = useState(7);
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const fit = () => {
+      if (!view.clientWidth) return;
+      const sc = view.querySelector<HTMLElement>('.scroll'), gutter = sc ? sc.offsetWidth - sc.clientWidth : 0;
+      const n = weekSpan(view.clientWidth - (parseFloat(getComputedStyle(view).getPropertyValue('--gut')) || 58) - gutter);
+      setWeekDays(n);
+      setSpan(n);
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(view);
+    fit();
+    return () => ro.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const cal = calRef.current, sc = cal?.querySelector<HTMLElement>('.scroll');
     if (!cal || !sc) return;
@@ -171,7 +187,7 @@ export function CalendarView({ loading = false }: { loading?: boolean }): ReactE
   }, []);
 
   return (
-    <section className="view" ref={viewRef}>
+    <section className="view calv" ref={viewRef}>
       <CalendarCard root={viewRef} external={external} />
       <div className="vh">
         <span className="vt steady">
@@ -230,7 +246,7 @@ export function CalendarView({ loading = false }: { loading?: boolean }): ReactE
         </div>
       ) : null}
       {ui.calView === 'month' ? <MonthView days={days} month={new Date(ui.anchor).getMonth()} external={external} /> : <div className="calwrap" aria-busy={shown === 'loading' || undefined}>
-        <div className="cal" ref={calRef} style={{ '--days': days.map((d) => (we(d) ? 'minmax(0,.55fr)' : 'minmax(0,1fr)')).join(' ') } as CSSProperties}>
+        <div className="cal" ref={calRef} style={{ '--days': days.map((d) => (we(d) ? 'minmax(var(--we-min,104px),var(--we-fr,.55fr))' : 'minmax(0,1fr)')).join(' ') } as CSSProperties}>
           <div className="dhead">
             <div className="gut">
               <button className="newbtn" title={`${tr('calendar.newTask')}  N`} onClick={() => openQuick()}>

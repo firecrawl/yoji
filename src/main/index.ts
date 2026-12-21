@@ -7,13 +7,17 @@ import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import { showAcknowledgements } from './acknowledgements';
 import { fileOpener, isMarkdownFile, OpenedFiles, readMarkdown, saveMarkdown, watchMarkdown } from './markdownFiles';
-import type { ConfigState, ConnectAnswer, FlightRoom, NavEvent, SignInResult, YojiConfig } from '../shared/bridge';
+import type { ConfigState, ConnectAnswer, FlightRoom, NavEvent, SignInResult, SplitMenuState, YojiConfig } from '../shared/bridge';
 import { tasksScopeFrom, trayState, type TrayIcon } from '../shared/menubar';
 import type { TasksScope } from '../shared/tasksModel';
 import { chatKey } from '../shared/agents';
 import { canvasChatRef } from '../shared/canvasLink';
 import type { Model } from '../shared/model';
-import { isFirstRun, loadSettings, saveSettings, secretsInFile, settings } from './config';
+import { isFirstRun, loadSettings, saveSettings, secretsInFile, settings, writeWhole } from './config';
+import { readFileSync } from 'node:fs';
+import { secureValues } from './secureValues';
+import { mainExtensions } from './valueStore';
+import type { ValueInput } from '../shared/valueRequest';
 import { formatTag, resolveLanguage, setLanguage, t, type LanguagePref } from '../shared/i18n';
 
 /** Menus and notifications in the Language setting's language, or for System in the Mac's own. */
@@ -40,6 +44,7 @@ import { setAutostart } from './autostart';
 import { registerShortcut } from './shortcut';
 import { badgeImage, pieIcon, quietImage, tintedGlyph } from './trayIcon';
 import { restartToUpdate, watchBuild, watchesBuild } from './bundle';
+import { storageFlusher } from './storageFlush';
 import { startUpdates, updatesOn } from './updates';
 import { appIcon, broadcast, closeWindows, fitFlight, fitWindow, hideDrop, hideQuick, isMain, isQuick, openWindows, paintWindows, readStorage, reloadPages, setPartition, setTaskbarBadge, showMain, showQuick, toggleDrop, warmWindows } from './windows';
 
@@ -338,7 +343,16 @@ function editAction(action: 'undo' | 'redo') {
   };
 }
 
+/** View → Exit Split View, as the main window's split view last reported it (Split.tsx). */
+let splitMenu: SplitMenuState = 'hidden';
+const SPLIT_MENU: readonly SplitMenuState[] = ['hidden', 'disabled', 'enabled'];
+
 function buildMenu(): void {
+  // On Windows and Linux the window handles ⌥⌘\ itself (Split.tsx), so a backslash typed with AltGr never ends a split.
+  const exitSplit: MenuItemConstructorOptions[] = splitMenu === 'hidden' ? [] : [
+    { label: t('shell.menu.exitSplit'), accelerator: 'Alt+CommandOrControl+\\', registerAccelerator: mac, enabled: splitMenu === 'enabled', click: (_item, base) => { if (base instanceof BrowserWindow && isMain(base)) base.webContents.send('nav', { type: 'unsplit' } satisfies NavEvent); } },
+    { type: 'separator' },
+  ];
   const template: MenuItemConstructorOptions[] = [
     {
       label: 'yoji',
@@ -368,7 +382,7 @@ function buildMenu(): void {
         { role: 'selectAll', label: t('shell.menu.selectAll') },
       ],
     },
-    { label: t('shell.menu.view'), submenu: [{ role: 'reload', label: t('shell.menu.reload') }, ...(devToolsAllowed ? ([{ role: 'toggleDevTools' }] satisfies MenuItemConstructorOptions[]) : []), { type: 'separator' }, { role: 'togglefullscreen', label: t('shell.menu.fullScreen') }] },
+    { label: t('shell.menu.view'), submenu: [...exitSplit, { role: 'reload', label: t('shell.menu.reload') }, ...(devToolsAllowed ? ([{ role: 'toggleDevTools' }] satisfies MenuItemConstructorOptions[]) : []), { type: 'separator' }, { role: 'togglefullscreen', label: t('shell.menu.fullScreen') }] },
     { role: 'windowMenu', label: t('shell.menu.window') },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -521,10 +535,46 @@ ipcOn('win:resize', (e, h: number) => {
   if (w && typeof h === 'number' && Number.isFinite(h)) fitWindow(w, h);
 });
 
+ipcOn('menu:split', (e, state: SplitMenuState) => {
+  if (!isMain(BrowserWindow.fromWebContents(e.sender)) || !SPLIT_MENU.includes(state) || state === splitMenu) return;
+  splitMenu = state;
+  buildMenu();
+});
+
 ipcOn('win:flight', (e, room: FlightRoom | null) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (w && isMain(w) && (room === null || (Number.isFinite(room?.min) && Number.isFinite(room?.want)))) fitFlight(w, room);
 });
+
+const flushStorage = storageFlusher();
+ipcOn('storage:flush', (e) => flushStorage(e.sender.session));
+
+/* ---------- Value requests ---------- */
+
+// A value request card's value comes here and goes only to the build's secret store and, as a SHA-256, to a route token
+// on this Mac's deployment (secureValues.ts). The card's window must be the active account's, like auth:token.
+const valueStoreFile = () => join(app.getPath('userData'), 'value-store.json');
+const values = secureValues({
+  store: mainExtensions.valueStore?.() ?? null,
+  setRouteToken: async (name, sha256) => {
+    const client = dataClient();
+    if (!client) throw new Error('yoji isn\'t connected to its deployment.');
+    await client.mutation(api.routeTokens.set, { name, sha256 });
+  },
+  readConfig: () => {
+    try {
+      const v = JSON.parse(readFileSync(valueStoreFile(), 'utf8')) as unknown;
+      return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  },
+  writeConfig: (c) => writeWhole(valueStoreFile(), JSON.stringify(c, null, 2), 0o600),
+});
+ipcHandle('values:targets', () => values.targets());
+ipcHandle('values:configure', (_e, fields: Record<string, string>) => values.configure(fields));
+ipcHandle('values:signIn', () => values.signIn());
+ipcHandle('values:save', (e, input: ValueInput) => (e.sender.session === storageOf(activePartition()) ? values.save(input) : Promise.resolve({ placed: {}, error: 'Switch to this account first.' })));
 
 /* ---------- Markdown files ---------- */
 

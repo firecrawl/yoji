@@ -1,5 +1,5 @@
 // The main window.
-import { useEffect, type CSSProperties, type ReactElement } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
 import { afterRender, handleNav, loadAnchor, rollToday, savedAnchor } from './actions';
 import { CalendarView } from './CalendarView';
 import { useConfig } from './config';
@@ -13,8 +13,8 @@ import { warmTask, watchTaskIntent } from './taskWarmup';
 import { watchImageSizes } from './imageSizes';
 import { Tabs, getTabsState, goBack, openTab, openTask, setTabView, type TabRoute } from './Tabs';
 import { activeRoute, routeKey, type PageRoute, type TabView } from './tabsModel';
-import { SplitView } from './Split';
-import { liveQuery, setLiveTab, useSplitBeta } from './splitBridge';
+import { SplitView, TabMenu } from './Split';
+import { liveQuery, setLiveTab } from './splitBridge';
 import { heldReveal, heldScroll, holdReveal, holdScroll, leaveList, returnToList } from './listReturn';
 import { Detail } from './Detail';
 import { Inbox } from './Inbox';
@@ -36,6 +36,7 @@ import { Sidebar } from './Sidebar';
 import { SideRail } from './SideRail';
 import { NO_FILTERS, getUI, openSettings, setUI, toast, toggleFlight, toggleSidebar, useUI, type UI } from './store';
 import { TasksView } from './TasksView';
+import { Home } from './Home';
 import { SignInNotices } from './SignInNotices';
 import { Toasts } from './Toasts';
 import { Peek } from './Peek';
@@ -58,7 +59,8 @@ const heldFaces = new Map<string, HTMLImageElement>();
 
 export function App(): ReactElement {
   const ui = useUI(), conn = useConn(), cfg = useConfig();
-  const docs = useDocuments(), chats = [...useFavoriteTabChats(), ...useTabChats()], panel = useFlightRoom(), splitBeta = useSplitBeta();
+  const docs = useDocuments(), chats = [...useFavoriteTabChats(), ...useTabChats()], panel = useFlightRoom();
+  const [tabMenuAt, setTabMenuAt] = useState<{ tabKey: string; x: number; y: number } | null>(null);
   const Documents = documentsModule.use()?.Documents;
   useEffect(() => {
     const id = requestIdleCallback(() => void Promise.all([documentsModule.preload(), taskNotesModule.preload(), taskActivityModule.preload()]), { timeout: 2000 });
@@ -136,7 +138,7 @@ export function App(): ReactElement {
     else if (!id && route.kind === 'task') goBack();
   }, [ui.detail]);
 
-  const page = (ui: UI): ReactElement => ui.page === 'task' ? (conn.ready ? <Detail /> : <section className="view" />) : ui.page === 'inbox' ? <Inbox onOpenSettings={() => openSettings('integrations')} /> : ui.page === 'agents' ? <Agents /> : ui.page === 'chat' ? (ui.chat ? <Conversation key={ui.chat} id={ui.chat} /> : <section className="view" />) : ui.page === 'documents' ? (Documents ? <Documents selectedDocumentId={ui.document} onOpenDocument={openDocument} onDocumentDeleted={() => openTab({ kind: 'documents' })} /> : <section className="view" />) : ui.page === 'settings' ? <Settings /> : ui.page === 'tasks' ? <TasksView loading={!conn.ready} /> : <CalendarView loading={!conn.ready} />;
+  const page = (ui: UI): ReactElement => ui.page === 'home' ? <Home loading={!conn.ready} /> : ui.page === 'task' ? (conn.ready ? <Detail /> : <section className="view" />) : ui.page === 'inbox' ? <Inbox onOpenSettings={() => openSettings('integrations')} /> : ui.page === 'agents' ? <Agents /> : ui.page === 'chat' ? (ui.chat ? <Conversation key={ui.chat} id={ui.chat} /> : <section className="view" />) : ui.page === 'documents' ? (Documents ? <Documents selectedDocumentId={ui.document} onOpenDocument={openDocument} onDocumentDeleted={() => openTab({ kind: 'documents' })} /> : <section className="view" />) : ui.page === 'settings' ? <Settings /> : ui.page === 'tasks' ? <TasksView loading={!conn.ready} /> : <CalendarView loading={!conn.ready} />;
 
   if (inElectron && showsFirstRun(cfg)) return <FirstRun />;
   if (needsSetup(cfg, conn)) return <Setup error={conn.error} />;
@@ -145,10 +147,10 @@ export function App(): ReactElement {
       <Sidebar />
       <SideRail hidden={ui.sideHidden} />
       <div className="frame">
-        <Tabs documents={docs.documents} chats={chats} shortcutsEnabled={!ui.layers.length} sidebarHidden={ui.sideHidden} onToggleSidebar={toggleSidebar} flightOpen={flight} onToggleFlight={ui.flightOffered ? toggleFlight : undefined} onNavigate={navigate} />
+        <Tabs documents={docs.documents} chats={chats} shortcutsEnabled={!ui.layers.length} sidebarHidden={ui.sideHidden} onToggleSidebar={toggleSidebar} flightOpen={flight} onToggleFlight={ui.flightOffered ? toggleFlight : undefined} onNavigate={navigate} onTabMenu={(key, x, y) => setTabMenuAt({ tabKey: key, x, y })} />
         <div className="cards">
           <main className="panel" ref={panel}>
-            <div className="views">{splitBeta ? <SplitView page={page} paneUI={paneUI} /> : page(ui)}</div>
+            <div className="views"><SplitView page={page} paneUI={paneUI} /></div>
           </main>
           {flight ? <InFlight /> : null}
           <AgentColumn open={ui.agent && !ui.agentMin}>
@@ -157,6 +159,7 @@ export function App(): ReactElement {
         </div>
       </div>
       {ui.agent && ui.agentMin ? <AgentPill /> : null}
+      {tabMenuAt ? <TabMenu {...tabMenuAt} onClose={() => setTabMenuAt(null)} /> : null}
       <Layers />
       <AccountLayer />
       {ui.sideHidden ? <ConnectionLine floating /> : null}

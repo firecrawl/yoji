@@ -32,7 +32,8 @@ import { Folded } from './Folded';
 import { Markdown } from './Markdown';
 import { useStickToBottom } from './autoGrow';
 import { placeFor, useChatPlace } from './chatPlace';
-import { archiveIcon as clearIcon, CaptainPane, CaptainRow, flashMessage, JumpToLatest, MessageActions, TimeBreak } from './Captains';
+import { JumpToLatest } from './JumpToLatest';
+import { archiveIcon as clearIcon, CaptainPane, CaptainRow, flashMessage, MessageActions, TimeBreak } from './Captains';
 import { followArrived, followRejoin, followScrolled, nearBottom, startFollow } from '../../shared/chatScroll';
 import type { TabChat } from './Tabs';
 import { captainUrl, type Captain } from '../../shared/captains';
@@ -940,7 +941,7 @@ export function ChatPane({ chat, source, via, archived, onArchive, onPin, extra 
           </div>
         ) : null}
         {waiting ? <div className="ag-wait" role="status"><ThinkingIcon size={14} live /><span className="ag-shimmer">{connected ? t('agents.list.working') : waitingLine()}</span>{tail?.kind === 'working' ? <span className="ag-elapsed">{elapsed(tail.since, now)}</span> : null}</div> : null}
-        {held !== null ? <JumpToLatest unseen={held} onJump={jump} /> : null}
+        <JumpToLatest held={held} onJump={jump} />
       </div>
       <Reply key={chatKeyOf(chat.latest)} item={chat.latest} mine={sentTexts(chat)} source={source} sends={sends} restore={editing} onRestored={() => setEditing(null)} />
       <AgentButton />

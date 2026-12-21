@@ -37,7 +37,7 @@ function useLiveText(id: string, value: string): [string, (v: string) => void, R
 
 export { openSubtask } from './TaskSubtasks';
 
-const FROM: Record<string, Key> = { tasks: 'tasks.title', cal: 'tasks.place.calendar', inbox: 'tasks.place.inbox', documents: 'tasks.place.documents', document: 'tasks.place.document' };
+const FROM: Record<string, Key> = { home: 'home.title', tasks: 'tasks.title', cal: 'tasks.place.calendar', inbox: 'tasks.place.inbox', documents: 'tasks.place.documents', document: 'tasks.place.document' };
 
 /** Where the task sits in the list it was opened from (the rows j and k step through), or null when it isn't in that list. */
 function usePlace(id: string | undefined): { n: number; total: number } | null {

@@ -4,6 +4,7 @@
 import { capyWeb } from './config';
 import { shipAsks, shipReply, stripShip, type ShipAsk, type ShipRow } from './ship';
 import { ASK_OPTIONS_MAX, askMarkers, stripAsk, type AskRow, type CardClose } from './ask';
+import { stripValue, type ValueRow } from './valueRequest';
 import { t } from './i18n';
 
 export type CaptainStatus = 'working' | 'waiting' | 'idle' | 'failed' | 'archived';
@@ -50,10 +51,14 @@ export interface AgentFace { name: string; color: string; avatar?: Captain['avat
 
 /**
  * One transcript entry. `mine` is a message you wrote. `from` names the agent that sent a message to the Captain
- * (another thread or Captain) as "Sender → Captain", `sender` is that agent's face and `senderId` its thread id; `qa` is
- * your answer to a question the Captain asked, as question and answer pairs.
+ * (another thread or Captain) as "Sender → Captain" and `sender` is that agent's face. `senderId` is the thread id of
+ * whoever wrote any message that isn't yours: the Captain's own id on its messages and forms, which carry no `from`.
+ * `qa` is your answer to a question the Captain asked, as question and answer pairs.
  */
-export interface CaptainMessage { id: string; mine: boolean; text: string; at: number; key?: string; from?: string; sender?: AgentFace; senderId?: string; qa?: { q: string; a: string }[]; files?: CaptainAttachment[]; form?: CapyForm; ships?: ShipRow[]; asks?: AskRow[]; closes?: CardClose[] }
+/** What capy:send answers: the id the message is listed under, and whether a retry with the same clientKey found it already sent. */
+export interface CaptainSent { messageId: string; deduped: boolean }
+
+export interface CaptainMessage { id: string; mine: boolean; text: string; at: number; key?: string; from?: string; sender?: AgentFace; senderId?: string; qa?: { q: string; a: string }[]; files?: CaptainAttachment[]; form?: CapyForm; ships?: ShipRow[]; asks?: AskRow[]; values?: ValueRow[]; closes?: CardClose[] }
 
 /** How yoji came to count an ask Capy still holds open as answered (Captain.answered). */
 export type Answered = 'you' | 'relayed' | 'closed';
@@ -98,6 +103,34 @@ export function askAnchor(key: string, items: readonly AskTranscriptRow[]): stri
   if (key !== 'conversation') return key;
   const row = [...items].reverse().find(raisedAsk);
   return row ? `conversation@${row.id}` : null;
+}
+
+/**
+ * The transcript row that raised an ask, when `items` reaches back to it: the row it's pinned to (a needs-you message,
+ * or a form's own tool row, whose id is the form key's tool-call id). A decision request (`ask:<key>`) has no row of
+ * that id: it's the newest request_decision row carrying the ask's wording (`text`), which Capy's API gives that row
+ * as its text, so of a thread's several decision requests over time each is dated from its own row.
+ */
+export function askRow(anchor: string, items: readonly AskTranscriptRow[], text?: string | null): AskTranscriptRow | undefined {
+  if (anchor.startsWith('ask:')) {
+    const said = one(text).toLowerCase();
+    return said ? [...items].reverse().find((m) => m.source === 'tool' && m.tool === 'request_decision' && one(m.text).toLowerCase() === said) : undefined;
+  }
+  const id = anchor.includes('@') ? anchor.slice(anchor.indexOf('@') + 1) : anchor.slice(anchor.indexOf(':') + 1);
+  return items.find((m) => m.id === id);
+}
+
+/** When an ask was made: the time of the row that raised it (askRow), when `items` reaches back to it. */
+export function askedAtOf(anchor: string, items: readonly AskTranscriptRow[], text?: string | null): number | undefined {
+  const at = Date.parse(askRow(anchor, items, text)?.createdAt ?? '');
+  return Number.isFinite(at) ? at : undefined;
+}
+
+/** Capy's line of context on an ask, when it gives one beyond the wording: a decision's context, else a title that differs. */
+export function askContext(ask: CapyAsk | null | undefined): string | undefined {
+  const flat = (s: unknown) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '');
+  const text = flat(ask?.text), line = flat(ask?.context) || (flat(ask?.title) !== text ? flat(ask?.title) : '');
+  return line || undefined;
 }
 
 /** The rows after the one an ask is pinned to; all of `items` when it's older than the page. */
@@ -169,10 +202,11 @@ export interface DecisionOption { label: string; does?: string; reply?: string; 
  * recommended one, else the go side of a go-or-hold pair, else the first). `recommended` says the lead is the one Capy
  * recommended, and `approval` that the options are a go-or-hold pair, drawn as an approval. Capy's API doesn't carry a
  * request's options today, so yoji makes the one-click Approve and Deny itself when the request is a go-or-hold one
- * (see approvalOptions); `pull` is the pull request it asks to ship, when it names one. No options left means a request
- * yoji can't answer with a click: the card takes a written answer, and Capy is one link away.
+ * (see approvalOptions), or reads them from the message the agent sent with it (`prose`, withProseOptions); `pull` is the
+ * pull request it asks to ship, when it names one. No options left means a request yoji can't answer with a click: the
+ * card takes a written answer, and Capy is one link away.
  */
-export interface CapyDecision { key: string; context?: string; options: DecisionOption[]; recommended: boolean; approval: boolean; pull?: { repo: string; number: number } }
+export interface CapyDecision { key: string; context?: string; options: DecisionOption[]; recommended: boolean; approval: boolean; pull?: { repo: string; number: number }; prose?: boolean }
 export interface CapyForm { kind: FormKind; text: string; decision?: CapyDecision }
 
 /** The transcript tools that put a form in front of you, and the ask kind each raises. */
@@ -273,6 +307,65 @@ export function decisionShips(d: Pick<CapyDecision, 'key' | 'pull'>, title: stri
   if (d.pull && d.pull.repo.toLowerCase() === ship.repo.toLowerCase() && d.pull.number === ship.number) return true;
   const name = ship.repo.split('/').pop()!.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?:^|[^\\w.-])${name}#${ship.number}(?!\\d)`, 'i').test(title) || new RegExp(`(?:^|[-_:/])${name}[-_#]${ship.number}$`, 'i').test(d.key);
+}
+
+/** A list line whose item opens with a bold label: "1. **Label** (my pick): what it does" or "- **Label:** what it does". */
+const PROSE_OPTION = /^\s{0,3}(?:\d{1,2}[.)]|[-*•])\s+\*\*(.+?)\*\*\s*(.*)$/;
+/** The words that mark the option an agent recommends, inside parentheses or brackets. */
+const PROSE_PICK = /\s*[([](?:my pick|recommended|my recommendation|suggested)[)\]]\s*/i;
+const tidy = (s: string): string => s.replace(/\*\*|__/g, '').replace(/^[\s:.,\u2013\u2014-]+|[\s:,\u2013\u2014-]+$/g, '').replace(/\s+/g, ' ').trim();
+
+/**
+ * A decision's options as its agent wrote them out for you in the message that went with it, since Capy's API leaves
+ * them out: the first run of two to ASK_OPTIONS_MAX list lines that each open with a bold label, such as
+ * "1. **Go, personal token** (my pick): only your Captains can use it". Each becomes an option that answers
+ * "<label> on <key>", what follows the label is what it does, and the one marked (my pick) or (recommended) is the
+ * recommended one. Null when the message has no such run.
+ */
+export function proseOptions(text: string, key: string): { options: DecisionOption[]; recommended: number } | null {
+  const runs: DecisionOption[][] = [];
+  let run: DecisionOption[] = [], picks: number[] = [];
+  const marks: number[][] = [];
+  const end = () => (run.length && (runs.push(run), marks.push(picks)), (run = []), (picks = []));
+  for (const line of text.split('\n')) {
+    const m = PROSE_OPTION.exec(line);
+    if (!m) {
+      if (line.trim()) end();
+      continue;
+    }
+    const picked = PROSE_PICK.test(m[1]!) || PROSE_PICK.test(m[2]!);
+    const label = tidy(m[1]!.replace(PROSE_PICK, ' ')), does = tidy(m[2]!.replace(PROSE_PICK, ' ')).slice(0, 300);
+    if (!label || label.length > 80) {
+      end();
+      continue;
+    }
+    if (picked) picks.push(run.length);
+    run.push({ label, ...(does ? { does } : {}), reply: `${label} on ${key}` });
+  }
+  end();
+  const at = runs.findIndex((r) => r.length >= 2);
+  const options = at >= 0 ? runs[at]! : null;
+  if (!options || options.length > ASK_OPTIONS_MAX || new Set(options.map((o) => o.label.toLowerCase())).size !== options.length) return null;
+  return { options, recommended: marks[at]!.length === 1 ? marks[at]![0]! : -1 };
+}
+
+/**
+ * A Capy decision request with no options filled in from the message its agent sent with it (proseOptions): the first
+ * of the agent's messages after the request's row (`items` oldest first; the row's text is the request's title), with
+ * nothing from you or another agent between them. The recommended option leads. Any other form comes back as it was.
+ */
+export function withProseOptions(form: CapyForm | null, items: readonly AskTranscriptRow[]): CapyForm | null {
+  const d = form?.decision;
+  if (!form || !d || d.options.length) return form;
+  const title = one(form.text).toLowerCase();
+  const at = items.map((m) => m.source === 'tool' && m.tool === 'request_decision' && one(m.text).toLowerCase() === title).lastIndexOf(true);
+  if (at < 0) return form;
+  const after = items.slice(at + 1), stop = after.findIndex((m) => m.source === 'user');
+  const said = (stop < 0 ? after : after.slice(0, stop)).find((m) => m.source === 'assistant');
+  const found = said ? proseOptions(said.text ?? '', d.key) : null;
+  if (!found) return form;
+  const { options, recommended } = found, lead = Math.max(0, recommended);
+  return { ...form, decision: { ...d, options: [options[lead]!, ...options.filter((_, i) => i !== lead)], recommended: recommended >= 0, approval: false, prose: true } };
 }
 
 /** The form a thread puts in front of you now: its ask, only while Capy says it needs you. A plain final message has none. */
@@ -514,7 +607,15 @@ export function needsYouLines(markdown: string): string[] {
 }
 
 /** Capy writes mentions as <@user_…>, which mean nothing outside Capy, so they're dropped. */
-export const cleanCaptainText = (text: string): string => stripAsk(stripShip(text)).replace(/<@user_[A-Za-z0-9]+>[,:]?\s*/g, '').trim();
+/**
+ * A chat message as the chat draws it: HTML comments (<!-- … -->), which a message can carry for another app to read, are
+ * hidden, as Markdown hides them; inside a code block or code span they stay, since there they are the text. The message
+ * itself keeps them, so whatever reads it still finds them.
+ */
+export const hideComments = (text: string): string =>
+  text.includes('<!--') ? text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(/<!--[\s\S]*?-->/g, ''))).join('').trim() : text;
+
+export const cleanCaptainText = (text: string): string => stripValue(stripAsk(stripShip(text))).replace(/<@user_[A-Za-z0-9]+>[,:]?\s*/g, '').trim();
 
 /** A Captain's status as the apps show it, in the language in use. */
 export const CAPTAIN_STATUS: Record<CaptainStatus, string> = {

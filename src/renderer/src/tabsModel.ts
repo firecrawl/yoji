@@ -1,6 +1,6 @@
 /** `copy` tells apart tabs that show the same page; the first such tab has none, duplicates count up from 2. */
 export type PageRoute =
-  | { kind: 'tasks' | 'cal' | 'documents' | 'inbox' | 'agents' | 'settings'; copy?: number }
+  | { kind: 'home' | 'tasks' | 'cal' | 'documents' | 'inbox' | 'agents' | 'settings'; copy?: number }
   | { kind: 'project' | 'document' | 'chat'; id: string; copy?: number };
 
 /** A task page remembers the page it was opened from, so Escape can go back to it. */
@@ -122,6 +122,19 @@ export function dragSlot(lefts: number[], widths: number[], from: number, raw: n
   return { dx, to };
 }
 
+/**
+ * What a pointer event anywhere in the window does to a tab pressed in the strip: follow it, let go there (drop), or
+ * put it back (cancel). The button being up on a move, or a new press, means the release happened where the page never
+ * saw it (over the window's drag area, or outside the window), so the tab lands where the last move showed it.
+ */
+export function tabDragStep(pointer: number, event: { type: string; pointerId: number; buttons: number }): 'move' | 'drop' | 'cancel' | null {
+  if (event.pointerId !== pointer) return null;
+  if (event.type === 'pointermove') return event.buttons & 1 ? 'move' : 'drop';
+  if (event.type === 'pointerup' || event.type === 'pointerdown') return 'drop';
+  if (event.type === 'pointercancel') return 'cancel';
+  return null;
+}
+
 /** Opens a task page in the current tab; moving between task pages keeps the original page to go back to. */
 export function openTaskRoute(state: TabsState, id: string): TabsState {
   const current = activeRoute(state), from = current.kind === 'task' ? current.from : current;
@@ -152,11 +165,17 @@ export function closeTab(state: TabsState, key: string = state.active): TabsStat
 const withCopy = <T extends TabRoute>(route: T, value: object): T =>
   'copy' in value && typeof value.copy === 'number' && Number.isInteger(value.copy) && value.copy >= 2 ? { ...route, copy: value.copy } : route;
 
+/** Pages that became a Settings section, by the tab kind they had: a saved tab of one opens Settings there. */
+const MOVED_TO_SETTINGS: Record<string, 'automations'> = { automations: 'automations' };
+
+const movedKind = (item: unknown): string | null =>
+  item && typeof item === 'object' && 'kind' in item && typeof item.kind === 'string' && Object.hasOwn(MOVED_TO_SETTINGS, item.kind) ? item.kind : null;
+
 function parsePage(value: unknown): PageRoute | null {
   if (!value || typeof value !== 'object' || !('kind' in value)) return null;
   const { kind } = value;
-  if (kind === 'tasks' || kind === 'cal' || kind === 'documents' || kind === 'inbox' || kind === 'agents') return withCopy({ kind }, value);
-  if (kind === 'settings') return { kind };
+  if (kind === 'home' || kind === 'tasks' || kind === 'cal' || kind === 'documents' || kind === 'inbox' || kind === 'agents') return withCopy({ kind }, value);
+  if (kind === 'settings' || movedKind(value)) return { kind: 'settings' };
   if ((kind === 'project' || kind === 'document' || kind === 'chat') && 'id' in value && typeof value.id === 'string' && value.id.trim()) return withCopy({ kind, id: value.id }, value);
   return null;
 }
@@ -173,17 +192,32 @@ export function restoreTabs(raw: string | null): TabsState {
     const value: unknown = JSON.parse(raw ?? 'null');
     if (!value || typeof value !== 'object' || !('version' in value) || value.version !== 1 || !('tabs' in value) || !Array.isArray(value.tabs)) return initialTabs();
     const tabs: TabRoute[] = [], keys = new Set<string>();
+    let active = 'active' in value && typeof value.active === 'string' ? value.active : null;
     for (const item of value.tabs) {
       const route = parseRoute(item);
-      if (!route || keys.has(routeKey(route))) continue;
-      keys.add(routeKey(route));
+      if (!route) continue;
+      const key = routeKey(route), moved = movedKind(item);
+      if (moved && active?.split('~')[0] === moved) active = key;
+      if (keys.has(key)) continue;
+      keys.add(key);
       tabs.push(route);
     }
     if (!tabs.length) return initialTabs();
-    const active = 'active' in value && typeof value.active === 'string' && keys.has(value.active) ? value.active : routeKey(tabs[0]);
-    return { tabs, active };
+    return { tabs, active: active && keys.has(active) ? active : routeKey(tabs[0]) };
   } catch {
     return initialTabs();
+  }
+}
+
+/** The Settings section a saved tab of a page that moved into Settings asks for, or null when there was none. */
+export function movedSection(raw: string | null): 'automations' | null {
+  try {
+    const value: unknown = JSON.parse(raw ?? 'null');
+    if (!value || typeof value !== 'object' || !('tabs' in value) || !Array.isArray(value.tabs)) return null;
+    const kind = (value.tabs as unknown[]).map(movedKind).find(Boolean);
+    return kind ? MOVED_TO_SETTINGS[kind] : null;
+  } catch {
+    return null;
   }
 }
 
@@ -223,9 +257,11 @@ export function restoreViews(raw: string | null, state: TabsState): TabViews {
 export const serializeViews = (views: TabViews): string => JSON.stringify({ version: 1, views: Object.fromEntries(Object.entries(views).map(([key, view]) => [key, lasting(view)])) });
 
 export function createTabsStore(storage?: Pick<Storage, 'getItem' | 'setItem'>) {
-  let state = initialTabs(), views: TabViews = {};
+  let state = initialTabs(), views: TabViews = {}, moved: ReturnType<typeof movedSection> = null;
   try {
-    state = restoreTabs(storage?.getItem(TABS_STORAGE_KEY) ?? null);
+    const raw = storage?.getItem(TABS_STORAGE_KEY) ?? null;
+    state = restoreTabs(raw);
+    moved = movedSection(raw);
     views = restoreViews(storage?.getItem(TAB_VIEWS_STORAGE_KEY) ?? null, state);
   } catch {}
   let pendingView: TabView | undefined = views[state.active];
@@ -258,6 +294,8 @@ export function createTabsStore(storage?: Pick<Storage, 'getItem' | 'setItem'>) 
   return {
     getState: () => state,
     getHistory: () => historyState,
+    /** The Settings section a saved tab of a page that moved into Settings opens it at, read once at launch. */
+    movedSection: moved,
     /** The view a tab keeps; undefined until the app records one for it. */
     getView: (key: string = state.active): TabView | undefined => views[key],
     /** Every open tab's view, for what the strip shows on each tab (an Agents tab's chat). */

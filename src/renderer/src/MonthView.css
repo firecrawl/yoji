@@ -1,20 +1,29 @@
-.mv{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 12px 12px}
+/* The grid runs to the bottom of the view, as Week's does, so its last line is the panel's own edge. */
+.mv{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 12px}
 .mv-head{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));height:32px;align-items:center}
 .mv-head span{padding-left:10px;font-size:12px;color:var(--text-3)}
 .mv-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--b1);border-left:1px solid var(--b1)}
-.mv-day{min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:6px 6px 4px;border-right:1px solid var(--b1);border-bottom:1px solid var(--b1);text-align:left;cursor:default}
+.mv-day{position:relative;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:6px 6px 4px;border-right:1px solid var(--b1);border-bottom:1px solid var(--b1);text-align:left;cursor:default}
 .mv-day:hover{background:var(--faint)}
 .mv-num{align-self:flex-start;height:20px;min-width:20px;padding:0 5px;margin:0 0 2px;border-radius:5px;display:grid;place-items:center;font-size:12px;color:var(--text-2)}
 .mv-day.out .mv-num{color:var(--text-3)}
 .mv-day.out{background:var(--sunken)}
 .mv-day.today .mv-num{background:var(--acc-fill);color:var(--on-acc);font-weight:600}
-.mv-ev{height:20px;flex:none;display:flex;align-items:center;gap:6px;padding:0 5px;border-radius:4px;font-size:11.5px;color:var(--text-2);min-width:0}
+.mv-ev{height:20px;flex:none;display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;column-gap:6px;padding:0 5px;border-radius:4px;font-size:11.5px;line-height:20px;color:var(--text-2);min-width:0;overflow:hidden}
 .mv-ev i{width:6px;height:6px;border-radius:50%;background:var(--c);flex:none}
 .mv-ev.all{background:color-mix(in oklab,var(--c) 14%,transparent);color:var(--text)}
 .mv-ev.dim{opacity:.55}
-.mv-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The time keeps its place only while the title beside it still shows about ten characters; past that it wraps to a
+   second line, out of sight, so each item gives way on its own as the cell narrows. */
+.mv-t{flex:1 1 0;min-width:min(calc(100% - 12px),64px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mv-time{flex:none;color:var(--text-3);font-size:11px;letter-spacing:0}
 .mv-more{padding:0 5px;font-size:11px;color:var(--text-3)}
+.mv-day:nth-last-child(-n+7){border-bottom:0}
+/* A day too short for its items: how many it holds, beside the date */
+.mv-plus{position:absolute;top:6px;right:6px;height:20px;padding:0 5px;border-radius:5px;display:grid;place-items:center;background:var(--section);font-size:11px;font-weight:500;color:var(--text-2);font-variant-numeric:tabular-nums}
+/* A narrow month (a split pane) keeps each item's title: times go, the colour dot becomes a quiet fill and the margins
+   tighten, so a cell's titles still read as words */
+@container calv (width < 800px){.mv{padding:0 4px}.mv-time{display:none}.mv-head span{padding-left:6px}.mv-day{padding:6px 4px 4px}.mv-ev{padding:0 4px;font-size:11px;background:color-mix(in oklab,var(--c) 12%,transparent)}.mv-ev>i{display:none}.mv-ev .mv-t{min-width:0}}
 .mv-day.out .mv-ev{opacity:.6}
 .mv-ev.on{background:oklch(100% 0 0/.06)}
 .mv-ev.all.on{background:color-mix(in oklab,var(--c) 24%,transparent)}

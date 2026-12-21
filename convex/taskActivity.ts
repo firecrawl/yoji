@@ -2,6 +2,7 @@
 // timeline, folding and sentences are src/shared/taskActivity.ts. Comment files upload to Convex storage the way a chat's
 // do (plainChats:uploadUrl) and are deleted with their comment.
 import { ConvexError, v } from 'convex/values';
+import { chatFileKind } from '../src/shared/chatFiles';
 import { mediaTypeOf, UPLOAD_MAX } from '../src/shared/uploads';
 import type { ActivityComment, ActivityEvent } from '../src/shared/taskActivity';
 import { deleteFiles } from './chatAttachments';
@@ -16,7 +17,7 @@ const COMMENT_FILES_MAX = 25 * 1024 * 1024;
 
 const fileArg = v.object({ storageId: v.id('_storage'), name: v.string() });
 
-/** Uploaded files as a comment keeps them: each one must have finished uploading, and be an image or a PDF. */
+/** Uploaded files as a comment keeps them: each one must have finished uploading, and be an image, a PDF or a text file. */
 async function commentFiles(ctx: MutationCtx, files: readonly { storageId: Id<'_storage'>; name: string }[]): Promise<NonNullable<Doc<'taskComments'>['files']>> {
   if (files.length > UPLOAD_MAX) throw new ConvexError(`Attach at most ${UPLOAD_MAX} files to one comment`);
   const out: NonNullable<Doc<'taskComments'>['files']> = [];
@@ -24,7 +25,7 @@ async function commentFiles(ctx: MutationCtx, files: readonly { storageId: Id<'_
     const meta = await ctx.db.system.get(f.storageId);
     if (!meta) throw new ConvexError(`${f.name} didn’t upload. Attach it again.`);
     const type = meta.contentType || mediaTypeOf({ name: f.name });
-    if (!type.startsWith('image/') && type !== 'application/pdf') throw new ConvexError(`${f.name} isn’t an image or a PDF`);
+    if (!type.startsWith('image/') && !chatFileKind({ name: f.name, type })) throw new ConvexError(`${f.name} isn’t an image, a PDF or a text file`);
     out.push({ storageId: f.storageId, name: f.name, type, bytes: meta.size });
   }
   if (out.reduce((n, f) => n + f.bytes, 0) > COMMENT_FILES_MAX) throw new ConvexError(`One comment’s files can add up to ${COMMENT_FILES_MAX / 1024 / 1024} MB`);

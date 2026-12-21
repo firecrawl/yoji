@@ -10,6 +10,7 @@ import { privacyPage } from './privacy';
 import { bindRow, sealTokens } from './tokens';
 import { FLOWER } from './flower';
 import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
+import { convexExtensions } from './extensions';
 
 const NAMES: Record<Provider, string> = { google: 'Google Calendar', asana: 'Asana', slack: 'Slack', [CANVAS]: CANVAS_NAME };
 
@@ -58,5 +59,7 @@ http.route({ path: '/slack/file', method: 'GET', handler: slackFile });
 http.route({ path: '/inbox/image', method: 'GET', handler: inboxImage });
 
 http.route({ path: '/privacy', method: 'GET', handler: httpAction(async () => privacyPage()) });
+
+for (const { path, method, handler } of convexExtensions.routes ?? []) http.route({ path, method, handler });
 
 export default http;

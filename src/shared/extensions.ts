@@ -11,6 +11,14 @@ export interface Extensions {
    * whoever owns the work. Without it, a hand-off goes only to a Captain named in the request.
    */
   handoff?: { router: string };
+  /**
+   * Routines the Automations page lists first, each with the automation that carries it, found by name. A routine with
+   * no automation yet shows as not set up. Without it the page lists only the automations themselves.
+   */
+  routines?: RoutinePlan[];
 }
+
+/** A planned routine: its name, its schedule in words, and a case-blind pattern that finds its automation by name. */
+export interface RoutinePlan { name: string; schedule: string; match: string }
 
 export const extensions: Extensions = values;

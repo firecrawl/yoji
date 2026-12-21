@@ -102,3 +102,33 @@ describe('the menu bar title', () => {
     expect(tasksScopeFrom(null)).toEqual({ hidden: [], pjTab: null, filters: NO_FILTERS });
   });
 });
+
+describe('overdueInView follows Show in Home and Calendar', () => {
+  const m = new Model({
+    tasks: [T(1, { day: '2026-12-01', project: 'fc' }), T(2, { day: '2026-12-01', project: 'side' }), T(3, { day: '2026-12-02', project: 'side', status: 'progress' }), T(4, { day: '2026-12-02' })],
+    sessions: [], tags: [], projects: [P('fc', 'Firecrawl'), { ...P('side', 'Side'), homeAndCalendar: false }], nextNum: 5,
+  });
+
+  it('leaves out an off project on the All tab and with no tab', () => {
+    expect(nums(overdueInView(m, all, TODAY, NOON))).toEqual([1, 4]);
+    expect(nums(overdueInView(m, { hidden: [], pjTab: null }, TODAY, NOON))).toEqual([1, 4]);
+  });
+
+  it('counts the off project on its own project tab, where its tasks are what the list shows', () => {
+    expect(nums(overdueInView(m, { hidden: [], pjTab: 'side' }, TODAY, NOON))).toEqual([2, 3]);
+    expect(nums(overdueInView(m, { hidden: [], pjTab: 'fc' }, TODAY, NOON))).toEqual([1]);
+  });
+
+  it('sets the menu bar title the same way', () => {
+    const day = dkey(addDays(new Date(), -2));
+    const tray = (side: boolean) => trayState(new Model({ tasks: [T(1, { day, project: 'fc' }), T(2, { day, project: 'side' }), T(3, { day, project: 'side' })], sessions: [], tags: [], projects: [P('fc', 'Firecrawl'), { ...P('side', 'Side'), homeAndCalendar: side }], nextNum: 4 }), all).title;
+    expect(tray(true)).toBe('3 overdue');
+    expect(tray(false)).toBe('1 overdue');
+  });
+
+  it('counts it again once the project is back on', () => {
+    const on = new Model({ tasks: m.tasks, sessions: [], tags: [], projects: [P('fc', 'Firecrawl'), { ...P('side', 'Side'), homeAndCalendar: true }], nextNum: 5 });
+    expect(nums(overdueInView(on, all, TODAY, NOON))).toEqual([1, 2, 3, 4]);
+  });
+});
+

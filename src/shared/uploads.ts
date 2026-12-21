@@ -6,7 +6,7 @@
 import type { CanvasSend, CanvasSendFile, IntegrationsSource } from './integrations';
 import { attachType, type AttachType } from './newChat';
 import { CANVAS } from './canvasAgent';
-import { CHAT_FILES_MAX, chatAccept, chatFileRefusal, type ChatFileKind } from './chatFiles';
+import { CHAT_FILES_MAX, chatAccept, chatFileKind, chatFileRefusal, takesMedia, type ChatFileKind } from './chatFiles';
 import { t } from './i18n';
 
 /** Where the files go: an agent chat (a reply or a new chat), a Capy Captain, or a plain chat with a model (src/shared/chatFiles.ts). */
@@ -14,6 +14,8 @@ export type UploadTarget = typeof CANVAS | 'capy' | 'plain';
 
 /** At most this many files per message, on both backends. */
 export const UPLOAD_MAX = 10;
+/** At most this many files on one message sent to a Captain through the API, which allows more than the composer offers. */
+export const CAPY_SEND_MAX = 25;
 const MIB = 1024 * 1024;
 /** Capy's own per-file limit (POST /files takes up to 262,144,000 bytes). */
 export const CAPY_FILE_MAX = 250 * MIB;
@@ -45,7 +47,7 @@ export function mediaTypeOf(f: { name: string; type?: string | null }): string {
 export const UPLOAD_ACCEPT: Record<UploadTarget, string> = {
   [CANVAS]: 'application/pdf,image/png,image/jpeg,image/webp,image/gif,image/avif,image/heic,image/heif,.heic,.heif,video/mp4,video/quicktime,.mov',
   capy: '',
-  plain: chatAccept(['image', 'pdf']),
+  plain: chatAccept(['text', 'image', 'pdf']),
 };
 
 /** What each target takes, said before you attach (the paperclip's tooltip, the attach menu) and again when a file is refused. */
@@ -75,7 +77,7 @@ export const convertedName = (name: string): string => `${name.replace(/\.(heic|
 export function uploadType(target: UploadTarget, f: { name: string; type?: string | null; size: number }): { type: string } | { error: string } {
   if (target === CANVAS) return attachType(f);
   if (target === 'plain') {
-    const type = mediaTypeOf(f), why = chatFileRefusal(['image', 'pdf'], { name: f.name, type, size: f.size });
+    const type = mediaTypeOf(f), why = chatFileRefusal(['text', 'image', 'pdf'], { name: f.name, type, size: f.size });
     return why ? { error: why } : { type };
   }
   if (f.size < 1) return { error: `${f.name} is empty.` };
@@ -210,26 +212,42 @@ export function uploadsBlock(list: readonly Upload[]): string | null {
   return null;
 }
 
+/** Which kind a picked file is to a model chat: HEIC and AVIF count as images, since yoji converts them to JPEG first. */
+const pickedKind = (f: { name: string; type?: string | null }): ChatFileKind | null => (convertsTo('plain', f) ? 'image' : chatFileKind({ name: f.name, type: mediaTypeOf(f) }));
+
 /**
- * Why a model chat's composer (a plain chat's, or yoji Agent's) can't send its chips yet, or null: `misfit` is a chip the
- * model it runs on can't read (its model changed after it was attached), said by name, or `off` for a model that reads
- * text only; otherwise an upload that failed or is still going.
+ * Why a file can't go to a chat on `model` (the name of the model it runs on, as its composer shows it): `off` for an
+ * image or a PDF on a model that reads only text files, else the refusal naming the model and what it reads.
  */
-export function modelFilesBlock(takes: readonly ChatFileKind[], list: readonly Upload[], off: string): { misfit: Upload | null; block: string | null } {
-  const misfit = list.find((u) => chatFileRefusal(takes, { name: u.name, type: u.type, size: 1 })) ?? null;
-  return { misfit, block: misfit ? (takes.length ? chatFileRefusal(takes, { name: misfit.name, type: misfit.type, size: 1 }) : off) : uploadsBlock(list) };
+function modelRefusal(takes: readonly ChatFileKind[], f: { name: string; type?: string | null; size: number }, model: string, off: string): string | null {
+  const kind = pickedKind(f);
+  if (kind && kind !== 'text' && !takesMedia(takes)) return off;
+  return kind && takes.includes(kind) ? null : chatFileRefusal(takes, { name: f.name, type: mediaTypeOf(f), size: f.size }, model);
 }
 
 /**
- * What a model chat's composer takes of the files a pick, a paste or a drop brought: none on a model that reads text only
- * (refused with `off`), and no PDFs on one that reads images only (the first refused by name). Everything else goes on to
- * the chips, whose own checks (type, size, count) still apply.
+ * Why a model chat's composer (a plain chat's, or yoji Agent's) can't send its chips yet, or null: `misfit` is a chip
+ * the model it runs on can't read (its model changed after it was attached), said with the model's name; otherwise an
+ * upload that failed or is still going. Text files never misfit: every model reads them.
  */
-export function modelAttach<F extends { name: string; type: string; size: number }>(takes: readonly ChatFileKind[], files: readonly F[], off: string): { take: F[]; refused: string | null } {
-  if (!takes.length) return { take: [], refused: off };
-  const pdfs = takes.includes('pdf') ? [] : files.filter((f) => mediaTypeOf(f) === 'application/pdf');
-  return { take: files.filter((f) => !pdfs.includes(f)), refused: pdfs[0] ? chatFileRefusal(takes, { name: pdfs[0].name, type: 'application/pdf', size: pdfs[0].size }) : null };
+export function modelFilesBlock(takes: readonly ChatFileKind[], list: readonly Upload[], model: string, off: string): { misfit: Upload | null; block: string | null } {
+  const misfit = list.find((u) => modelRefusal(takes, { name: u.name, type: u.type, size: 1 }, model, off)) ?? null;
+  return { misfit, block: misfit ? modelRefusal(takes, { name: misfit.name, type: misfit.type, size: 1 }, model, off) : uploadsBlock(list) };
 }
+
+/**
+ * What a model chat's composer takes of the files a pick, a paste or a drop brought: text files on every model, and
+ * images and PDFs on a model that reads them. The first file refused says why, naming the model; everything else goes
+ * on to the chips, whose own checks (size, count) still apply.
+ */
+export function modelAttach<F extends { name: string; type: string; size: number }>(takes: readonly ChatFileKind[], files: readonly F[], model: string, off: string): { take: F[]; refused: string | null } {
+  const why = files.map((f) => modelRefusal(takes, f, model, off));
+  return { take: files.filter((_, i) => !why[i]), refused: why.find(Boolean) ?? null };
+}
+
+/** The paperclip's tooltip for a model chat: what the model it runs on takes, with the limits. */
+export const modelLimits = (takes: readonly ChatFileKind[]): string =>
+  takes.includes('pdf') ? UPLOAD_LIMITS.plain : t(takes.includes('image') ? 'chats.files.limitsImages' : 'chats.files.limitsText', { count: UPLOAD_MAX });
 
 /** An agent message as yoji keeps it once sent: the text, and a line saying how many files went with it. */
 export const withFiles = (text: string, files: number): string => (files ? `${text}\n\n📎 ${files === 1 ? '1 attachment' : `${files} attachments`}` : text);

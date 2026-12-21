@@ -56,6 +56,8 @@ const web: YojiBridge = {
   onHidden: () => () => undefined,
   resizeWindow: () => undefined,
   fitFlight: () => undefined,
+  flushStorage: () => undefined,
+  splitMenu: () => undefined,
   shareUndo: () => undefined,
   tasksScope: () => undefined,
   onMedia: () => () => undefined,

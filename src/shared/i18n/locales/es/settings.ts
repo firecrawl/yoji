@@ -73,9 +73,6 @@ export default {
   'settings.pause.failed': 'No se pudo pausar: {error}',
   'settings.notifications': 'Notificaciones',
   'settings.browserNote': 'En un navegador: abrir al iniciar sesión necesita la app de Mac.',
-  'settings.beta': 'Beta',
-  'settings.split': 'Vista dividida',
-  'settings.split.desc': 'Arrastra una pestaña a la vista para ver dos pestañas a la vez. Para volver, arrastra un panel a la barra de pestañas o ciérralo.',
 
   'settings.shortcuts.desc': 'Añade rápido desde cualquier app, y todas las teclas que entiende yoji.',
   'settings.quickAdd': 'Añadir rápido',

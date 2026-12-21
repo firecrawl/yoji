@@ -177,7 +177,7 @@ const initials = (name: string) =>
     .join('') || '?';
 
 /** The author's picture, or initials on a hue from their name. With `badge`, the provider's mark sits in a corner cut out of it. */
-function Avatar({ item, size = 28, badge = true }: { item: InboxItem; size?: number; badge?: boolean }): ReactElement {
+export function Avatar({ item, size = 28, badge = true }: { item: InboxItem; size?: number; badge?: boolean }): ReactElement {
   const [src, fail] = useFaceSource(item.authorAvatar, size);
   if (item.provider === CANVAS && item.author === CANVAS_NAME)
     return <AgentAvatar agent={agentFor(CANVAS)} size={size} chat={size >= 24 && (item.kind === 'question' || item.kind === 'failed') ? { state: 'needs', need: item.kind, unread: false } : undefined} />;
@@ -475,9 +475,9 @@ export function Inbox({ onOpenSettings }: { onOpenSettings?: () => void }): Reac
         <ViewTabs label={t('inbox.views')} tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.label), ...(tab.id === 'later' ? { count: laterCount } : {}) }))} value={view} onChange={setView} />
         <span className="sp" />
         {view === 'primary' && (items.length || linked) ? (
-          <button className={`btn ghost ibx-src ${unreadOnly ? 'on' : ''}`} aria-pressed={unreadOnly} title={t('inbox.unreadOnly.title')} onClick={() => setUnreadOnly(!unreadOnly)}>
+          <button className={`btn ghost ibx-src ${unreadOnly ? 'on' : ''}`} aria-pressed={unreadOnly} title={t('inbox.unreadOnly.title')} aria-label={t('inbox.unreadOnly')} onClick={() => setUnreadOnly(!unreadOnly)}>
             {unreadIcon}
-            {t('inbox.unreadOnly')}
+            <span className="ibx-l">{t('inbox.unreadOnly')}</span>
           </button>
         ) : null}
         {source && linked ? (
@@ -490,8 +490,8 @@ export function Inbox({ onOpenSettings }: { onOpenSettings?: () => void }): Reac
               setMenu({ x: r.right - 200, y: r.bottom + 4, sources: true });
             }}
           >
-            {filter === 'all' ? null : <ProviderGlyph provider={filter} size={13} />}
-            {sourceLabel(filter)}
+            {filter === 'all' ? <span className="ibx-all">{I.filter}</span> : <ProviderGlyph provider={filter} size={13} />}
+            <span className="ibx-l">{sourceLabel(filter)}</span>
             {chevronIcon}
           </button>
         ) : null}
@@ -900,9 +900,9 @@ function Preview({ item, source, actions, later, onScrollRead }: { item: InboxIt
         <button className="btn icon ghost" title={`${archive.label}  E`} aria-label={archive.label} onClick={archive.run}>
           {archive.icon}
         </button>
-        <button className="btn ghost ibx-task" title={`${task.label}  C`} onClick={task.run}>
+        <button className="btn ghost ibx-task" title={`${task.label}  C`} aria-label={item.taskId ? undefined : task.label} onClick={task.run}>
           {task.icon}
-          {item.taskId ? <TaskRef id={item.taskId} /> : t('inbox.createTask')}
+          {item.taskId ? <TaskRef id={item.taskId} /> : <span className="ibx-l">{t('inbox.createTask')}</span>}
         </button>
       </div>
       <div

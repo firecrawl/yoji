@@ -26,10 +26,11 @@ const general = (): string => {
 };
 
 describe('Settings → General', () => {
-  it('holds split view under Beta, and no switch for the agents panel anywhere', () => {
+  it('has no Beta section and no split view switch, since split view is always on, and no switch for the agents panel anywhere', () => {
     const html = general();
-    expect(section(html, 'Beta')).toContain('Split view');
-    expect(html).not.toContain('Split view (beta)');
+    expect(html).toContain('<h2 class="st-h2">Appearance</h2>');
+    expect(section(html, 'Beta')).toBe('');
+    expect(html).not.toContain('Split view');
     expect(html).not.toContain('New agents panel');
     expect(html).not.toContain('Turn it off to go back');
   });

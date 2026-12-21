@@ -701,7 +701,7 @@ function Skeleton() {
 
 export function TasksView({ loading = false }: { loading?: boolean }): ReactElement {
   const ui = useUI(), m = useModel(), t = useT(), D = ui.display;
-  const cols = [D.prio ? '16px' : '', D.id ? '48px' : '', '16px', 'minmax(0,1fr)', 'auto'].filter(Boolean).join(' ');
+  const cols = [D.prio ? '16px' : '', D.id ? 'var(--id-col,48px)' : '', '16px', 'minmax(0,1fr)', 'auto'].filter(Boolean).join(' ');
   const gs = useMemo(() => groups(m, ui), [m, ui.tag, ui.group, ui.order, ui.showEmpty, ui.hidden, ui.filters, ui.project, ui.pjTab, ui.layout, ui.tick, t]);
   const list = useRef<HTMLDivElement | null>(null);
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null);
@@ -797,7 +797,7 @@ export function TasksView({ loading = false }: { loading?: boolean }): ReactElem
     if (s.picked !== ui.picked) setUI({ picked: s.picked, pickAnchor: s.anchor });
   });
   return (
-    <section className="view">
+    <section className="view tv">
       <div className="vh" onClick={(e) => (e.target === e.currentTarget || (e.target as Element).matches('.sp, .vh-div') ? deselect() : undefined)}>
         {ui.project && m.project(ui.project) ? (
           <span className="vt crumbs">
@@ -815,7 +815,7 @@ export function TasksView({ loading = false }: { loading?: boolean }): ReactElem
         )}
         <span className="vh-div" />
         <button className={`btn ghost fbtn ${filtered ? 'on' : ''}`} title={`${t('tasks.filter')}  F`} onClick={openFilters}>
-          <span>{I.filter}</span>{t('tasks.filter')}
+          <span>{I.filter}</span><span className="vh-l">{t('tasks.filter')}</span>
           {filtered ? <span className="badge">{filterCount(ui.filters) + (ui.tag ? 1 : 0)}</span> : null}
         </button>
         <span className="sp" />
@@ -827,7 +827,7 @@ export function TasksView({ loading = false }: { loading?: boolean }): ReactElem
           ))}
         </div>
         <button className={`btn ghost dispbtn ${ui.layers.some((x) => x.type === 'display') ? 'on' : ''}`} title={t('tasks.display.options')} onClick={(e) => openDisplay(e.currentTarget.getBoundingClientRect())}>
-          <span>{I.sliders}</span>{t('tasks.display')}
+          <span>{I.sliders}</span><span className="vh-l">{t('tasks.display')}</span>
         </button>
       </div>
       {ui.project ? null : <ProjectTabs />}

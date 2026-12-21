@@ -20,6 +20,8 @@ export class Model {
   private readonly tagMap = new Map<string, Tag>();
   private readonly inSession = new Map<string, Task[]>();
   private readonly kids = new Map<string, Task[]>();
+  /** The sessions the Calendar draws: every one but those whose tasks are all in projects kept off it (onHome). */
+  readonly calendarSessions: Session[];
 
   constructor(snap: Snapshot) {
     this.tasks = snap.tasks;
@@ -44,6 +46,10 @@ export class Model {
       if (list) list.push(t);
       else this.inSession.set(t.sessionId, [t]);
     }
+    this.calendarSessions = this.sessions.filter((s) => {
+      const ts = this.inSession.get(s._id);
+      return !ts?.length || ts.some((t) => this.onHome(t));
+    });
   }
 
   static empty(): Model {
@@ -64,6 +70,11 @@ export class Model {
 
   project(id: string | null | undefined): Project | undefined {
     return id ? this.projectMap.get(id) : undefined;
+  }
+
+  /** Whether a task shows on Home and the Calendar: its project's "Show in Home and Calendar" isn't turned off. */
+  onHome(t: Pick<Task, 'project'>): boolean {
+    return this.project(t.project)?.homeAndCalendar !== false;
   }
 
   task(id: string | null | undefined): Task | undefined {

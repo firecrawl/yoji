@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, 
 import { flushSync } from 'react-dom';
 import { I, ProjectIcon, StatusIcon } from './icons';
 import { GridIcon } from './agentsUi';
-import { activeRoute, dragSlot, pageKey, routeKey, stripKeyTarget, tabAt, tabShortcut, type TabRoute, type TabView } from './tabsModel';
+import { activeRoute, dragSlot, pageKey, routeKey, stripKeyTarget, tabAt, tabDragStep, tabShortcut, type TabRoute, type TabView } from './tabsModel';
 import { tabsStore } from './tabsStore';
 import { useModel } from './data';
 import { fileName, filePathOf, isFileDocument } from './MarkdownView';
@@ -65,6 +65,8 @@ export interface TabsProps {
   /** With onToggleFlight, the tab bar ends with the In flight panel's toggle. */
   flightOpen?: boolean;
   onToggleFlight?: () => void;
+  /** A right-click on a tab, for its menu (Move out of split, Close tab); without it a tab has no menu. */
+  onTabMenu?: (key: string, x: number, y: number) => void;
 }
 
 const documentIcon = (
@@ -105,14 +107,14 @@ interface TabDrag {
   gap: number;
   started: boolean;
   settling: boolean;
-  /** Over the view, where letting go splits it (split view beta) instead of moving the tab. */
+  /** Over the view, where letting go splits it instead of moving the tab. */
   out?: boolean;
 }
 
 /** The offset that puts the dragged tab exactly in slot `to`. */
 const slotOffset = (d: TabDrag): number => d.to > d.from ? d.lefts[d.to] + d.widths[d.to] - d.lefts[d.from] - d.widths[d.from] : d.lefts[d.to] - d.lefts[d.from];
 
-export function Tabs({ onNavigate, documents = [], chats = [], shortcutsEnabled = true, sidebarHidden = false, onToggleSidebar, flightOpen = false, onToggleFlight }: TabsProps): ReactElement {
+export function Tabs({ onNavigate, documents = [], chats = [], shortcutsEnabled = true, sidebarHidden = false, onToggleSidebar, flightOpen = false, onToggleFlight, onTabMenu }: TabsProps): ReactElement {
   const state = useTabs(), t = useT(), m = useModel();
   const views = useTabViews();
   const history = useTabsHistory();
@@ -120,9 +122,11 @@ export function Tabs({ onNavigate, documents = [], chats = [], shortcutsEnabled 
   const paired = usePairedTab();
   const [drag, setDrag] = useState<TabDrag | null>(null);
   const root = useRef<HTMLDivElement>(null), strip = useRef<HTMLDivElement>(null), dragRef = useRef<TabDrag | null>(null), justDragged = useRef(false);
+  const unfollow = useRef<(() => void) | null>(null);
   const navigate = useRef(onNavigate);
   navigate.current = onNavigate;
   const destinations: Destination[] = [
+    { route: { kind: 'home' }, title: t('home.title'), icon: I.home },
     { route: { kind: 'inbox' }, title: t('tasks.place.inbox'), icon: inboxIcon },
     { route: { kind: 'tasks' }, title: t('tasks.title'), icon: I.list },
     { route: { kind: 'agents' }, title: t('tasks.place.agents'), icon: <GridIcon size={14} /> },
@@ -186,40 +190,65 @@ export function Tabs({ onNavigate, documents = [], chats = [], shortcutsEnabled 
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      splitDragCancel();
-      setDragState({ ...drag, to: drag.from, dx: 0, settling: true });
-      window.setTimeout(() => setDragState(null), 160);
+      onDragEnd('cancel');
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
   }, [drag]);
+  useEffect(() => () => unfollow.current?.(), []);
 
+  // A pressed tab follows the pointer through the whole window, not just over the tab: the first move of a quick pull
+  // down can already be past the tab, and the release can land anywhere, so every press ends on its release, a cancel,
+  // Escape or the window losing focus.
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>, key: string, index: number) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || dragRef.current || state.tabs.length < 2) return;
     const tabs = Array.from(strip.current?.querySelectorAll<HTMLElement>('.tabs-tab') ?? []);
     if (tabs.length !== state.tabs.length) return;
+    const tab = event.currentTarget;
     setDragState({
       key, pointer: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, from: index, to: index,
       lefts: tabs.map((el) => el.offsetLeft), widths: tabs.map((el) => el.offsetWidth),
       gap: parseFloat(getComputedStyle(strip.current!).columnGap) || 0, started: false, settling: false,
     });
+    const follow = (e: PointerEvent) => {
+      const d = dragRef.current, step = d && !d.settling ? tabDragStep(d.pointer, e) : null;
+      if (step === 'move') follower.current.move(e, tab);
+      else if (step) follower.current.end(step, e.type === 'pointerup');
+    };
+    const lost = () => follower.current.end('cancel');
+    const types = ['pointermove', 'pointerup', 'pointercancel', 'pointerdown'] as const;
+    for (const type of types) window.addEventListener(type, follow, true);
+    window.addEventListener('blur', lost);
+    unfollow.current = () => {
+      for (const type of types) window.removeEventListener(type, follow, true);
+      window.removeEventListener('blur', lost);
+      document.documentElement.classList.remove('tab-dragging');
+      unfollow.current = null;
+    };
   };
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onDragMove = (event: PointerEvent, tab: HTMLElement) => {
     const d = dragRef.current;
-    if (!d || d.settling || event.pointerId !== d.pointer) return;
+    if (!d) return;
     const raw = event.clientX - d.startX;
     if (!d.started && Math.abs(raw) < 4 && !(splitDragOn() && Math.abs(event.clientY - d.startY) >= 4)) return;
-    if (!d.started) event.currentTarget.setPointerCapture(event.pointerId);
+    if (!d.started) {
+      if (tab.isConnected) tab.setPointerCapture(event.pointerId);
+      document.documentElement.classList.add('tab-dragging');
+    }
     const { dx, to } = dragSlot(d.lefts, d.widths, d.from, raw);
     const out = splitDragMove(event.clientX, event.clientY, d.key, describe(state.tabs[d.from]).title);
     setDragState({ ...d, dx: out ? 0 : dx, to: out ? d.from : to, started: true, out });
   };
-  const onPointerEnd = (event: ReactPointerEvent<HTMLDivElement>, cancel = false) => {
+  const onDragEnd = (how: 'drop' | 'cancel', released = false) => {
     const d = dragRef.current;
-    if (!d || d.settling || event.pointerId !== d.pointer) return;
+    if (!d || d.settling) return;
+    unfollow.current?.();
     if (!d.started) return setDragState(null);
-    justDragged.current = true;
-    window.setTimeout(() => { justDragged.current = false; }, 0);
+    if (released) {
+      justDragged.current = true;
+      window.setTimeout(() => { justDragged.current = false; }, 0);
+    }
+    const cancel = how === 'cancel';
     if (d.out && !cancel) splitDragDrop(d.key);
     else splitDragCancel();
     const to = cancel || d.out ? d.from : d.to;
@@ -230,6 +259,8 @@ export function Tabs({ onNavigate, documents = [], chats = [], shortcutsEnabled 
       if (to !== d.from) tabsStore.move(d.key, to);
     }, 160);
   };
+  const follower = useRef({ move: onDragMove, end: onDragEnd });
+  follower.current = { move: onDragMove, end: onDragEnd };
   const shiftOf = (index: number): number => {
     if (!drag?.started || index === drag.from) return 0;
     const width = drag.widths[drag.from] + drag.gap;
@@ -272,7 +303,11 @@ export function Tabs({ onNavigate, documents = [], chats = [], shortcutsEnabled 
           const style: CSSProperties | undefined = lifted ? { transform: `translateX(${drag.dx}px)` } : shiftOf(index) ? { transform: `translateX(${shiftOf(index)}px)` } : undefined;
           return (
             <div className={`tabs-tab ${isActive ? 'on' : ''} ${lifted ? 'lifted' : ''} ${lifted && drag.settling ? 'settling' : ''} ${lifted && drag.out ? 'out' : ''} ${key === paired ? 'paired' : ''}`} key={key} data-tab={key} role="presentation" style={style}
-              onPointerDown={(event) => onPointerDown(event, key, index)} onPointerMove={onPointerMove} onPointerUp={(event) => onPointerEnd(event)} onPointerCancel={(event) => onPointerEnd(event, true)}
+              onPointerDown={(event) => onPointerDown(event, key, index)}
+              onContextMenu={onTabMenu ? (event) => {
+                event.preventDefault();
+                onTabMenu(key, event.clientX, event.clientY);
+              } : undefined}
               onAuxClick={(event) => {
                 if (event.button === 1) {
                   event.preventDefault();

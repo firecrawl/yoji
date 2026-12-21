@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { billingKind, choiceLabel, choiceTail, dedupeModels, defaultEffort, filterGroups, modelFamily, pickerGroups, resolveModel, sameChoice, visibleGroups, type CapyModel, type CapyModelList, type ModelChoice } from './capyModels';
+import { billingKind, chipTail, choiceLabel, choiceTail, dedupeModels, defaultEffort, filterGroups, modelFamily, pickerGroups, resolveModel, sameChoice, shortModelName, visibleGroups, type CapyModel, type CapyModelList, type ModelChoice } from './capyModels';
 
 const model = (id: string, name: string, extra: Partial<CapyModel> = {}): CapyModel => ({ id, name, billing: 'Capy API', route: 'capy', reasoningModes: [], fast: false, pro: false, ultrafast: false, ...extra });
 
@@ -87,6 +87,28 @@ describe('choiceTail', () => {
   it('says nothing about effort for a choice without one, so no placeholder word ever shows', () => {
     expect(choiceTail({ modelId: 'openai/gpt-6.2-sol', modes: { fast: true } })).toBe('Fast');
     expect(choiceTail({ modelId: 'x/plain' })).toBe('');
+  });
+});
+
+describe('the phone composer chip', () => {
+  it('drops the maker word the mark already shows, and only that', () => {
+    expect(shortModelName('Claude Opus 5.5', 'anthropic')).toBe('Opus 5.5');
+    expect(shortModelName('Claude Haiku 5.5', 'anthropic')).toBe('Haiku 5.5');
+    expect(shortModelName('GPT-6.2 Sol', 'openai')).toBe('GPT-6.2 Sol');
+    expect(shortModelName('Gemini 3.5 Pro', 'google')).toBe('Gemini 3.5 Pro');
+    expect(shortModelName('Claude 4', 'anthropic')).toBe('Claude 4');
+    expect(shortModelName('Claude Opus 5.5', 'openrouter')).toBe('Claude Opus 5.5');
+    expect(shortModelName('Claude Opus 5.5', null)).toBe('Claude Opus 5.5');
+  });
+
+  it('names the effort only when it is not the model’s default, and modes whenever they are on', () => {
+    expect(chipTail({ modelId: 'anthropic/claude-opus-5-5', reasoningMode: 'medium' }, list)).toBe('');
+    expect(chipTail({ modelId: 'anthropic/claude-opus-5-5', reasoningMode: 'high' }, list)).toBe('High');
+    expect(chipTail({ modelId: 'anthropic/claude-haiku-5-5', reasoningMode: 'high' }, list)).toBe('');
+    expect(chipTail({ modelId: 'anthropic/claude-haiku-5-5', reasoningMode: 'low' }, list)).toBe('Low');
+    expect(chipTail({ modelId: 'openai/gpt-6.2-sol', reasoningMode: 'medium', modes: { fast: true } }, list)).toBe('Fast');
+    expect(chipTail({ modelId: 'acme/rocket-1' }, list)).toBe('');
+    expect(chipTail({ modelId: 'gone/model', reasoningMode: 'medium' }, list)).toBe('Medium');
   });
 });
 

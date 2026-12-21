@@ -336,7 +336,7 @@ export function BlockPop({ id, focus, layerKey }: { id: string; focus?: 'title' 
         : ts.map((task) => {
             const over = m.overdue(task);
             return (
-              <div key={task._id} className={`bp-task ${task.status === 'done' ? 'done' : ''}`} style={{ '--c': m.tcolor(task) } as CSSProperties}>
+              <div key={task._id} className={`bp-task ${task.status === 'done' ? 'done' : ''}`} data-task={task._id} data-prop="status" data-prop-for={task._id} style={{ '--c': m.tcolor(task) } as CSSProperties}>
                 <Cb t={task} />
                 <span className="t" onClick={() => revealTask(getModel().task(task._id))}>
                   {task.title}

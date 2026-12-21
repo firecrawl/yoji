@@ -485,7 +485,7 @@ export function DocumentsView({ source, selectedDocumentId, onOpenDocument, onCl
           </div>
           <button className="btn ghost docs-order" aria-haspopup="menu" title={t('docs.sort')} onClick={(event) => showMenu(event, [DOCUMENT_ORDERS.map(({ order: o, label }) => ({ label: t(label), on: o === order, run: () => setOrder(o) }))])}>{I.sliders}<span>{t(DOCUMENT_ORDERS.find((o) => o.order === order)!.label)}</span></button>
           <button className="btn ghost icon" title={t('docs.newFolder')} aria-label={t('docs.newFolder')} onClick={newFolder} disabled={busy || !snapshot.ready}>{folderPlusIcon}</button>
-          <button className="btn" onClick={create} disabled={busy || !snapshot.ready}>{I.plus}{t('docs.newDocument')}</button>
+          <button className="btn docs-new" onClick={create} disabled={busy || !snapshot.ready}>{I.plus}<span className="vh-l">{t('docs.newDocument')}</span></button>
         </div>
         {alert}
         <div className="docs-index" ref={index} onScroll={(event) => {

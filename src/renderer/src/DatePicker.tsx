@@ -1,10 +1,11 @@
 // Date picker: a quiet chip that opens a calendar popover with quick picks.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { addDays, capitalize, dayLabel, dkey, dow, fromKey, monthYearParts, todayKey, weekCol, weekDays } from '../../shared/time';
+import { addDays, dayLabel, dkey, dow, todayKey } from '../../shared/time';
 import type { DateTone } from '../../shared/rowMeta';
 import { I } from './icons';
 import { useT } from '../../shared/i18n/react';
+import { entryDay, firstOf, gridStep, MonthGrid } from './MonthGrid';
 
 interface Props {
   value: string;
@@ -13,9 +14,11 @@ interface Props {
   placeholder?: string;
   className?: string;
   tone?: DateTone;
+  /** Opens another picker under the chip instead of the calendar popover. */
+  onOpen?: (el: HTMLElement) => void;
 }
 
-export function DatePicker({ value, onChange, label, placeholder, className = '', tone }: Props): ReactElement {
+export function DatePicker({ value, onChange, label, placeholder, className = '', tone, onOpen }: Props): ReactElement {
   const t = useT();
   placeholder ??= t('tasks.date.set');
   const btn = useRef<HTMLButtonElement>(null);
@@ -30,7 +33,7 @@ export function DatePicker({ value, onChange, label, placeholder, className = ''
         aria-expanded={open}
         data-value={value}
         className={`dp-chip ${value ? 'set' : ''} ${tone ?? (value && value < todayKey() ? 'over' : '')} ${className}`}
-        onClick={() => setOpen((o) => !o)}
+        onClick={(e) => (onOpen ? onOpen(e.currentTarget) : setOpen((o) => !o))}
       >
         {tone === 'late' ? I.calX : I.cal}
         {(value || placeholder) && <span>{value ? dayLabel(value) : placeholder}</span>}
@@ -57,19 +60,16 @@ export function Calendar({ anchor, value, onPick, onClose, container, required }
   const root = useRef<HTMLDivElement>(null);
   const today = todayKey();
   const [focus, setFocus] = useState(value || today);
-  const [month, setMonth] = useState(() => {
-    const d = fromKey(value || today);
-    return new Date(d.getFullYear(), d.getMonth(), 1);
-  });
+  const [month, setMonth] = useState(() => firstOf(value || today));
   const [pos, setPos] = useState({ left: 0, top: 0 });
   useLayoutEffect(() => {
-    const r = anchor.getBoundingClientRect(), w = 264, h = root.current?.offsetHeight ?? 340;
+    const r = anchor.getBoundingClientRect(), w = 280, h = root.current?.offsetHeight ?? 340;
     const top = r.bottom + h + 8 < window.innerHeight ? r.bottom + 6 : Math.max(8, r.top - h - 6);
     setPos({ left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), top });
   }, [anchor]);
   useEffect(() => {
-    root.current?.querySelector<HTMLElement>('.dp-day.focus')?.focus();
-  }, [focus]);
+    root.current?.querySelector<HTMLElement>(`[data-day="${focus}"]`)?.focus();
+  }, [focus, month]);
   useEffect(() => {
     const down = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) onClose();
@@ -78,13 +78,6 @@ export function Calendar({ anchor, value, onPick, onClose, container, required }
     return () => document.removeEventListener('pointerdown', down, true);
   }, [anchor, onClose]);
 
-  const move = (n: number) => {
-    const d = addDays(fromKey(focus), n);
-    setFocus(dkey(d));
-    setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
-  };
-  const start = addDays(month, -weekCol(month));
-  const days = Array.from({ length: 42 }, (_, i) => addDays(start, i));
   const quick: [string, string][] = [
     [t('time.today'), today],
     [t('time.tomorrow'), dkey(addDays(new Date(), 1))],
@@ -102,9 +95,13 @@ export function Calendar({ anchor, value, onPick, onClose, container, required }
         e.stopPropagation();
         const k = e.key;
         if (k === 'Escape') return onClose(), anchor.focus();
-        const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[k];
-        if (step) return e.preventDefault(), move(step);
-        if (k === 'Enter' && (e.target as HTMLElement).classList.contains('dp-day')) return e.preventDefault(), onPick(focus);
+        if (k === 'Enter' && (e.target as HTMLElement).dataset.day) return e.preventDefault(), onPick(focus);
+        const next = gridStep(k, focus);
+        if (next && next !== 'back') {
+          e.preventDefault();
+          setFocus(next);
+          setMonth(firstOf(next));
+        }
       }}
     >
       <div className="dp-quick">
@@ -114,40 +111,17 @@ export function Calendar({ anchor, value, onPick, onClose, container, required }
           </button>
         ))}
       </div>
-      <div className="dp-head">
-        <b>
-          {monthYearParts(month).map((p, i) => (p.type === 'year' ? <span key={i}>{p.value}</span> : i ? p.value : capitalize(p.value)))}
-        </b>
-        <button type="button" className="ib" aria-label={t('tasks.date.prevMonth')} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
-          {I.left}
-        </button>
-        <button type="button" className="ib" aria-label={t('tasks.date.nextMonth')} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>
-          {I.right}
-        </button>
-      </div>
-      <div className="dp-grid" role="grid">
-        {weekDays().map((d, i) => (
-          <span key={d} className={`dp-dow ${dow(days[i]) >= 5 ? 'we' : ''}`}>
-            {d.slice(0, 2)}
-          </span>
-        ))}
-        {days.map((d) => {
-          const k = dkey(d);
-          return (
-            <button
-              key={k}
-              type="button"
-              tabIndex={k === focus ? 0 : -1}
-              aria-label={k}
-              aria-pressed={k === value}
-              className={`dp-day ${k === focus ? 'focus' : ''} ${k === value ? 'sel' : ''} ${k === today ? 'today' : ''} ${d.getMonth() !== month.getMonth() ? 'out' : ''} ${dow(d) >= 5 ? 'we' : ''} ${k < today ? 'past' : ''}`}
-              onClick={() => onPick(k)}
-            >
-              {d.getDate()}
-            </button>
-          );
-        })}
-      </div>
+      <MonthGrid
+        month={month}
+        at={focus}
+        sel={value || null}
+        onMonth={(next) => {
+          setMonth(next);
+          setFocus(entryDay(next, value || null, today));
+        }}
+        onPick={onPick}
+        onHover={(day) => day && setFocus(day)}
+      />
       {value && !required ? (
         <div className="dp-foot">
           <button type="button" onClick={() => onPick('')}>

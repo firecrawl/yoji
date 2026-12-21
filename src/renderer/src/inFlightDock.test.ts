@@ -44,8 +44,8 @@ describe('In flight docked at every window width', () => {
   it('measures the list and chat together beside a list, and the whole view where there is none', () => {
     const body = { querySelector: (s: string) => (s === ':scope > .ibx-list' ? {} : null) };
     const el = (found: Record<string, unknown>) => ({ querySelector: (s: string) => found[s] ?? null }) as unknown as HTMLElement;
-    expect(flightView(el({ '.ibx-pane': { parentElement: body }, '.views > .view': 'view' }))).toEqual({ el: body, list: true });
-    expect(flightView(el({ '.ibx-pane': { parentElement: { querySelector: () => null } }, '.views > .view': 'view' }))).toEqual({ el: 'view', list: false });
+    expect(flightView(el({ '.ibx-pane': { parentElement: body }, '.split-pane.live > .view': 'view' }))).toEqual({ el: body, list: true });
+    expect(flightView(el({ '.ibx-pane': { parentElement: { querySelector: () => null } }, '.split-pane.live > .view': 'view' }))).toEqual({ el: 'view', list: false });
     const panel = el({});
     expect(flightView(panel)).toEqual({ el: panel, list: false });
   });
@@ -56,8 +56,8 @@ describe('In flight docked at every window width', () => {
     expect(css('./Inbox.css')).toContain('.ibx-list{width:380px;flex:0 1 auto;min-width:320px;');
     expect(css('./Agents.css')).toContain('.ag-list{display:flex;flex-direction:column;width:var(--list-user,380px);min-width:320px;max-width:420px}');
     const sheet = css('./InFlight.css');
-    expect(sheet).toContain('.cards:has(>.panel>.views>.view>.ibx-body>.ibx-list)>.flight{width:clamp(240px,calc(100% - var(--list-user,380px) - 318px),300px)}');
-    expect(sheet).toContain('.cards:has(>.panel>.views>.view>.ibx-body>.ibx-list:not(.ag-list))>.flight{width:clamp(240px,calc(100% - 698px),300px)}');
+    expect(sheet).toContain('.cards:has(>.panel>.views>.split:not(.on)>.split-pane.live>.view>.ibx-body>.ibx-list)>.flight{width:clamp(240px,calc(100% - var(--list-user,380px) - 318px),300px)}');
+    expect(sheet).toContain('.cards:has(>.panel>.views>.split:not(.on)>.split-pane.live>.view>.ibx-body>.ibx-list:not(.ag-list))>.flight{width:clamp(240px,calc(100% - 698px),300px)}');
     expect(sheet + css('./Agents.css')).not.toContain('.flight-open .ibx-list');
   });
 

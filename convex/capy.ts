@@ -2,9 +2,10 @@
 // push, so yoji keeps the latest list in the captains table: each app's refresh, a cron, and your reads write it, and
 // both apps read it through a live query, so a Captain you clear or read on one device clears on the other at once.
 import { ConvexError, v, type ObjectType, type PropertyValidators } from 'convex/values';
-import { answerPairs, quietChat, askAnswered, askNow, askOff, capyForm, cleanCaptainText, decisionShips, FORM_TOOLS, liveForm, type CapyAsk, clearedBack, faceColor, type AgentFace, crewAsking, crewHolds, crewInFlight, crewWaitsOnYou, needsYouLines, sortCaptains, type Captain, type CaptainMessage, type CaptainEarlier, type CaptainView, type CaptainUploadTarget, type CrewThread, type PendingCaptainSend } from '../src/shared/captains';
+import { answerPairs, quietChat, askAnswered, askContext, askNow, askRow, askOff, capyForm, cleanCaptainText, decisionShips, FORM_TOOLS, liveForm, type CapyAsk, clearedBack, faceColor, type AgentFace, crewAsking, crewHolds, crewInFlight, crewWaitsOnYou, needsYouLines, sortCaptains, withProseOptions, type Captain, type CaptainMessage, type CaptainEarlier, type CaptainSent, type CaptainView, type CaptainUploadTarget, type CrewThread, type PendingCaptainSend } from '../src/shared/captains';
 import { shipAsks } from '../src/shared/ship';
 import { askMarkers, askPictures, brokenMarkers, closeMarkers, decisionCards, driveRef, linkAskImages, type MessageFile } from '../src/shared/ask';
+import { valueMarkers, valueRows } from '../src/shared/valueRequest';
 import { internal } from './_generated/api';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from './_generated/server';
 import { askStateFields, captainFields, captainReadFields, modelChoice } from './integrationsSchema';
@@ -13,6 +14,7 @@ import type { FunctionReference } from 'convex/server';
 import { userAction, userMutation, userQuery, type Loaded } from './lib';
 import { nudgePush } from './push';
 import { checkPulls } from './pulls';
+import { refreshDone } from './done';
 import { appTier } from './presence';
 import { generate } from './ai';
 import { LANGUAGE_ENGLISH } from '../src/shared/i18n';
@@ -67,23 +69,51 @@ const ASK_PAGE = 100;
 /** A thread whose ask yoji may count answered: a Captain, or a crew thread with its Captain's id. */
 type Asking = { id: string; captainId?: string; status: string; ask?: CapyAsk | null; lastActivityAt?: string | null };
 
+/** The most older transcript pages one check reads back for when an ask was made, once per ask. */
+export const ASKED_PAGES = 2;
+
+/**
+ * When the ask pinned at `anchor` was made, and the transcript row that says so: kept from yoji's last word while the
+ * ask is the same and that word names its row, else the row that raised it in `page` (askRow), else read back up to
+ * ASKED_PAGES older pages for it. An ask older than that is at least as old as the oldest row read, which is kept
+ * instead, so each ask is looked for once.
+ */
+async function askedAt(conn: CapyConn, id: string, anchor: string, text: string | undefined, page: Page, row: AskState | undefined): Promise<{ at: number; row: string } | undefined> {
+  if (row?.anchor === anchor && row.askedAt !== undefined && row.askedRow !== undefined) return { at: row.askedAt, row: row.askedRow };
+  const dated = (m: { id: string; createdAt?: string } | undefined) => {
+    const at = Date.parse(m?.createdAt ?? '');
+    return m && Number.isFinite(at) ? { at, row: m.id } : undefined;
+  };
+  let found = dated(askRow(anchor, page.items, text)), before = page.beforeCursor, oldest = page.items[0];
+  for (let i = 0; !found && before && !anchor.endsWith('@none') && i < ASKED_PAGES; i++) {
+    const older = await transcript(conn, id, before, ASK_PAGE).catch(() => null);
+    if (!older) break;
+    found = dated(askRow(anchor, older.items, text));
+    before = older.beforeCursor;
+    oldest = older.items[0] ?? oldest;
+  }
+  return found ?? dated(oldest);
+}
+
 /**
  * Brings yoji's word on each waiting thread's ask up to date (askNow). A thread at rest that has moved since it was last
  * checked gets its newest transcript page read (one Capy call) to tell whether it still waits on the same ask; a working
  * one is left until its turn ends, unless `busy` (you just opened its chat). A Captain's or crew thread's needs-you counts
  * as relayed once an agent's message reached it after the ask and it did something since, and a crew thread's once it
- * reported again without asking again.
+ * reported again without asking again. An open ask whose row doesn't yet say when it was asked is checked once more for that.
  */
 async function checkAsks(conn: CapyConn, threads: Asking[], rows: Map<string, AskState>, names: Map<string, string>, busy = false): Promise<AskState[]> {
   const out: AskState[] = [];
   await Promise.all(threads.map(async (t) => {
     const row = rows.get(t.id), seenAt = Date.parse(t.lastActivityAt ?? '') || 0;
-    if ((t.status === 'working' && !busy) || row?.seenAt === seenAt) return;
+    const undated = !!row && !askAnswered(row) && (row.askedAt === undefined || row.askedRow === undefined);
+    if ((t.status === 'working' && !busy) || (row?.seenAt === seenAt && !undated)) return;
     const page = await transcript(conn, t.id, undefined, ASK_PAGE).catch(() => null);
     if (!page) return;
     const { by, via: kept, ...word } = askNow(t, page.items, row);
     const via = by ? names.get(by) ?? (await capy<{ title?: string | null }>(conn, `/threads/${by}`).then((r) => r.title || undefined, () => undefined)) : kept;
-    out.push({ threadId: t.id, ...(t.captainId ? { captainId: t.captainId } : {}), ...word, ...(via ? { via } : {}), seenAt });
+    const asked = await askedAt(conn, t.id, word.anchor, t.ask?.text ?? undefined, page, row), context = askContext(t.ask);
+    out.push({ threadId: t.id, ...(t.captainId ? { captainId: t.captainId } : {}), ...word, ...(via ? { via } : {}), seenAt, ...(asked ? { askedAt: asked.at, askedRow: asked.row } : {}), ...(t.ask?.kind ? { kind: t.ask.kind } : {}), ...(context ? { context } : {}) });
   }));
   return out;
 }
@@ -146,8 +176,8 @@ async function saveReads(ctx: MutationCtx, reads: CaptainRead[]): Promise<boolea
  * `opened` is a Captain whose chat you just opened: its own ask and its crew's open asks are marked seen, so they leave the
  * counters. A Captain whose crew wasn't read keeps Capy's count. `read` is what opening it just read (capy:read).
  */
-async function withAsks(ctx: ActionCtx, conn: CapyConn, items: Raw[], crews: Map<string, CrewThread[]>, opened?: string, read?: CaptainRead): Promise<Listed> {
-  const rows = new Map((await ctx.runQuery(internal.capy.askRows, {})).map((r) => [r.threadId, r]));
+async function withAsks(ctx: ActionCtx, conn: CapyConn, items: Raw[], crews: Map<string, CrewThread[]>, opened?: string, read?: CaptainRead, stored?: AskState[]): Promise<Listed> {
+  const rows = new Map((stored ?? (await ctx.runQuery(internal.capy.askRows, {}))).map((r) => [r.threadId, r]));
   const names = new Map(items.map((c) => [c.id, c.name || c.title || 'Captain']));
   const asking = [...crews].map(([captainId, crew]) => ({ captainId, crew: crew.filter(crewAsking) }));
   const asks = new Map((await checkAsks(conn, [...items.filter((c) => c.needsYou), ...asking.flatMap(({ captainId, crew }) => crew.map((t) => ({ ...t, captainId })))], rows, names, !!opened)).map((a) => [a.threadId, a]));
@@ -173,14 +203,20 @@ async function withAsks(ctx: ActionCtx, conn: CapyConn, items: Raw[], crews: Map
 
 /** Captains you're a member of (yours, or ones shared with you), not every Captain in the organization. */
 async function fetchCaptains(ctx: ActionCtx, conn: CapyConn): Promise<Listed> {
-  const { items } = await capy<{ items: Raw[] }>(conn, '/captains');
-  const mine = items.filter((c) => c.member && !c.archived), crews = new Map<string, CrewThread[]>();
+  const [{ items }, rows] = await Promise.all([capy<{ items: Raw[] }>(conn, '/captains'), ctx.runQuery(internal.capy.askRows, {})]);
+  const mine = items.filter((c) => c.member && !c.archived), crews = new Map<string, CrewThread[]>(), held = heldCrews(rows);
   await Promise.all(mine.map(async (c) => {
-    const crew = c.crewNeedsYou || c.needsYou ? await crewOf(conn, c.id).catch(() => null) : [];
+    const crew = c.crewNeedsYou || c.needsYou || held.has(c.id) ? await crewOf(conn, c.id).catch(() => null) : [];
     if (crew) crews.set(c.id, crew);
   }));
-  return withAsks(ctx, conn, mine, crews);
+  return withAsks(ctx, conn, mine, crews, undefined, undefined, rows);
 }
+
+/**
+ * The Captains yoji holds a crew thread's ask for. Their crews are read on every poll even when Capy says nothing in
+ * them needs you, so an ask withdrawn or answered in Capy leaves yoji too, instead of staying until a crew read happens.
+ */
+export const heldCrews = (rows: readonly Pick<AskState, 'captainId'>[]): Set<string> => new Set(rows.flatMap((r) => (r.captainId ? [r.captainId] : [])));
 
 /**
  * Your Captains with every crew read, for In flight: one /captains and one /crew per Captain with a crew. A crew that
@@ -545,7 +581,7 @@ export const refreshFlight = capyAction({
     const startedAt = Date.now();
     const [{ all: crews, ...listed }, mine] = await Promise.all([fetchCrews(ctx, conn), myIssues(conn)]);
     await ctx.runMutation(internal.capy.store, { ...listed, client: true });
-    const crewWork = await crewIssuesOf(conn, crews, await ctx.runQuery(internal.capy.storedCrewIssues, {}));
+    const [crewWork] = await Promise.all([crewIssuesOf(conn, crews, await ctx.runQuery(internal.capy.storedCrewIssues, {})), refreshDone(ctx, conn, crews, listed.list.map((c) => c.id))]);
     const unread = await unreadCrews(ctx, conn, listed.list.map((c) => c.id).filter((id) => !crews.has(id)), startedAt);
     const threads = [...[...crews].flatMap(([captainId, crew]) => shownThreads(crew, captainId, startedAt)), ...(crewWork?.threads ?? []), ...unread.threads];
     const live = new Set(threads.map((t) => t.id));
@@ -1049,12 +1085,32 @@ export const markAsk = internalMutation({
   handler: async (ctx, { row, needsYou }): Promise<void> => {
     const old = await ctx.db.query('askStates').withIndex('by_thread', (q) => q.eq('threadId', row.threadId)).unique();
     if (old) await ctx.db.delete(old._id);
-    if (needsYou) await ctx.db.insert('askStates', row);
+    const kept = old?.anchor === row.anchor ? { ...(old.askedAt !== undefined ? { askedAt: old.askedAt } : {}), ...(old.kind ? { kind: old.kind } : {}), ...(old.context ? { context: old.context } : {}) } : {};
+    if (needsYou) await ctx.db.insert('askStates', { ...kept, ...row });
     const delta = Number(askOff(old)) - Number(needsYou && askOff(row));
     const cap = row.captainId && delta ? await ctx.db.query('captains').withIndex('by_captain', (q) => q.eq('id', row.captainId!)).unique() : null;
     if (cap) await ctx.db.patch(cap._id, { crewNeedsYou: Math.max(0, cap.crewNeedsYou + delta) });
     await nudgePush(ctx);
     await mirrorThreads(ctx);
+  },
+});
+
+/**
+ * Clears one ask from Waiting on you (Home's ×): counts it answered in yoji, as marking it answered does, without asking
+ * Capy, so it stays off on every device until the thread asks something new. Capy still holds it open. `anchor` is the
+ * ask the row showed, so a click on an ask that has since moved on clears nothing.
+ */
+export const clearAsk = userMutation({
+  args: { threadId: v.string(), anchor: v.string() },
+  handler: async (ctx, { threadId, anchor }): Promise<boolean> => {
+    const row = await ctx.db.query('askStates').withIndex('by_thread', (q) => q.eq('threadId', threadId)).unique();
+    if (!row || row.anchor !== anchor || askAnswered(row)) return false;
+    await ctx.db.patch(row._id, { state: 'you' });
+    const cap = row.captainId && !askOff(row) ? await ctx.db.query('captains').withIndex('by_captain', (q) => q.eq('id', row.captainId!)).unique() : null;
+    if (cap) await ctx.db.patch(cap._id, { crewNeedsYou: Math.max(0, cap.crewNeedsYou - 1) });
+    await nudgePush(ctx);
+    await mirrorThreads(ctx);
+    return true;
   },
 });
 
@@ -1206,7 +1262,7 @@ export const HISTORY_PAGES = 5;
 
 const ULID = /^[0-9A-Z]{26}$/;
 /** A row the chat can draw: yours or another agent's message, or the Captain's reply, with text or files. */
-const drawable = (m: Item) => (m.source === 'user' || m.source === 'assistant') && (!!cleanCaptainText(m.text ?? '') || !!m.attachments?.some((a) => a.file?.name) || (m.source === 'assistant' && (shipAsks(m.text ?? '').length > 0 || askMarkers(m.text ?? '').length > 0)));
+const drawable = (m: Item) => (m.source === 'user' || m.source === 'assistant') && (!!cleanCaptainText(m.text ?? '') || !!m.attachments?.some((a) => a.file?.name) || (m.source === 'assistant' && (shipAsks(m.text ?? '').length > 0 || askMarkers(m.text ?? '').length > 0 || valueMarkers(m.text ?? '').values.length > 0)));
 /** Your messages and the Captain's replies, which agent notes never count toward. */
 const conversation = (m: Item) => drawable(m) && !(m.source === 'user' && m.sender?.id);
 /** A transcript row that put a form in front of you (clarify questions, environment variables, desktop or terminal). */
@@ -1303,21 +1359,23 @@ const messageFiles = (m: Item): MessageFile[] => {
 
 /**
  * The chat's messages from transcript rows (oldest first), senders named, clarify answers read as questions and answers,
+ * every message that isn't yours carrying its sender's thread id (`id`, the Captain's own, on the Captain's messages and forms),
  * and the open form where it was asked: the newest form row, with nothing of yours after it, while `ask` (the
  * Captain's current one, only while it needs you) is a real ask of its kind. Answered and cleared form rows show nothing,
  * as in Capy.
  */
-async function chatMessages(ctx: ActionCtx, conn: CapyConn, items: Item[], captainName: string, ask: CapyAsk | null = null): Promise<CaptainMessage[]> {
+async function chatMessages(ctx: ActionCtx, conn: CapyConn, id: string, items: Item[], captainName: string, ask: CapyAsk | null = null): Promise<CaptainMessage[]> {
   const faces = await senderFaces(ctx, conn, [...new Set(items.flatMap((m) => (m.source === 'user' && m.sender?.id ? [m.sender.id] : [])))]);
   return items.flatMap((m, i): CaptainMessage[] => {
     if (formRow(m)) {
       const after = items.slice(i + 1);
       const form = ask?.kind === FORM_TOOLS[m.tool!] && !after.some((x) => ownMessage(x) || formRow(x)) ? capyForm(ask, m.tool) : null;
-      return form ? [{ id: m.id, mine: false, text: '', at: Date.parse(m.createdAt) || 0, form }] : [];
+      return form ? [{ id: m.id, mine: false, text: '', at: Date.parse(m.createdAt) || 0, senderId: id, form }] : [];
     }
     const text = cleanCaptainText(m.text ?? '');
     const cards = m.source === 'assistant' ? decisionCards(m.text ?? '', items.slice(i + 1).filter(ownMessage).map((x) => x.text ?? '')) : { ships: [], asks: [] };
     const ships = cards.ships, asks = cards.asks.map((a) => linkAskImages(a, messageFiles(m)));
+    const values = m.source === 'assistant' ? valueRows(m.text ?? '', items.slice(i + 1).filter(ownMessage).map((x) => x.text ?? '')) : [];
     const closes = m.source === 'assistant' ? closeMarkers(m.text ?? '').closes : [];
     const pictured = new Set(asks.flatMap((a) => askPictures(a).flatMap((p) => (p.fileId ? [p.fileId] : []))));
     const drive = messageFiles(m);
@@ -1328,9 +1386,9 @@ async function chatMessages(ctx: ActionCtx, conn: CapyConn, items: Item[], capta
       const title = (a.title || m.references?.find((r) => r.fileId && r.fileId === a.file?.fileId)?.title)?.trim();
       return [{ name: a.file.name, mediaType: a.file.mediaType ?? '', ...(a.file.fileId ? { fileId: a.file.fileId } : {}), ...where, ...(title ? { title } : {}) }];
     });
-    if ((!text && !files.length && !ships.length && !asks.length && !closes.length) || (m.source !== 'user' && m.source !== 'assistant')) return [];
+    if ((!text && !files.length && !ships.length && !asks.length && !values.length && !closes.length) || (m.source !== 'user' && m.source !== 'assistant')) return [];
     const base = { id: m.id, text, at: Date.parse(m.createdAt) || 0, ...(files.length ? { files } : {}) };
-    if (m.source === 'assistant') return [{ ...base, mine: false, ...(ships.length ? { ships } : {}), ...(asks.length ? { asks } : {}), ...(closes.length ? { closes } : {}) }];
+    if (m.source === 'assistant') return [{ ...base, mine: false, senderId: id, ...(ships.length ? { ships } : {}), ...(asks.length ? { asks } : {}), ...(values.length ? { values } : {}), ...(closes.length ? { closes } : {}) }];
     if (m.sender?.id) {
       const sender = faces.get(m.sender.id) ?? { name: 'Another agent', color: faceColor(m.sender.id) };
       return [{ ...base, mine: false, from: `${sender.name} → ${captainName}`, sender, senderId: m.sender.id }];
@@ -1389,11 +1447,11 @@ export const view = capyAction({
     const crew = all.filter((t) => crewWaitsOnYou(t) && !askAnswered(asks.get(t.id)));
     const answered = raw.needsYou ? answeredOf(asks.get(id)) : {};
     const ask = raw.needsYou && !answered.answered ? raw.ask ?? null : null;
-    const messages = await checkPulls(ctx, await chatMessages(ctx, conn, items, raw.name || raw.title || 'Captain', ask));
+    const messages = await checkPulls(ctx, await chatMessages(ctx, conn, id, items, raw.name || raw.title || 'Captain', ask));
     const newest = [...messages].reverse().find((m) => !m.mine && !m.from && !m.form);
-    const asked = capyForm(ask), decided = asked?.decision;
-    const marked = !!decided && messages.some((m) => m.asks?.some((a) => a.key === decided.key) || m.ships?.some((x) => decisionShips(decided, asked!.text, x)));
-    const form = messages.some((m) => m.form) || marked || (!decided && (newest?.ships?.length || newest?.asks?.length)) ? null : asked;
+    const asked = withProseOptions(capyForm(ask), items), decided = asked?.decision;
+    const marked = !!decided && messages.some((m) => m.asks?.some((a) => a.key === decided.key) || m.values?.some((x) => x.key === decided.key) || m.ships?.some((x) => decisionShips(decided, asked!.text, x)));
+    const form = messages.some((m) => m.form) || marked || (!decided && (newest?.ships?.length || newest?.asks?.length || newest?.values?.length)) ? null : asked;
     const said = form?.kind === 'reply' ? [...items].reverse().find((m) => m.source === 'assistant') : undefined;
     const broken = said ? brokenMarkers(said.text ?? '') : [];
     for (const why of broken) console.warn(`yoji: ${raw.name || id} needs you, but its message ${said!.id} has a marker yoji can't read, so the reply box shows instead of a card. ${why}`);
@@ -1426,7 +1484,7 @@ export const earlier = capyAction({
     const [raw, page] = await Promise.all([capy<Raw>(conn, `/captains/${id}`), transcript(conn, id, before)]);
     const found = await walk(conn, id, page, null);
     const { items, before: next } = trimmed(found.items, found.before);
-    return { messages: await checkPulls(ctx, await chatMessages(ctx, conn, items, raw.name || raw.title || 'Captain')), before: next };
+    return { messages: await checkPulls(ctx, await chatMessages(ctx, conn, id, items, raw.name || raw.title || 'Captain')), before: next };
   },
 });
 
@@ -1470,11 +1528,17 @@ export const resolveCode = capyAction({
   },
 });
 
-/** Sends your message, with any files already uploaded; a working Captain reads it at its next step instead of being cut off. */
+/**
+ * Sends your message, with any files already uploaded; a working Captain reads it at its next step instead of being cut
+ * off. Answers the message's id, the one capy:view lists it under, and whether a retry with the same clientKey found it
+ * already sent; null only when Capy gave no id.
+ */
 export const send = capyAction({
   args: { id: v.string(), text: v.string(), clientKey: v.string(), files: v.optional(v.array(v.object({ fileId: v.string(), name: v.string() }))), model: v.optional(modelChoice) },
-  handler: async (_ctx, { id, text, clientKey, files = [], model }, conn): Promise<null> => {
-    await capyAdapter.send(conn, id, { text, clientKey, files, ...(model ? { model } : {}) });
+  handler: async (_ctx, { id, text, clientKey, files = [], model }, conn): Promise<CaptainSent | null> => {
+    const sent = await capyAdapter.send(conn, id, { text, clientKey, files, ...(model ? { model } : {}) });
+    if (sent.kind === 'sent' && sent.receipt) return sent.receipt;
+    console.warn(`yoji: Capy took a message for ${id} without giving its id`);
     return null;
   },
 });

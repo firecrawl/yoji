@@ -6,6 +6,7 @@ import { closeTop, type MenuItem, type MenuSpec } from '../store';
 import { keyCap } from '../platform';
 import { letterOf, RowEnd, useSubmenu } from './Submenu';
 import { useT } from '../../../shared/i18n/react';
+import { useMonthGrid } from '../MonthGrid';
 
 export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
   useModel(); // re-run items() whenever the data changes
@@ -18,6 +19,8 @@ export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
   const cur: MenuItem[] = spec.items(q.trim());
   const at = Math.min(idx, Math.max(0, cur.length - 1));
   const sub = useSubmenu({ box, picker: (i) => cur[i]?.submenu, setAt: setIdx, done: closeTop });
+  const split = !!spec.calendar && !spec.anchor;
+  const grid = useMonthGrid(spec.calendar, q.trim(), { back: () => undefined, done: closeTop }, split);
 
   useEffect(() => {
     const r = requestAnimationFrame(() => {
@@ -64,8 +67,9 @@ export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
       );
       last = o.sec;
     }
+    const item = sub.item(i);
     rows.push(
-      <div className={`opt ${i === at ? 'on' : ''}`} key={i} {...sub.item(i)} onClick={() => choose(i)}>
+      <div className={`opt ${i === at && !grid.on ? 'on' : ''}`} key={i} {...item} onMouseMove={(e) => (grid.leave(e), item.onMouseMove(e))} onClick={() => choose(i)}>
         {o.icon}
         <span className="lab">{o.node ?? o.label}</span>
         {o.sub ? <span className="sub">{o.sub}</span> : null}
@@ -74,12 +78,19 @@ export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
     );
   });
 
+  const opts =
+    (spec.text || (spec.search && !q.trim()) || (spec.empty && !spec.empty(q.trim()))) && !rows.length ? null : (
+      <div className="opts" ref={list}>
+        {rows.length ? rows : <div className="empty">{spec.empty ? spec.empty(q.trim()) : t('shell.cmd.noMatches')}</div>}
+      </div>
+    );
+
   return (
     <>
     <div
       ref={box}
       {...sub.menu}
-      className={`pop ck ${spec.anchor ? 'drop' : 'modal'} ${spec.search ? 'search' : ''}`}
+      className={`pop ck ${spec.anchor ? 'drop' : 'modal'} ${spec.search ? 'search' : ''} ${split ? 'cal-split' : ''}`}
       style={spec.anchor ? { left: spec.anchor.left, top: spec.anchor.top } : spec.width ? { width: spec.width } : undefined}
     >
       {spec.ctx && !spec.anchor ? <div className="ctx">{spec.ctx}</div> : null}
@@ -96,7 +107,13 @@ export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
           setIdx(0);
         }}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') {
+          if (grid.key(e)) {
+            e.preventDefault();
+            e.stopPropagation();
+          } else if (spec.calendar && ((e.key === 'ArrowDown' && at >= cur.length - 1) || (e.key === 'ArrowRight' && split && e.currentTarget.selectionStart === q.length))) {
+            e.preventDefault();
+            grid.enter();
+          } else if (e.key === 'ArrowDown') {
             e.preventDefault();
             sub.close();
             setIdx(Math.min(cur.length - 1, at + 1));
@@ -140,10 +157,16 @@ export function Menu({ spec }: { spec: MenuSpec }): ReactElement {
           ))}
         </div>
       ) : null}
-      {(spec.text || (spec.search && !q.trim()) || (spec.empty && !spec.empty(q.trim()))) && !rows.length ? null : (
-        <div className="opts" ref={list}>
-          {rows.length ? rows : <div className="empty">{spec.empty ? spec.empty(q.trim()) : t('shell.cmd.noMatches')}</div>}
+      {split ? (
+        <div className="ck-cal">
+          {opts}
+          {grid.view}
         </div>
+      ) : (
+        <>
+          {opts}
+          {grid.view}
+        </>
       )}
     </div>
     {sub.card}

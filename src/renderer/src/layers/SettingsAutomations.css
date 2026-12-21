@@ -1,0 +1,60 @@
+/* Settings › Automations (SettingsAutomations.tsx): the Automations page's rows, in In flight's language (InFlight.css), in
+   Settings' wide column (.st-page.wide). The layout follows the list's own width (container auto), so a narrow window or
+   a split pane keeps one line per row for as long as it fits, then lets the next run take its own line. */
+.auto{container:auto/inline-size;margin-inline:-10px}
+.auto-ph{align-items:center}
+.auto-ph h1{display:flex;align-items:baseline;gap:9px;min-width:0}
+.auto-ph .auto-n{font-size:12.5px;font-weight:400;letter-spacing:0;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.auto-refresh.spin svg{animation:auto-spin 0.9s linear infinite}
+@keyframes auto-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.auto-refresh.spin svg{animation:none}}
+.auto-group+.auto-group{margin-top:18px}
+.auto-gh{margin-bottom:2px}
+.auto-row{position:relative;display:flex;align-items:center;gap:12px;min-height:52px;margin-top:2px;padding:6px 10px;border-radius:8px;cursor:default}
+.auto-row:hover{background:var(--row-hover)}
+.auto-row.on{background:var(--sec)}
+.auto-ic{flex:none;width:16px;display:grid;place-items:center;color:var(--text-3)}
+.auto-row.off .auto-ic,.auto-row.planned .auto-ic{opacity:.6}
+.auto-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.auto-name{font-size:13px;font-weight:500;line-height:18px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.auto-row.off .auto-name,.auto-row.planned .auto-name{color:var(--text-2)}
+.auto-sub{display:flex;align-items:center;gap:5px;min-width:0;font-size:12px;line-height:16px;color:var(--text-3);white-space:nowrap;overflow:hidden}
+.auto-sub>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.auto-dot{flex:none;opacity:.7}
+.auto-last{flex:none;display:inline-flex;align-items:center;gap:5px;height:16px;padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer}
+.auto-last:disabled{cursor:inherit}
+.auto-last:not(:disabled):hover{color:var(--text-2);text-decoration:underline;text-underline-offset:2px}
+.auto-last.bad{color:var(--red)}
+.auto-last i{width:6px;height:6px;border-radius:50%;background:var(--red)}
+.auto-next-in{display:none;font-size:12px;line-height:16px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.auto-next{flex:none;width:152px;text-align:right;font-size:12.5px;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.auto-next.quiet{color:var(--text-3)}
+.auto-run{flex:none;height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 9px;border:0;border-radius:7px;background:none;font:inherit;font-size:12.5px;font-weight:500;color:var(--text-2);cursor:pointer;white-space:nowrap}
+.auto-run:hover:not(:disabled){background:var(--sec);color:var(--text)}
+.auto-run:disabled{color:var(--text-3);cursor:default;opacity:.6}
+.auto-run-ic{display:grid;place-items:center;opacity:.8}
+:where(:root:not(.pointer)) .st .auto-run:focus-visible,:where(:root:not(.pointer)) .st .auto-last:focus-visible{outline:none;box-shadow:none;background:var(--sec);color:var(--text)}
+.auto-sw{flex:none;position:relative;width:30px;height:18px;padding:0;border:0;border-radius:9px;background:var(--muted);cursor:pointer;transition:background var(--dur-fast) var(--ease-standard)}
+.auto-sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--knob);box-shadow:var(--knob-sh);transition:transform var(--dur-fast) var(--ease-standard),background var(--dur-fast) var(--ease-standard)}
+.auto-sw[aria-checked="true"]{background:var(--text)}
+.auto-sw[aria-checked="true"]::after{transform:translateX(12px);background:var(--panel)}
+.auto-sw:disabled{cursor:default;opacity:.45}
+:where(:root:not(.pointer)) .st .auto-sw:focus-visible{outline:none;box-shadow:none;filter:brightness(1.3)}
+@media (prefers-reduced-motion:reduce){.auto-sw,.auto-sw::after{transition:none}}
+.auto-state{padding:48px 12px;text-align:center;color:var(--text-2);font-size:13px;line-height:1.5}
+.auto-state p{margin:0 0 12px}
+.auto-state .auto-dim{color:var(--text-3)}
+.auto-stale{display:flex;align-items:center;gap:7px;margin:0 0 10px;padding:7px 10px;border-radius:8px;background:var(--section);font-size:12px;color:var(--text-3)}
+.auto-stale i{flex:none;width:6px;height:6px;border-radius:50%;background:var(--orange)}
+.auto-foot{margin:22px 0 0;text-align:center;font-size:12px;line-height:1.6;color:var(--text-3)}
+/* Narrower lists: the next run takes its own line under the schedule, then Run now keeps only its icon. */
+@container auto (width < 600px){
+  .auto-next{display:none}
+  .auto-next-in{display:block}
+  .auto-row{min-height:60px}
+}
+@container auto (width < 440px){
+  .auto-run{width:28px;padding:0;justify-content:center}
+  .auto-run-t{display:none}
+  .auto-row{gap:10px}
+}

@@ -2,6 +2,7 @@ import type { Accounts } from './accounts';
 import type { SetupStep } from './deploySetup';
 import type { LanguagePref } from './i18n';
 import type { TasksScope } from './tasksModel';
+import type { ValueInput, ValueResult, ValueTargets } from './valueRequest';
 
 // The contract between the Electron main process and the renderer windows.
 
@@ -95,7 +96,12 @@ export type NavEvent =
   /** A Markdown file opened from Finder: its document tab. */
   | { type: 'openFile'; path: string }
   /** Edit → Copy as Markdown: the selection in the open document, or all of it. */
-  | { type: 'copyMarkdown' };
+  | { type: 'copyMarkdown' }
+  /** View → Exit Split View: the split ends, keeping the focused pane, and both tabs stay open. */
+  | { type: 'unsplit' };
+
+/** View → Exit Split View: left out while no split view is mounted (signing in, setup), and greyed out while no split is on screen. */
+export type SplitMenuState = 'hidden' | 'disabled' | 'enabled';
 
 /** A Markdown file's text and its modified time (ms), or why it couldn't be read. */
 export type MarkdownFileRead = { ok: true; text: string; mtime: number } | { ok: false; error: string };
@@ -132,6 +138,10 @@ export interface YojiBridge {
   resizeWindow(height: number): void;
   /** Keeps the main window wide enough for the In flight panel docked beside the view; null once it closes. */
   fitFlight(room: FlightRoom | null): void;
+  /** Puts what this page just stored in localStorage on disk now, instead of up to 5 s later, so a quit right after keeps it. */
+  flushStorage(): void;
+  /** Tells the app menu whether View → Exit Split View shows, and whether a split is on screen for it to end. */
+  splitMenu(state: SplitMenuState): void;
   /** Hands an action's undo entries to the main window's undo stack. */
   shareUndo(entries: unknown[]): void;
   /** Tells the menu bar which tasks its "N overdue" counts: the ones the main window's Tasks list shows. */
@@ -156,6 +166,14 @@ export interface YojiBridge {
   openFile(name: string, from: ArrayBuffer | string): Promise<string | null>;
   /** Saves a chat file to ~/Downloads under its own name (numbered when taken): where it went, or why it couldn't. */
   downloadFile(name: string, from: ArrayBuffer | string): Promise<{ path: string; name: string } | { error: string }>;
+  /** What a value request card can do on this Mac: the build's secret store, if any, and route tokens (src/main/secureValues.ts). The browser stand-in has none of these four, so its cards say to finish on the Mac. */
+  valueTargets?(): Promise<ValueTargets>;
+  /** Saves where the build's secret store puts values (its own settings, none of them secret). */
+  configureValueStore?(fields: Record<string, string>): Promise<ValueTargets>;
+  /** Signs in to the build's secret store, in the browser; null when done, else why not. */
+  signInValueStore?(): Promise<string | null>;
+  /** Places one value where its card says. The value goes no further than the main process and those places. */
+  saveValue?(input: ValueInput): Promise<ValueResult>;
   /** The PDF behind an https link, fetched by the main process since the page reaches only its deployment (src/main/csp.ts); null when it isn't one. */
   readPdf(url: string): Promise<ArrayBuffer | null>;
   /** A short-lived access token for this Mac's yoji account, or null while it isn't signed in. */

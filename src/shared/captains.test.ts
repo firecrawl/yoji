@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askAnchor, askNow, captainLine, captainNeed, captainWord, crewHolds, relayedBy, waiting, answerPairs, answersInYoji, approvalOptions, capyDecision, capyForm, decisionShips, titlePull, FORM_COPY, formNote, goOrHold, captainsBadge, cleanCaptainText, liveForm, clearedBack, clipTitle, crewInFlight, crewWaitsOnYou, FACE_COLORS, faceColor, faceInitial, foldAgentRuns, quietChat, needsYouLines, newerView, restingLine, restWords, runLabel, runSenders, senderFace, sortCaptains, type Captain, type CaptainMessage, type CrewThread } from './captains';
+import { askAnchor, askContext, askedAtOf, askNow, captainLine, captainNeed, captainWord, crewHolds, relayedBy, waiting, answerPairs, answersInYoji, approvalOptions, capyDecision, capyForm, decisionShips, titlePull, FORM_COPY, formNote, goOrHold, captainsBadge, cleanCaptainText, liveForm, clearedBack, clipTitle, crewInFlight, crewWaitsOnYou, FACE_COLORS, faceColor, faceInitial, foldAgentRuns, hideComments, quietChat, needsYouLines, newerView, restingLine, restWords, runLabel, runSenders, senderFace, sortCaptains, type Captain, type CaptainMessage, type CrewThread } from './captains';
 import { CANVAS_NAME } from './canvasAgent';
 
 const cap = (id: string, extra: Partial<Captain> = {}): Captain => ({ id, name: id, color: '#000', avatar: { emoji: '⭐' }, status: 'idle', needsYou: false, crewNeedsYou: 0, crewCount: 0, unread: false, lastActivityAt: 0, ...extra });
@@ -380,9 +380,9 @@ describe('capyDecision', () => {
     expect(pick(['A', 'B', 'C'])).toMatchObject({ recommended: false, options: [{ label: 'A' }, { label: 'B' }, { label: 'C' }] });
   });
 
-  it('drops blank and repeated options, keeps at most five, and ignores a recommended index that points nowhere', () => {
+  it('drops blank and repeated options, keeps at most six, and ignores a recommended index that points nowhere', () => {
     expect(capyDecision({ ...real, options: ['  Ship  all ', '', { label: 'ship all' }, { label: '  ' }, { nope: 1 }, null, 'Hold'] })?.options).toEqual([{ label: 'Ship all' }, { label: 'Hold' }]);
-    expect(pick(['1', '2', '3', '4', '5', '6', '7'])?.options).toHaveLength(5);
+    expect(pick(['1', '2', '3', '4', '5', '6', '7'])?.options).toHaveLength(6);
     expect(pick(['A', 'B'], 7)).toMatchObject({ recommended: false, options: [{ label: 'A' }, { label: 'B' }] });
     expect(pick(['A', 'B'], -1)?.recommended).toBe(false);
     expect(capyDecision({ ...real, options: 'Ship all' })?.options).toEqual([]);
@@ -393,8 +393,59 @@ describe('capyDecision', () => {
     expect(capyForm({ kind: 'conversation', text: 'Merge site#250' })).toEqual({ kind: 'reply', text: 'Merge site#250' });
     expect(capyForm({ key: 'conversation', kind: 'conversation', text: 'Answer 2 questions' })?.kind).toBe('questions');
     expect(capyForm({ ...real, text: 'Answer 2 questions' }, 'clarify_questions')?.kind).toBe('questions');
-    expect(capyForm({ key: 'environment:toolu_1', kind: 'environment', text: 'Add OG_API_KEY' })).toEqual({ kind: 'environment', text: 'Add OG_API_KEY' });
+    expect(capyForm({ key: 'environment:toolu_1', kind: 'environment', text: 'Add MAPS_API_KEY' })).toEqual({ kind: 'environment', text: 'Add MAPS_API_KEY' });
     expect(capyForm({ key: 'ask:', kind: 'conversation', text: 'x' })?.kind).toBe('reply');
     expect(capyDecision({ key: 'conversation', kind: 'conversation', text: 'x' })).toBeNull();
+  });
+});
+
+describe('hideComments', () => {
+  it('hides HTML comments a message carries, leaving what was written around them', () => {
+    expect(hideComments('Move the title right.\n\n<!-- app:context {"scene":"intro"} -->')).toBe('Move the title right.');
+    expect(hideComments('<!-- app:result {"id":"v2"} -->\nDone, the new version is ready.')).toBe('Done, the new version is ready.');
+    expect(hideComments('Before <!-- a\nmultiline note --> after')).toBe('Before  after');
+    expect(hideComments('<!-- only a note -->')).toBe('');
+  });
+
+  it('keeps a comment inside code, an unclosed one, and text with none exactly as written', () => {
+    expect(hideComments('Add `<!-- yoji:close {"id":"x"} -->` to close it.')).toBe('Add `<!-- yoji:close {"id":"x"} -->` to close it.');
+    expect(hideComments('```html\n<!-- keep me -->\n<p>hi</p>\n```\n<!-- drop me -->')).toBe('```html\n<!-- keep me -->\n<p>hi</p>\n```');
+    expect(hideComments('Half a comment <!-- never closed')).toBe('Half a comment <!-- never closed');
+    expect(hideComments('  plain text, kept as is  ')).toBe('  plain text, kept as is  ');
+  });
+});
+
+describe('when an ask was made', () => {
+  const items = [
+    { id: 'E1', source: 'assistant', text: 'Need the key.', createdAt: '2026-11-06T21:15:00Z' },
+    { id: 'toolu_k', source: 'tool', tool: 'environment_request_variables', text: '', createdAt: '2026-11-06T21:15:51Z' },
+    { id: 'E2', source: 'assistant', text: 'Pick one.', createdAt: '2026-11-07T10:00:00Z' },
+  ];
+  it('reads the time of the row an ask is pinned to: a form by its tool-call id, a needs-you by its message', () => {
+    expect(askedAtOf('environment:toolu_k', items)).toBe(Date.parse('2026-11-06T21:15:51Z'));
+    expect(askedAtOf('conversation@E2', items)).toBe(Date.parse('2026-11-07T10:00:00Z'));
+  });
+  it('dates each of a thread’s decision requests from its own request_decision row, not the thread’s first or newest', () => {
+    const asks = [
+      { id: 'D1', source: 'tool', tool: 'request_decision', text: 'Ship engine#964: file attach fix', createdAt: '2026-12-15T23:25:00Z' },
+      { id: 'D1m', source: 'assistant', text: 'Ship card for #964 is up.', createdAt: '2026-12-15T23:25:05Z' },
+      { id: 'D2', source: 'tool', tool: 'request_decision', text: 'Ship engine#969: Home status fix', createdAt: '2026-12-16T17:13:58Z' },
+      { id: 'D2m', source: 'assistant', text: 'Ship card for #969 is up.', createdAt: '2026-12-16T17:14:10Z' },
+      { id: 'L', source: 'assistant', text: 'Later work.', createdAt: '2026-12-16T17:40:00Z' },
+    ];
+    expect(askedAtOf('ask:ship-969', asks, 'Ship engine#969: Home status fix')).toBe(Date.parse('2026-12-16T17:13:58Z'));
+    expect(askedAtOf('ask:ship-964', asks, ' ship engine#964:  file attach fix')).toBe(Date.parse('2026-12-15T23:25:00Z'));
+    expect(askedAtOf('ask:ship-970', asks, 'Ship engine#970')).toBeUndefined();
+    expect(askedAtOf('ask:ship-969', asks)).toBeUndefined();
+  });
+  it('says nothing when the page doesn’t reach the ask', () => {
+    expect(askedAtOf('environment:toolu_gone', items)).toBeUndefined();
+    expect(askedAtOf('conversation@none', [])).toBeUndefined();
+  });
+  it('gives a decision’s context, else a title that differs from the wording', () => {
+    expect(askContext({ kind: 'conversation', text: 'Ship it?', context: '  Two PRs  are green. ' })).toBe('Two PRs are green.');
+    expect(askContext({ kind: 'conversation', text: 'Ship it?', title: 'Ship engine#211' })).toBe('Ship engine#211');
+    expect(askContext({ kind: 'environment', text: 'Add MAPS_API_KEY', title: 'Add MAPS_API_KEY' })).toBeUndefined();
+    expect(askContext(null)).toBeUndefined();
   });
 });

@@ -1,4 +1,4 @@
-// Split view (beta): two tabs side by side or stacked in the main panel, by dragging a tab into the view.
+// Split view: two tabs side by side or stacked in the main panel, by dragging a tab into the view.
 // The pure part: where a drop lands, what a drop or an undo does to the split, the room a split needs, and how a
 // split follows the tab strip. Split.tsx draws it; Tabs.tsx hands it a tab dragged out of the strip.
 
@@ -14,7 +14,19 @@ export interface SplitState {
 }
 
 export const SPLIT_STORAGE_KEY = 'yoji.split';
+/** Where Settings kept the split view's beta switch, before the split view was always on. */
 export const SPLIT_BETA_KEY = 'yoji.split.beta';
+
+/**
+ * Forgets the split view's old beta switch. A window that had it off keeps no split from before, so the first launch
+ * without the switch opens on one tab as it did; a window that had it on keeps its split. Runs before the split is read.
+ */
+export function retireSplitBeta(storage: Pick<Storage, 'getItem' | 'removeItem'>): void {
+  const was = storage.getItem(SPLIT_BETA_KEY);
+  if (was === null) return;
+  if (was !== '1') storage.removeItem(SPLIT_STORAGE_KEY);
+  storage.removeItem(SPLIT_BETA_KEY);
+}
 
 /** The narrowest a pane gets side by side. */
 export const PANE_MIN_W = 360;
@@ -23,23 +35,47 @@ export const PANE_MIN_H = 220;
 /** The line between the panes. */
 export const DIVIDER = 1;
 
+/**
+ * The smallest a page stays readable at in a pane, by tab. Calendar needs its seven day columns and its header controls
+ * side by side, and enough height for a row of each week; Home needs one whole row of tiles; Inbox and Agents need their
+ * list and the open item beside it at their floors (LIST_MIN 320, the item's 300 and their borders: 622, as
+ * AgentPanel.css keeps for them). Other pages use the defaults.
+ */
+const PAGE_MIN: Record<string, { w: number; h: number }> = {
+  cal: { w: 560, h: 360 },
+  home: { w: PANE_MIN_W, h: 320 },
+  inbox: { w: 622, h: PANE_MIN_H },
+  agents: { w: 622, h: PANE_MIN_H },
+};
+
+/** The minimum width (row) or height (column) of the pane showing tab `key`. */
+export function paneMin(key: string, axis: SplitAxis): number {
+  const page = PAGE_MIN[key.split('~')[0]];
+  return axis === 'row' ? page?.w ?? PANE_MIN_W : page?.h ?? PANE_MIN_H;
+}
+
+/** The tabs in the two panes, first then second; without them both panes use the default minimum. */
+export type PanePair = readonly [string, string];
+
+const minsOf = (axis: SplitAxis, pair?: PanePair): [number, number] => [paneMin(pair?.[0] ?? '', axis), paneMin(pair?.[1] ?? '', axis)];
+
 /** How wide (row) or tall (column) the view must be to show a split along `axis`. */
-export const splitMin = (axis: SplitAxis): number => 2 * (axis === 'row' ? PANE_MIN_W : PANE_MIN_H) + DIVIDER;
+export const splitMin = (axis: SplitAxis, pair?: PanePair): number => minsOf(axis, pair)[0] + minsOf(axis, pair)[1] + DIVIDER;
 
 /** Whether a split along each axis fits a view of `w` × `h`. */
-export const splitRoom = (w: number, h: number): Record<SplitAxis, boolean> => ({ row: w >= splitMin('row'), column: h >= splitMin('column') });
+export const splitRoom = (w: number, h: number, pair?: PanePair): Record<SplitAxis, boolean> => ({ row: w >= splitMin('row', pair), column: h >= splitMin('column', pair) });
 
 export const zoneAxis = (zone: SplitZone): SplitAxis => (zone === 'left' || zone === 'right' ? 'row' : 'column');
 
 /** Keeps both panes at least their minimum along `size`; a view too small for both gets an even split. */
-export function clampRatio(ratio: number, size: number, axis: SplitAxis): number {
-  const room = size - DIVIDER, min = axis === 'row' ? PANE_MIN_W : PANE_MIN_H;
-  if (!Number.isFinite(ratio) || room < 2 * min) return 0.5;
-  return Math.min(room - min, Math.max(min, ratio * room)) / room;
+export function clampRatio(ratio: number, size: number, axis: SplitAxis, pair?: PanePair): number {
+  const room = size - DIVIDER, [first, second] = minsOf(axis, pair);
+  if (!Number.isFinite(ratio) || room < first + second) return 0.5;
+  return Math.min(room - second, Math.max(first, ratio * room)) / room;
 }
 
 /** The share for a divider dragged to `at` px from the view's start. */
-export const ratioAt = (at: number, size: number, axis: SplitAxis): number => clampRatio(at / Math.max(1, size - DIVIDER), size, axis);
+export const ratioAt = (at: number, size: number, axis: SplitAxis, pair?: PanePair): number => clampRatio(at / Math.max(1, size - DIVIDER), size, axis, pair);
 
 /** How close to the top or bottom edge (as a share of the height) a drop stacks the panes instead of placing them side by side. */
 export const STACK_BAND = 0.22;
@@ -77,21 +113,40 @@ export const partnerOf = (split: SplitState, key: string): string => (key === sp
  * Dropping tab `dragged` at `zone` of the view showing `active` (and its partner when `shown`): the dragged tab goes on
  * that side and becomes the active tab. Beside it stays the pane that's already there: its partner when it's already one
  * of the two, else the active tab, else (dragging the active tab out of a single view) the tab next to it in the strip.
+ * `replaced` is the pane on screen that the drop takes away (a third tab dropped on a split), so the preview can say so.
  */
-export function dropTab(split: SplitState | null, shown: boolean, tabs: readonly string[], active: string, dragged: string, zone: SplitZone): { split: SplitState; active: string } | null {
+export function dropTab(split: SplitState | null, shown: boolean, tabs: readonly string[], active: string, dragged: string, zone: SplitZone): { split: SplitState; active: string; replaced?: string } | null {
   if (!tabs.includes(dragged)) return null;
   const at = tabs.indexOf(dragged);
   const other = shown && split && (dragged === split.a || dragged === split.b) ? partnerOf(split, dragged) : dragged !== active ? active : (tabs[at - 1] ?? tabs[at + 1]);
   if (!other || other === dragged || !tabs.includes(other)) return null;
   const axis = zoneAxis(zone), first = zone === 'left' || zone === 'top';
   const same = shown && split && split.axis === axis && new Set([split.a, split.b, dragged, other]).size === 2;
-  return { split: { a: first ? dragged : other, b: first ? other : dragged, axis, ratio: same ? split.ratio : 0.5 }, active: dragged };
+  const next = { a: first ? dragged : other, b: first ? other : dragged, axis, ratio: same ? split.ratio : 0.5 };
+  const replaced = shown && split ? [split.a, split.b].find((key) => key !== next.a && key !== next.b) : undefined;
+  return replaced ? { split: next, active: dragged, replaced } : { split: next, active: dragged };
 }
 
 /** Undoing the split (a pane dragged back to the tab bar, or its close button): the other pane fills the view. */
 export function unsplit(split: SplitState, leaving: string): { split: null; active: string } {
   return { split: null, active: partnerOf(split, leaving) };
 }
+
+/**
+ * Taking tab `leaving` out of the split (a tab's Move out of split), or the pane beside the focused one when none is named
+ * (View > Exit Split View): the split ends and both tabs stay open. When the focused pane leaves a split on screen, the
+ * other pane fills the view; otherwise the view stays on the tab it shows. Null when there's nothing to take out.
+ */
+export function leaveSplit(split: SplitState | null, shown: boolean, active: string, leaving?: string): { split: null; active: string } | null {
+  if (!split) return null;
+  const key = leaving ?? (shown ? partnerOf(split, active) : undefined);
+  if (key !== split.a && key !== split.b) return null;
+  return { split: null, active: shown && key === active ? partnerOf(split, key) : active };
+}
+
+/** ⌥⌘\ (Ctrl+Alt+\ on Windows and Linux) ends the split. Matched by the key's place, so a backslash typed with AltGr isn't it. */
+export const isLeaveSplitKey = (e: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'repeat'>): boolean =>
+  e.code === 'Backslash' && e.altKey && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.repeat;
 
 /**
  * Keeps the split on its tabs as the strip changes. A tab that turns into another page in place (opening a task, going

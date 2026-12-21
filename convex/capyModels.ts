@@ -1,7 +1,7 @@
 // The model picker's backend (Settings → General → New agents panel). The catalog is Capy's own (GET /v1/models),
 // read through the Capy connection, so every model and provider Capy serves shows up without yoji listing any. yoji
 // keeps the defaults: the workspace's (new chats), each agent's (a Captain's, which its crew threads inherit in Capy),
-// and the Capy project new chats and agents are made in.
+// each plain Capy chat's own pick, and the Capy project new chats and agents are made in.
 import { v, type Infer } from 'convex/values';
 import type { CapyModelList, ModelChoice, ModelDefaults } from '../src/shared/capyModels';
 import { internalMutation, type MutationCtx } from './_generated/server';
@@ -26,9 +26,12 @@ export const defaults = userQuery({
   args: {},
   handler: async (ctx): Promise<ModelDefaults> => {
     const rows = await ctx.db.query('agentDefaults').collect();
-    const agents: Record<string, ModelChoice> = {};
-    for (const r of rows) if (r.key.startsWith('agent:') && r.model) agents[r.key.slice(6)] = r.model;
-    return { workspace: rows.find((r) => r.key === 'workspace')?.model ?? null, agents, projectId: rows.find((r) => r.key === 'project')?.projectId ?? null };
+    const agents: Record<string, ModelChoice> = {}, chats: Record<string, ModelChoice> = {};
+    for (const r of rows) {
+      if (r.key.startsWith('agent:') && r.model) agents[r.key.slice(6)] = r.model;
+      if (r.key.startsWith('chat:') && r.model) chats[r.key.slice(5)] = r.model;
+    }
+    return { workspace: rows.find((r) => r.key === 'workspace')?.model ?? null, agents, projectId: rows.find((r) => r.key === 'project')?.projectId ?? null, ...(Object.keys(chats).length ? { chats } : {}) };
   },
 });
 
@@ -44,13 +47,20 @@ export async function saveDefault(ctx: MutationCtx, key: string, patch: { model?
   else await ctx.db.insert('agentDefaults', next);
 }
 
-const KEY = /^(workspace|agent:[A-Za-z0-9_-]{1,100})$/;
+const KEY = /^(workspace|agent:[A-Za-z0-9_-]{1,100}|chat:[A-Za-z0-9_-]{1,100})$/;
 
-/** Sets the workspace's default model (`workspace`) or an agent's (`agent:<captain id>`). */
+/**
+ * Sets the workspace's default model (`workspace`), an agent's (`agent:<captain id>`), or one plain Capy chat's own pick
+ * (`chat:<thread id>`), which only a chat yoji keeps, and that is still a chat, takes.
+ */
 export const setDefault = userMutation({
   args: { target: v.string(), model: v.union(modelChoice, v.null()) },
   handler: async (ctx, { target, model }): Promise<null> => {
     if (!KEY.test(target)) throw new Error(`Unknown default ${target}`);
+    if (target.startsWith('chat:')) {
+      const id = target.slice(5), chat = await ctx.db.query('capyChats').withIndex('by_thread', (q) => q.eq('id', id)).unique();
+      if (!chat || chat.captainId) throw new Error(`Unknown chat ${id}`);
+    }
     await saveDefault(ctx, target, { model });
     return null;
   },
@@ -69,6 +79,15 @@ export const saveAgentDefault = internalMutation({
   args: { captainId: v.string(), model: modelChoice },
   handler: async (ctx, { captainId, model }): Promise<null> => {
     await saveDefault(ctx, `agent:${captainId}`, { model });
+    return null;
+  },
+});
+
+/** The model a plain Capy chat started on, kept as its own pick so later messages stay on it. */
+export const saveChatDefault = internalMutation({
+  args: { chatId: v.string(), model: modelChoice },
+  handler: async (ctx, { chatId, model }): Promise<null> => {
+    await saveDefault(ctx, `chat:${chatId}`, { model });
     return null;
   },
 });

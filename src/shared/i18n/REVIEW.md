@@ -17,6 +17,8 @@ English (`locales/en`) is the source. French, Spanish, German and Japanese are a
 | channels (the # channel picker in the composers; Mac and phone) | first pass | first pass | first pass | first pass |
 | pairing (the phone's full-screen pairing steps, the pairing check, Settings → Pairing; the Mac's Pair a device panel lines in settings) | first pass | first pass | first pass | first pass |
 | setup (first run's Convex URL step: "Let yoji set it up" with a deploy key, its progress and errors, and the folded command-line steps) | first pass | first pass | first pass | first pass |
+| home (Home, the dashboard of tiles; Mac and phone) | first pass | first pass | first pass | first pass |
+| automations (Settings › Automations: your Capy automations with their switch, next run and Run now; Mac and phone) | first pass | first pass | first pass | first pass |
 | leftovers (strings that fell between the batches, in time, settings, shell, agents and docs under a "Leftovers" comment) | first pass | first pass | first pass | first pass |
 
 ## Rules

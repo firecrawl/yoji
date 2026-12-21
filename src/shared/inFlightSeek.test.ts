@@ -55,6 +55,12 @@ describe('flightMessage: the latest message about a row', () => {
     expect(flightMessage({ threads: [], code: 'ORB-47' }, messages)?.id).toBe('c1');
   });
 
+  it('counts a thread’s own report only, not the Captain’s messages that now carry the Captain’s id', () => {
+    const own = [...messages, msg('c4', 80, 'Still on it.', { senderId: 'cap1' })];
+    expect(flightMessage({ threads: ['cap1'] }, own)).toBeNull();
+    expect(flightMessage({ threads: ['jam_thread1'] }, own)?.id).toBe('n3');
+  });
+
   it('is null with nothing about it, and skips forms', () => {
     expect(flightMessage({ threads: ['jam_other'] }, messages)).toBeNull();
     expect(flightMessage({ threads: [], code: 'ORB-47' }, [msg('f1', 5, 'ORB-47', { form: { kind: 'reply', text: 'ORB-47' } })])).toBeNull();

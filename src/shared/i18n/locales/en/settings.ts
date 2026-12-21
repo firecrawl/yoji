@@ -70,9 +70,6 @@ export default {
   'settings.pause.failed': 'Couldn’t pause: {error}',
   'settings.notifications': 'Notifications',
   'settings.browserNote': 'Running in a browser: launch at login needs the Mac app.',
-  'settings.beta': 'Beta',
-  'settings.split': 'Split view',
-  'settings.split.desc': 'Drag a tab into the view to see two tabs side by side. Drag a pane back to the tab bar, or close it, to go back.',
 
   'settings.shortcuts.desc': 'Quick add from any app, and every key yoji understands.',
   'settings.quickAdd': 'Quick add',

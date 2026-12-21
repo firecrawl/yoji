@@ -9,14 +9,14 @@
 // storage at once, Send waits for them, and they go with the question to the model and show on it in the chat.
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type RefObject, type SetStateAction } from 'react';
 import { queueAgentSend, queueAgentStop, removeAgentSend, retryAgentSend, sendsIn, settleAgentSends, stopping, useAgentOutbox, useAgentUp, withStops } from '../../shared/agentOutbox';
-import { choiceOf } from '../../shared/agentModels';
+import { chatRunsAs } from '../../shared/agentModels';
 import { defaultPick } from './AgentsBeta';
 import { useAgentModels } from './AgentModelPicker';
 import { agentApply, agentDeleteChat, agentDiscard, agentHandoffSend, agentSlackDelete, agentSlackSend, agentToolRun, groupChats, handoffChip, type AgentChat, agentUndo, answering, cardBrief, cardTitle, checkText, FOLD_LINES, groupLines, offerDraft, setAgentChat, toggleSkip, useAgentChat, useAgentChats, useAgentMessages, useAgentModel, useModelStatus, type AgentCard, type AgentConn, type AgentContext, type AgentMessage } from '../../shared/agentClient';
 import { choiceButtons, footerSources, replyLeaked, replyRuns, replyTasks, tidyReply, type TaskMention } from '../../shared/agentReply';
 import { appliedSummary } from '../../shared/agentGuidance';
 import { answerKey, askKey, followKeys, messageKeys, pendingReply, retryOf, suggestions, ticking, workView, type StepIcon, type StepRow, type Suggestion, type SuggestionIcon } from '../../shared/agentView';
-import { followArrived, followRejoin, followScrolled, jumpLabel, nearBottom, startFollow } from '../../shared/chatScroll';
+import { followArrived, followRejoin, followScrolled, nearBottom, startFollow } from '../../shared/chatScroll';
 import { SLIDE_MS, slideAt } from '../../shared/motion';
 import { draftKey } from '../../shared/agents';
 import { agentDraftKey, useDraft } from '../../shared/drafts';
@@ -50,6 +50,7 @@ import { getUI, openSettings, setUI, toast, useUI, type UI } from './store';
 import { MicButton, useVoice, VoiceStrip } from './voice';
 import { insertTranscript, replaceTranscript } from '../../shared/voice';
 import { SendLine } from './SendLine';
+import { JumpToLatest } from './JumpToLatest';
 import { sendIcon } from './Captains';
 import './Inbox.css';
 import './Agents.css';
@@ -63,8 +64,8 @@ import { SentFiles } from './attachFiles';
 import { useIntegrationsSource } from './integrationsData';
 import { useFileDropTarget, usePastedFiles } from './paneDrop';
 import { keepPreview, UploadChips, useUploads } from './uploads';
-import { chatAccept, chatRunsOn, chatTakes } from '../../shared/chatFiles';
-import { modelAttach, modelFilesBlock, storedFiles, storedUploads, UPLOAD_LIMITS, UPLOAD_MAX, type StoredFile } from '../../shared/uploads';
+import { chatAccept } from '../../shared/chatFiles';
+import { modelAttach, modelFilesBlock, modelLimits, storedFiles, storedUploads, UPLOAD_MAX, type StoredFile } from '../../shared/uploads';
 import { favoriteAction, removeFavorite } from './favorites';
 import { yojiChatKey } from '../../shared/favorites';
 import { locale, t as translate } from '../../shared/i18n';
@@ -664,17 +665,19 @@ export function AgentPanel(): ReactElement {
   const ui = useUI(), m = useModel(), conn = useAgentConn(), status = useModelStatus(conn), agentModel = useAgentModel(conn);
   const noModel = !!status && !status.active && !(agentModel?.pick && !agentModel.missing);
   const chatId = useAgentChat(), chats = useAgentChats(conn), live = useAgentMessages(conn, chatId);
-  /** The model this chat runs on, or a new chat will start on (Settings › Chats), named beside the title; nothing here changes it. */
+  /**
+   * The model this chat runs on, or a new chat will start on (Settings › Chats, else the model in use), resolved once:
+   * named beside the title, and the one its attachments are checked against. Nothing here changes it.
+   */
   const models = useAgentModels(), startPick = defaultPick(agentModel), chatPick = chats?.find((c) => c._id === chatId)?.model ?? null;
-  const modelName = models.built ? models.built.list.items.find((x) => x.id === choiceOf(models.built!.refs, (chatId ? chatPick : null) ?? startPick)?.modelId)?.name ?? null : null;
+  const on = chatRunsAs(status, models.built, chatId ? chatPick : null, startPick), modelName = on?.name ?? null, takes = on?.takes ?? (['text'] as const);
   const outbox = useAgentOutbox(), up = useAgentUp(conn), offline = useOffline(), messages = withStops(live, outbox);
   const agentKey = agentDraftKey(chatId), stored = useDraft(drafts, agentKey).text;
   const setStored = (v: SetStateAction<string>) => drafts.set(agentKey, 'text', v);
   /** The chips belong to the chat's draft, as its text does; they upload to Convex storage as a plain chat's do. */
   const source = useIntegrationsSource(), ups = useUploads('plain', source, agentKey);
-  const on = chatRunsOn(status, chatId ? chatPick : null, startPick), takes = on ? chatTakes(on.kind, on.model) : [];
-  const off = t('chats.files.off', { model: modelName ?? on?.model ?? '' });
-  const { misfit, block } = modelFilesBlock(takes, ups.list, off);
+  const off = t('chats.files.off', { model: modelName ?? '' });
+  const { misfit, block } = modelFilesBlock(takes, ups.list, modelName ?? '', off);
   const [viewing, setViewing] = useState<Shown | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const docs = useDocuments();
@@ -756,7 +759,7 @@ export function AgentPanel(): ReactElement {
   const [held, setHeld] = useState<number | null>(null);
   const keep = useRef(0), glide = useRef<number | null>(null), tall = useRef(0);
   const place = useChatPlace(body);
-  /** To the newest message: at once for a step or a line, or gliding on the slide curve when an answer lands at once. */
+  /** To the newest message: at once for a step or a line, or gliding on the slide curve when an answer lands at once or you click Jump to latest (a scroll mid-glide never brings the pill back). */
   const toEnd = (smooth = false) => {
     const el = body.current;
     if (!el) return;
@@ -836,8 +839,7 @@ export function AgentPanel(): ReactElement {
     follow.current = followRejoin(follow.current);
     place.release();
     setHeld(null);
-    const el = body.current;
-    el?.scrollTo({ top: el.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' });
+    toEnd(true);
   };
 
   useEffect(() => {
@@ -896,10 +898,10 @@ export function AgentPanel(): ReactElement {
     }
     if (send(value, chip, storedFiles(sent)) && sent.length) ups.set([]);
   };
-  /** The paperclip, a paste and a drop all come here: a model that reads text only says so, and a PDF it can't read is refused by name. */
+  /** The paperclip, a paste and a drop all come here: text files attach on every model, and an image or a PDF the model can't read is refused, naming the model. */
   const attach = (files: FileList | File[]) => {
     input.current?.focus();
-    const { take, refused } = modelAttach(takes, [...files], off);
+    const { take, refused } = modelAttach(takes, [...files], modelName ?? '', off);
     if (refused) toast(refused, false, 'error');
     if (take.length) ups.add(take);
   };
@@ -984,11 +986,7 @@ export function AgentPanel(): ReactElement {
               ]),
             ]}
           </div>
-          {held !== null ? (
-            <div className="ya-jumpwrap">
-              <button type="button" className="ya-jump" onClick={jump}>{jumpLabel(held)}{downIcon}</button>
-            </div>
-          ) : null}
+          <JumpToLatest held={held} onJump={jump} wrap="ya-jumpwrap" className="ya-jump" icon={downIcon} />
         </div>
       </Opened.Provider>
       <div ref={comp} className={`ibx-reply cap-reply cap-reply-beta ya-comp${drop ? ' file-drop' : ''}`} onClick={() => input.current?.focus()}>
@@ -1040,10 +1038,9 @@ export function AgentPanel(): ReactElement {
             type="button"
             className="ibx-clip"
             aria-label={t('agents.captain.attach')}
-            title={takes.length ? t('agents.captain.attachHint', { limits: takes.includes('pdf') ? UPLOAD_LIMITS.plain : t('chats.files.limitsImages', { count: UPLOAD_MAX }) }) : off}
-            aria-disabled={!takes.length || undefined}
+            title={t('agents.captain.attachHint', { limits: modelLimits(takes) })}
             disabled={!canAttach || ups.list.length >= UPLOAD_MAX}
-            onClick={(e) => (e.stopPropagation(), takes.length ? picker.current?.click() : toast(off, false, 'error'))}
+            onClick={(e) => (e.stopPropagation(), picker.current?.click())}
           >
             {I.plus}
           </button>

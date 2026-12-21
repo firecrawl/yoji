@@ -7,20 +7,34 @@
 // options the card offers Approve ("go on <id or title>") and Deny ("no on <id or title>"). The format is written up in
 // the PR that added it and in the Captain drive's handoffs/ask-card-format.md.
 import { shipMarkers, shipRows, typedText, type ShipRow } from './ship';
+import { plainText } from './markdown';
+import { valueMarkers } from './valueRequest';
 
 /**
  * A picture on a decision card: `src` is an https URL or a Capy Drive file as `drive://<location>/<path>`, `alt` says
  * what it shows (and stands in for it when it can't load), and `fileId` is the drive file's copy on the Captain's
  * message once capy:view has matched it there, which is how yoji gets a link to it.
  */
-export interface AskImage { src: string; alt: string; fileId?: string }
-/** One choice on a decision card and the exact message it sends, with the picture of what it picks when the Captain gave one. */
-export interface AskOption { label: string; reply: string; image?: AskImage }
+export interface AskImage { src: string; alt: string; fileId?: string; region?: AskRegion }
 /**
- * One decision: `key` keeps it apart from its siblings (the marker's id, else its title as a slug), `ref` names it in
- * default replies (the id, else the title), and `options[0]` is the prominent one. `other` adds a free-text answer.
+ * The part of a picture to show, as fractions of its width and height: `[x, y, w, h]`, from its top left. It lets one
+ * contact sheet stand in for each option's own frame, so a message stays under Capy's ten attachments.
  */
-export interface Ask { key: string; ref: string; title: string; summary: string; options: AskOption[]; other: boolean; images?: AskImage[] }
+export type AskRegion = [number, number, number, number];
+/** One choice on a decision card, what picking it does, the exact message it sends, and the picture of what it picks when the Captain gave one. */
+export interface AskOption { label: string; reply: string; does?: string; image?: AskImage }
+/** Where a task-style decision is done, outside yoji: a short label and an https link. */
+export interface AskLink { label: string; url: string }
+/**
+ * One decision: `key` keeps it apart from its siblings (the marker's id or key, else its title as a slug), `ref` names it
+ * in default replies (the id, else the title), and `options[0]` is the prominent one, the one the agent recommends when
+ * `recommended` is set. `context` is the request's own Markdown, line breaks and lists kept. A task (`task`) is one you
+ * do outside yoji: its `link` says where, `watching` what the agent watches to see it land, and its one option is Done,
+ * unless the agent is watching, when there is nothing to press. `other` adds a free-text answer. Decisions in one
+ * message that share a `group` (every one without a `group` shares the message's own) are asked as one card, a step
+ * each in marker order, and `step` is the short name its step goes by there.
+ */
+export interface Ask { key: string; ref: string; title: string; summary: string; context?: string; options: AskOption[]; recommended?: boolean; task?: boolean; link?: AskLink; watching?: string; other: boolean; images?: AskImage[]; group?: string; step?: string }
 /**
  * A decision where it was asked: still waiting on you, what you chose (an option's label, or what you wrote), answered in
  * your own words (`said`, your message that named it), closed by the agent or replaced by a later copy (`by` and
@@ -29,7 +43,7 @@ export interface Ask { key: string; ref: string; title: string; summary: string;
 export interface AskRow extends Ask { state: 'open' | 'chosen' | 'answered' | 'closed' | 'replaced'; chosen?: string; said?: string; by?: string; closedAt?: number }
 
 /** The most options a card shows; later ones are dropped. */
-export const ASK_OPTIONS_MAX = 5;
+export const ASK_OPTIONS_MAX = 6;
 /** The most pictures a card shows above its options; later ones are dropped. */
 export const ASK_IMAGES_MAX = 6;
 
@@ -63,16 +77,83 @@ function readImage(x: unknown): AskImage | null {
   }
   if (!src) return null;
   const name = decodeURIComponent(src.split(/[?#]/)[0]!.split('/').pop() ?? '');
-  return { src, alt: one(o?.alt) || name || 'Image' };
+  const region = readRegion(o?.region);
+  return { src, alt: one(o?.alt) || name || 'Image', ...(region ? { region } : {}) };
 }
+
+/** A picture's region: four numbers from 0 to 1, `[x, y, w, h]`, with some width and height, kept inside the picture. Anything else shows the whole picture. */
+function readRegion(x: unknown): AskRegion | null {
+  if (!Array.isArray(x) || x.length !== 4 || !x.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+  const [l, t] = (x as number[]).map((n) => Math.min(1, Math.max(0, n))) as [number, number];
+  const w = Math.min(1 - l, x[2] as number), h = Math.min(1 - t, x[3] as number);
+  return w > 0 && h > 0 ? [l, t, w, h] : null;
+}
+
+/**
+ * Where a picture sits in a frame of `width` by `height` so only its region shows, filling the frame: its size and its
+ * offset, in the frame's units. Without a region the picture just fills the frame.
+ */
+export function regionBox(region: AskRegion | undefined, width: number, height: number): { left: number; top: number; width: number; height: number } {
+  if (!region) return { left: 0, top: 0, width, height };
+  const [x, y, w, h] = region;
+  return { left: -(x / w) * width, top: -(y / h) * height, width: width / w, height: height / h };
+}
+
+/** How wide a region is for its height, given the whole picture's shape (its width over its height). */
+export const regionShape = (region: AskRegion | undefined, shape: number): number => (region ? (shape * region[2]) / region[3] : shape);
 
 /** Approve and Deny, for a marker that names no options. */
 export const defaultOptions = (ref: string): AskOption[] => [{ label: 'Approve', reply: `go on ${ref}` }, { label: 'Deny', reply: `no on ${ref}` }];
 
+/** Done, for a task-style decision you do outside yoji. */
+export const doneOption = (ref: string): AskOption => ({ label: 'Done', reply: `done on ${ref}` });
+
+/** The most characters of a step's short name. */
+export const ASK_STEP_MAX = 48;
+
+/** The most characters of a decision's context a card keeps. */
+export const ASK_CONTEXT_MAX = 4000;
+
+/** A decision's context as Markdown: line breaks and lists kept, trailing spaces and runs of blank lines tidied, cut at ASK_CONTEXT_MAX. */
+export function askContext(s: unknown): string {
+  if (typeof s !== 'string') return '';
+  const text = s.replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return text.length > ASK_CONTEXT_MAX ? text.slice(0, ASK_CONTEXT_MAX).replace(/\s+\S*$/, '') + '…' : text;
+}
+
+const LISTED = /^\s*(?:[-*+•]|\d+[.)]|#{1,6})\s/;
+
+/**
+ * What a card shows of a decision's context while it's folded: its opening prose as one plain line (the lines before the
+ * first list item or heading, else that first item), and whether the context holds more than that or more than `fit`
+ * characters, so a quiet More is worth showing.
+ */
+export function contextLead(context: string, fit: number): { lead: string; more: boolean } {
+  const lines = context.split('\n');
+  const stop = lines.findIndex((l, i) => (i > 0 && !l.trim()) || LISTED.test(l));
+  const head = stop === 0 ? [lines[0]!] : stop < 0 ? lines : lines.slice(0, stop);
+  const lead = plainText(head.join('\n'));
+  return { lead, more: lead.length > fit || plainText(context) !== lead };
+}
+
+/** A task's link: an https URL, with its label (else the URL's host). Anything else is left out. */
+function readLink(x: unknown): AskLink | null {
+  const o = x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : typeof x === 'string' ? { url: x } : null;
+  const raw = one(o?.url);
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' ? { label: one(o?.label).slice(0, 40) || u.host, url: u.toString() } : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The decisions in a message, in order. A marker that isn't valid JSON, has neither id nor title, repeats an earlier
- * decision's key, or lists options none of which has a label is skipped. An option without a reply sends
- * "<label> on <ref>"; the one marked `primary` (else the first) leads.
+ * decision's key, or lists options none of which has a label is skipped. A marker can also be a Capy decision request
+ * as its agent sent it: `key` for `id`, `context` as Markdown, options as `{label, does}` or bare labels, `recommended`
+ * as the index of the option it recommends, and `link` and `watching` for a task. An option without a reply sends
+ * "<label> on <ref>"; the recommended one (else the one marked `primary`, else the first) leads.
  */
 export const askMarkers = (text: string): Ask[] => readAsks(text).asks;
 
@@ -92,7 +173,7 @@ function readAsks(text: string): { asks: Ask[]; broken: string[] } {
       skip('not a JSON object');
       continue;
     }
-    const id = one(v.id), title = one(v.title) || id, ref = id || title, key = id || slug(title);
+    const id = one(v.id) || one(v.key), title = one(v.title) || id, ref = id || title, key = id || slug(title);
     if (!key) {
       skip('neither "id" nor "title"');
       continue;
@@ -102,21 +183,26 @@ function readAsks(text: string): { asks: Ask[]; broken: string[] } {
       skip('"options" isn\'t a list');
       continue;
     }
-    const listed = (Array.isArray(v.options) ? v.options : []).flatMap((o): (AskOption & { primary: boolean })[] => {
-      if (!o || typeof o !== 'object') return [];
-      const label = one((o as Record<string, unknown>).label);
-      const image = readImage((o as Record<string, unknown>).image);
-      return label ? [{ label, reply: one((o as Record<string, unknown>).reply) || `${label} on ${ref}`, primary: (o as Record<string, unknown>).primary === true, ...(image ? { image } : {}) }] : [];
+    const raw: unknown[] = Array.isArray(v.options) ? v.options : [];
+    const listed = raw.flatMap((x, at): (AskOption & { primary: boolean; at: number })[] => {
+      const o = typeof x === 'string' ? { label: x } : x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : null;
+      const label = one(o?.label);
+      if (!o || !label) return [];
+      const image = readImage(o.image), does = one(o.does);
+      return [{ label, reply: one(o.reply) || `${label} on ${ref}`, ...(does ? { does } : {}), primary: o.primary === true, at, ...(image ? { image } : {}) }];
     });
     const options = listed.filter((o, i) => !listed.slice(0, i).some((p) => same(p.label, o.label) || same(p.reply, o.reply))).slice(0, ASK_OPTIONS_MAX);
-    if (Array.isArray(v.options) && v.options.length && !options.length) {
+    if (raw.length && !options.length) {
       skip('no option has a "label"');
       continue;
     }
-    const lead = Math.max(0, options.findIndex((o) => o.primary));
-    const ordered = options.length ? [options[lead]!, ...options.filter((_, i) => i !== lead)].map(({ primary: _, ...o }) => o) : defaultOptions(ref);
+    const picked = typeof v.recommended === 'number' ? options.findIndex((o) => o.at === v.recommended) : -1;
+    const lead = picked >= 0 ? picked : Math.max(0, options.findIndex((o) => o.primary));
+    const link = readLink(v.link), watching = one(v.watching).slice(0, 200), task = !options.length && (!!link || !!watching);
+    const ordered = options.length ? [options[lead]!, ...options.filter((_, i) => i !== lead)].map(({ primary: _, at: __, ...o }) => o) : task ? (watching ? [] : [doneOption(ref)]) : defaultOptions(ref);
     const images = (Array.isArray(v.images) ? v.images : []).flatMap((x) => readImage(x) ?? []).slice(0, ASK_IMAGES_MAX);
-    asks.push({ key, ref, title, summary: one(v.summary), options: ordered, other: v.other === true, ...(images.length ? { images } : {}) });
+    const context = askContext(v.context), group = one(v.group).slice(0, 80), step = one(v.step).slice(0, ASK_STEP_MAX);
+    asks.push({ key, ref, title, summary: one(v.summary), ...(context ? { context } : {}), options: ordered, ...(picked >= 0 ? { recommended: true } : {}), ...(task ? { task } : {}), ...(link ? { link } : {}), ...(watching ? { watching } : {}), other: v.other === true, ...(images.length ? { images } : {}), ...(group ? { group } : {}), ...(step ? { step } : {}) });
   }
   return { asks, broken };
 }
@@ -144,7 +230,7 @@ export function closeMarkers(text: string): { closes: CardClose[]; broken: strin
 }
 
 /** Why each broken yoji:ship, yoji:ask and yoji:close marker in a message was skipped, so a Captain's typo doesn't pass unnoticed. */
-export const brokenMarkers = (text: string): string[] => [...shipMarkers(text).broken, ...readAsks(text).broken, ...closeMarkers(text).broken];
+export const brokenMarkers = (text: string): string[] => [...shipMarkers(text).broken, ...readAsks(text).broken, ...valueMarkers(text).broken, ...closeMarkers(text).broken];
 
 /** A message without its decision and close markers, which only yoji reads. */
 export const stripAsk = (text: string): string => text.replace(MARKER, '').replace(CLOSE, '');
@@ -204,3 +290,32 @@ export function linkAskImages(ask: AskRow, files: readonly MessageFile[]): AskRo
 
 /** A decision's pictures in the order the lightbox pages through them: the card's own, then each option's with the option as its caption. */
 export const askPictures = (ask: Pick<Ask, 'images' | 'options'>): (AskImage & { caption?: string })[] => [...(ask.images ?? []), ...ask.options.flatMap((o) => (o.image ? [{ ...o.image, caption: o.label }] : []))];
+
+/**
+ * A message's decisions as the cards that ask them, in marker order: the ones that share a `group` together (every
+ * decision without one shares the message's), each group where its first decision was. A group of one is a card of
+ * its own, as before; two or more are one card with a step for each.
+ */
+export function askGroups<T extends Pick<Ask, 'group'>>(asks: readonly T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const a of asks) {
+    const k = a.group ?? '';
+    groups.set(k, [...(groups.get(k) ?? []), a]);
+  }
+  return [...groups.values()];
+}
+
+/** What a decision's step is called: its `step`, else its title. */
+export const stepName = (a: Pick<Ask, 'step' | 'title'>): string => a.step || a.title;
+
+/**
+ * Which step of a grouped card is open, given whether each step still waits on you (`open`): the one you opened (`pin`),
+ * else the first that waits on you from the one you last answered (`last`) on, wrapping round, else none (-1), when all
+ * are decided and each shows as its line.
+ */
+export function openStep(open: readonly boolean[], pin: number | null, last: number): number {
+  if (pin !== null && pin >= 0 && pin < open.length) return pin;
+  const n = open.length, from = Math.max(0, last);
+  for (let k = 0; k < n; k++) if (open[(from + k) % n]) return (from + k) % n;
+  return -1;
+}

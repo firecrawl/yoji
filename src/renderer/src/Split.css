@@ -1,10 +1,13 @@
-/* Split view (beta, Split.tsx): two tabs in the panel, side by side (row) or stacked (column). */
+/* Split view (Split.tsx): two tabs in the panel, side by side (row) or stacked (column). */
 .split{position:relative;flex:1;min-height:0;min-width:0;display:flex}
 .split.split-column{flex-direction:column}
 .split-pane{position:relative;flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;outline:none}
 .split-pane>.view{min-width:0}
-.split.on>.split-pane.a{order:0;flex:0 0 clamp(360px,calc((100% - 1px) * var(--split-a)),calc(100% - 361px))}
-.split.on.split-column>.split-pane.a{flex-basis:clamp(220px,calc((100% - 1px) * var(--split-a)),calc(100% - 221px))}
+/* Each pane keeps to its own box: what doesn't fit is cut at the pane's edge, never drawn over the other pane. Each page's
+   minimum (splitModel paneMin) arrives as --split-min-a and --split-min-b. */
+.split.on>.split-pane{overflow:clip}
+.split.on>.split-pane.a{order:0;flex:0 0 clamp(var(--split-min-a,360px),calc((100% - 1px) * var(--split-a)),calc(100% - 1px - var(--split-min-b,360px)))}
+.split.on.split-column>.split-pane.a{flex-basis:clamp(var(--split-min-a,220px),calc((100% - 1px) * var(--split-a)),calc(100% - 1px - var(--split-min-b,220px)))}
 .split.on>.split-pane.b{order:2}
 .split-pane[data-enter="left"]{animation:split-in-left var(--dur-slow) var(--ease-enter)}
 .split-pane[data-enter="right"]{animation:split-in-right var(--dur-slow) var(--ease-enter)}
@@ -15,12 +18,12 @@
 @keyframes split-in-top{from{opacity:0;transform:translateY(-10px)}}
 @keyframes split-in-bottom{from{opacity:0;transform:translateY(10px)}}
 
-/* The divider: a hairline, with a wider grab area that lights up on hover and while dragging. */
+/* The divider: a hairline, with a wider grab area that lights up (neutral, no accent) on hover and while dragging. */
 .split-divider{order:1;position:relative;flex:none;width:1px;background:var(--b1);z-index:3;cursor:col-resize;outline:none}
 .split.split-column>.split-divider{width:auto;height:1px;cursor:row-resize}
 .split-divider::before{content:'';position:absolute;inset:0 -4px}
 .split.split-column>.split-divider::before{inset:-4px 0}
-.split-divider::after{content:'';position:absolute;inset:0 -1px;background:var(--acc);border-radius:2px;opacity:0;transition:opacity var(--dur-fast) var(--ease-standard)}
+.split-divider::after{content:'';position:absolute;inset:0 -1px;background:color-mix(in oklab,var(--text) 30%,transparent);border-radius:2px;opacity:0;transition:opacity var(--dur-fast) var(--ease-standard)}
 .split.split-column>.split-divider::after{inset:-1px 0}
 .split-divider:hover::after,.split.resizing>.split-divider::after,.split-divider:focus-visible::after{opacity:.7}
 .split.resizing{cursor:col-resize;user-select:none;-webkit-user-select:none}
@@ -42,7 +45,7 @@
 /* While a tab or a pane is dragged over the view: where it would land, and its name at the pointer. */
 .split-layer{position:absolute;inset:0;z-index:6;pointer-events:none;opacity:0;transition:opacity var(--dur-fast) var(--ease-standard)}
 .split-layer.on{opacity:1}
-.split-ghost{position:absolute;top:0;left:0;border-radius:10px;background:var(--acc-soft);box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--acc) 55%,transparent);opacity:0;transform:scale(.97);transition:transform var(--dur-base) var(--ease-standard),opacity var(--dur-fast) var(--ease-standard);will-change:transform,opacity}
+.split-ghost{position:absolute;top:0;left:0;border-radius:10px;background:color-mix(in oklab,var(--text) 9%,transparent);box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--text) 30%,transparent);opacity:0;transform:scale(.97);transition:transform var(--dur-base) var(--ease-standard),opacity var(--dur-fast) var(--ease-standard);will-change:transform,opacity}
 .split-ghost.ghost-row{width:calc(50% - 8.5px);height:calc(100% - 12px);margin:6px}
 .split-ghost.ghost-column{width:calc(100% - 12px);height:calc(50% - 8.5px);margin:6px}
 .split-ghost.ghost-row.end{transform:translateX(calc(100% + 5px)) scale(.97)}
@@ -50,6 +53,10 @@
 .split-ghost.on{opacity:1;transform:none}
 .split-ghost.ghost-row.end.on{transform:translateX(calc(100% + 5px))}
 .split-ghost.ghost-column.end.on{transform:translateY(calc(100% + 5px))}
+/* A third tab over a split: the pane that stays, named on its new side, and the one the drop replaces, faded. */
+.split-ghost.split-keep{display:grid;place-items:center;background:none;box-shadow:inset 0 0 0 1px var(--b3)}
+.split-keep span{max-width:calc(100% - 32px);padding:5px 10px;border-radius:8px;background:var(--popover,var(--bg));border:1px solid var(--b2);font-size:12px;font-weight:500;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.split-pane.replacing{opacity:.35}
 .split-chip{position:absolute;top:0;left:0;will-change:transform}
 .split-chip span{display:block;max-width:220px;margin:14px 0 0 14px;padding:5px 10px;border-radius:8px;background:var(--popover,var(--bg));border:1px solid var(--b2);box-shadow:var(--sh-pop);font-size:12px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .split-chip span:empty{display:none}
@@ -60,7 +67,7 @@
 .tabs-tab.lifted.out{opacity:.45;transition:transform var(--dur-fast) var(--ease-standard),opacity var(--dur-fast) var(--ease-standard)}
 .split-pane{transition:opacity var(--dur-fast) var(--ease-standard)}
 .split-pane.lifting{opacity:.5}
-.tabs-strip.split-target .tabs-scroll{box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--acc) 55%,transparent);border-radius:9px;background:var(--acc-soft)}
+.tabs-strip.split-target .tabs-scroll{box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--text) 30%,transparent);border-radius:9px;background:color-mix(in oklab,var(--text) 9%,transparent)}
 .tabs-strip .tabs-scroll{transition:box-shadow var(--dur-fast) var(--ease-standard),background-color var(--dur-fast) var(--ease-standard)}
 
 @media (prefers-reduced-motion:reduce){.split-pane[data-enter]{animation:none}.split-ghost,.split-ghost.end,.split-ghost.on{transition:opacity var(--dur-fast) linear}}

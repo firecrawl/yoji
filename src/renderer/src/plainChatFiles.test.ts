@@ -7,7 +7,8 @@ import type { IntegrationsSource } from '../../shared/integrations';
 
 // A plain chat's attachments on the Mac: a drop on (or near) the composer, a paste while nothing has focus, and the
 // paperclip all reach the composer's own upload path (Convex storage, by POST), on an empty composer that isn't
-// focused. A chat on a model that reads text only says so instead of attaching, and a send carries the uploaded ids.
+// focused. Text files attach on every model; an image on a model that reads text only is refused, naming the model, and a
+// send carries the uploaded ids.
 
 const state = vi.hoisted(() => ({
   status: undefined as AgentModelStatus | undefined,
@@ -156,21 +157,34 @@ describe('plain chat attachments', () => {
     expect(chips(host)).toHaveLength(1);
   });
 
-  it('says why when the chat’s model reads text only, for a drop, a paste and the paperclip, and attaches nothing', async () => {
+  it('refuses images on a model that reads text only, for a drop and a paste, naming the model, and attaches nothing', async () => {
     state.status = house;
     const host = await mount();
     act(() => void host.querySelector('.ibx-reply')!.dispatchEvent(drop(host.querySelector('.ibx-reply')!, [photo()])));
     (document.activeElement as HTMLElement).blur();
     act(() => void document.body.dispatchEvent(paste(document.body, [photo()])));
     const clip = host.querySelector<HTMLButtonElement>('.ibx-clip')!;
-    expect(clip.getAttribute('aria-disabled')).toBe('true');
-    expect(clip.title).toContain('can’t read images or files in this chat');
-    act(() => clip.click());
+    expect(clip.getAttribute('aria-disabled')).toBeNull();
+    expect(clip.title).toContain('Text files such as .md');
     await settle();
-    expect(state.toasts).toHaveLength(3);
-    expect(state.toasts[0]).toMatch(/house-model can’t read images or files in this chat/);
+    expect(state.toasts).toHaveLength(2);
+    expect(state.toasts[0]).toBe('house-model reads only text files in this chat, such as .md, .txt or .json. To attach images or PDFs, start a chat on a model from your own Anthropic or OpenAI key.');
     expect(chips(host)).toHaveLength(0);
     expect(state.posts).toEqual([]);
+  });
+
+  it('attaches a .md on a model that reads text only, uploads it, and sends its id', async () => {
+    state.status = house;
+    const host = await mount();
+    const md = new File(['# Plan'], 'orbit-launch-plan.md', { type: '' });
+    act(() => void host.querySelector('.ibx-reply')!.dispatchEvent(drop(host.querySelector('.ibx-reply')!, [md])));
+    await settle();
+    expect(state.toasts).toEqual([]);
+    expect(chips(host)).toHaveLength(1);
+    expect(state.posts).toEqual([{ url: 'https://convex.example/upload', type: 'text/markdown', bytes: 6 }]);
+    await act(async () => host.querySelector<HTMLButtonElement>('.ibx-send')!.click());
+    await settle();
+    expect(state.mutations.find((m) => m.name === 'plainChats:send')?.args).toMatchObject({ files: [{ storageId: 'kg1', name: 'orbit-launch-plan.md' }] });
   });
 
   it('refuses a PDF by name on a model that reads only images, and keeps the image', async () => {
@@ -178,7 +192,7 @@ describe('plain chat attachments', () => {
     const host = await mount();
     act(() => void host.querySelector('.ibx-reply')!.dispatchEvent(drop(host.querySelector('.ibx-reply')!, [photo(), new File(['%PDF'], 'brief.pdf', { type: 'application/pdf' })])));
     await settle();
-    expect(state.toasts).toEqual(['brief.pdf can’t go to this model: it reads PNG, JPEG, GIF and WebP images.']);
+    expect(state.toasts).toEqual(['brief.pdf can’t go to llava: it reads text files and PNG, JPEG, GIF and WebP images.']);
     expect(chips(host)).toHaveLength(1);
   });
 });

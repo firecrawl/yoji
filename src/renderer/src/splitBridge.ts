@@ -1,7 +1,7 @@
-// Split view (beta): the shared state between the tab strip (Tabs.tsx), the split itself (Split.tsx), the app and Settings,
-// kept free of either side's imports.
+// Split view: the shared state between the tab strip (Tabs.tsx), the split itself (Split.tsx) and the app, kept free of
+// either side's imports.
 import { useSyncExternalStore } from 'react';
-import { SPLIT_BETA_KEY, SPLIT_STORAGE_KEY, type SplitState } from './splitModel';
+import { retireSplitBeta, SPLIT_STORAGE_KEY, type SplitState } from './splitModel';
 
 function store<T>(initial: T) {
   let value = initial;
@@ -28,16 +28,10 @@ function storage(): Storage | undefined {
   }
 }
 
-const beta = store(storage()?.getItem(SPLIT_BETA_KEY) === '1');
-/** The Split view (beta) setting; off by default. Turning it off ends any split. */
-export const useSplitBeta = (): boolean => useSyncExternalStore(beta.subscribe, beta.get);
-export function setSplitBeta(on: boolean): void {
-  try {
-    storage()?.setItem(SPLIT_BETA_KEY, on ? '1' : '0');
-  } catch {}
-  if (!on) setSplit(null);
-  beta.set(on);
-}
+try {
+  const s = storage();
+  if (s) retireSplitBeta(s);
+} catch {}
 
 const split = store<SplitState | null>(null);
 export const getSplit = split.get;
@@ -78,6 +72,11 @@ export const splitDragOn = (): boolean => host !== null;
 export const splitDragMove = (x: number, y: number, key: string, title: string): boolean => host?.move(x, y, key, title) ?? false;
 export const splitDragDrop = (key: string): boolean => host?.drop(key) ?? false;
 export const splitDragCancel = (): void => host?.cancel();
+
+/** Takes a tab out of the split, both tabs staying open (Split.tsx registers it while the split view is on); without a key, the pane beside the focused one. */
+let leave: ((key?: string) => boolean) | null = null;
+export const setSplitLeave = (next: ((key?: string) => boolean) | null): void => { leave = next; };
+export const leaveSplitTab = (key?: string): boolean => leave?.(key) ?? false;
 
 /** The first match in the focused pane, or outside a split; else the first match. Without a split it's querySelector. */
 export function liveQuery<E extends Element = HTMLElement>(selector: string): E | null {

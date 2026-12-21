@@ -21,7 +21,7 @@ function value(sheet: string, selector: string, prop: string, whole: number): nu
 }
 
 const STACK = Number(flight.match(/@container frame \(width < (\d+)px\)/)?.[1]);
-const TP = '.cards:has(>.ya-col):has(>.panel>.views>.view.tp)';
+const TP = '.cards:has(>.ya-col):has(>.panel>.views>.split:not(.on)>.split-pane.live>.view.tp)';
 
 /**
  * The cards beside a task page with In flight and yoji Agent both docked, in a .cards row `width` px wide, laid out the
@@ -32,7 +32,7 @@ const TP = '.cards:has(>.ya-col):has(>.panel>.views>.view.tp)';
 function cards(width: number): { page: number; flight: number; agent: number; stacked: boolean } {
   if (width < STACK) return { page: width - 8 - 328, flight: 320, agent: 320, stacked: true };
   const f = value(flight, TP + '>.flight', 'width', width);
-  const min = value(agent, '.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.view.tp)>.panel', 'min-width', width);
+  const min = value(agent, '.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.split:not(.on)>.split-pane.live>.view.tp)>.panel', 'min-width', width);
   const a = Math.min(AGENT_DEFAULT, Math.max(AGENT_MIN, width - 24 - f - min));
   return { page: width - 24 - f - a, flight: f, agent: a, stacked: false };
 }
@@ -116,8 +116,8 @@ describe('task page beside In flight and yoji Agent: the panels give way first',
   it('asks the window for TASK_MIN beside a task page, and still 420 px beside any other view', () => {
     const task = { tagName: 'SECTION' };
     const el = (found: Record<string, unknown>) => ({ querySelector: (s: string) => found[s] ?? null }) as unknown as HTMLElement;
-    expect(flightView(el({ '.views > .view.tp': task, '.views > .view': task }))).toEqual({ el: task, list: false, floor: TASK_MIN });
-    expect(flightView(el({ '.views > .view': 'view' }))).toEqual({ el: 'view', list: false });
+    expect(flightView(el({ '.split-pane.live > .view.tp': task, '.split-pane.live > .view': task }))).toEqual({ el: task, list: false, floor: TASK_MIN });
+    expect(flightView(el({ '.split-pane.live > .view': 'view' }))).toEqual({ el: 'view', list: false });
     expect(flightRoom(1400, 600, false, TASK_MIN).min - flightRoom(1400, 600, false).min).toBe(TASK_MIN - 420);
   });
 });

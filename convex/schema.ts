@@ -74,4 +74,10 @@ export default defineSchema({
   webKeys: defineTable({ service: v.literal('firecrawl'), apiKey: v.string(), createdAt: v.number() }).index('by_service', ['service']),
   /** MCP servers whose allowed tools yoji Agent may call (convex/toolSources.ts). */
   toolSources: defineTable(toolSourceFields),
+  /**
+   * Access tokens for HTTP routes a deployment adds (convex/extensions.ts), by route name: only each token's SHA-256 as
+   * lowercase hex, never the token. The owner sets one from a value request card (convex/routeTokens.ts); no client
+   * query reads it back, and only a route's own handler compares against it.
+   */
+  routeTokens: defineTable({ name: v.string(), sha256: v.string(), updatedAt: v.number() }).index('by_name', ['name']),
 });

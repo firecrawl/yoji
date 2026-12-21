@@ -294,6 +294,21 @@ svg{display:block;flex:none}
 .meta>.soon,.meta>.soon svg{color:var(--yellow)}
 .dot{width:7px;height:7px;border-radius:50%;flex:none;display:inline-block}
 .empty{padding:28px 24px;color:var(--text-3);font-size:13px}
+/* A narrow list (a split pane, or beside In flight) keeps its titles readable: tags and the project chip go first, then the
+   id column and some of the row's padding. Sized by the list's own width, so a resize never flips it back and forth. */
+.view.tv{container:tl/inline-size}
+@container tl (width < 560px){.meta>.tag,.meta>.pj,.meta>.len,.meta .pj{display:none}.pjtabs{mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}}
+/* Below 440 px Filter and Display in a Tasks header show as icons, their names kept for screen readers and in the tooltip,
+   and a project's name gives way with an ellipsis, so the header fits a pane at its 360 px minimum. */
+@container tl (width < 440px){
+  .tv>.vh{gap:6px;padding-right:10px}
+  .tv>.vh>.btn{position:relative;padding:0 8px}
+  .tv>.vh>.btn>.vh-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .tv>.vh>.vt{min-width:0;overflow:hidden;white-space:nowrap;padding:0 6px;margin:0 -6px}
+  .tv>.vh>.vt .crumb-cur{min-width:0}
+  .tv>.vh>.vt .crumb-cur>span{overflow:hidden;text-overflow:ellipsis}
+}
+@container tl (width < 440px){.tl{--id-col:0px}.row{padding:0 12px 0 34px;column-gap:10px}.row .id{visibility:hidden}.meta>.due,.meta>.when{padding:0 8px 0 7px}}
 
 /* calendar */
 .calwrap{flex:1;min-height:0;display:flex}
@@ -305,6 +320,25 @@ svg{display:block;flex:none}
 .steady>*{grid-area:1/1;white-space:nowrap}
 .steady>.ghost{visibility:hidden;user-select:none}
 .wkn.steady{justify-items:center}
+/* A narrow calendar (a split pane, or a small window): the header keeps its arrows, Today and the view switch on one line;
+   the week badge and the Google chip go, and the title gives way first. */
+.view.calv{container:calv/inline-size}
+@container calv (width < 700px){
+  .calv>.vh{padding:0 10px 0 16px}
+  .calv>.vh>.wkn,.calv>.vh>.cal-chip{display:none}
+  .calv>.vh>.vt{min-width:0;overflow:hidden}
+  .calv>.vh>.vt>*{overflow:hidden;text-overflow:ellipsis}
+  .calv .dh{font-size:11.5px;gap:3px}
+}
+/* A narrow week gives the weekend full columns and lets all-day titles wrap to a second line at word breaks, so each day
+   shows words, not a few letters. */
+@container calv (width < 900px){
+  .calv .cal{--we-fr:1fr;--we-min:0px}
+  .calv .adc{height:auto;min-height:21px;padding-top:3px;padding-bottom:3px;align-items:flex-start;white-space:normal;line-height:15px}
+  .calv .adc::before{margin-top:4.5px}
+  .calv .adc span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:break-word}
+}
+@container calv (width < 480px){.calv>.vh{gap:4px}.calv>.vh .seg button{padding:0 7px}.calv>.vh>.btn.ghost{padding:0 6px}}
 .dhead,.adrow{display:grid;grid-template-columns:var(--gut) var(--days);flex:none;padding-right:var(--sbw,0px)}
 .dhead{border-bottom:1px solid var(--b1)}
 .gut{min-width:0}
@@ -363,6 +397,8 @@ svg{display:block;flex:none}
 .blk.sel .od,.blk.lift .od,.adc.sel .od{color:#fff}
 .blk.sel .bt,.blk.lift .bt,.blk.new .bt,.blk.sel.done .bt span,.blk.sel.over .bt span{color:#fff}
 .blk.sel .bm,.blk.lift .bm,.blk.new .bm{color:#fff;opacity:.85}
+.bt{flex:none;height:16px;flex-wrap:wrap;align-content:flex-start;row-gap:0}
+.bt>span:first-child{flex:1 1 0;min-width:min(calc(100% - 11px),72px)}
 .bt .bi{flex:none;font-size:11px;font-weight:450;color:color-mix(in oklab,var(--c) 70%,var(--ink));opacity:.82}
 .bq{flex:0 1 auto;min-height:0;font-size:11px;line-height:15px;color:color-mix(in oklab,var(--c) 30%,var(--text-2));opacity:.8;overflow:hidden;margin-top:1px}
 .bq span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -426,9 +462,9 @@ svg{display:block;flex:none}
 .ck.drop .opts{max-height:min(420px,calc(100vh - 140px));padding:4px 0 6px}
 .ck.drop .sec{padding:8px 14px 4px;font-size:11px}
 .ck.drop .opt{height:30px;margin:0 4px;padding:0 8px;gap:8px;font-size:13px}
-/* A layer or the sidebar's overdue card can lie over the chrome row and view headers; while one shows they stop dragging
-   the window, or the window would take the pointer from it there. */
-:is(.mac,.os-windows):is(.layer-open,.od-open) :is(.side-top,.vh,.tabs-strip){-webkit-app-region:no-drag}
+/* A layer or the sidebar's overdue card can lie over the chrome row and view headers, and a dragged tab crosses them; while
+   one shows they stop dragging the window, or the window would take the pointer (and a tab's release) from it there. */
+:is(.mac,.os-windows):is(.layer-open,.od-open,.tab-dragging) :is(.side-top,.vh,.tabs-strip){-webkit-app-region:no-drag}
 .sec{font-size:11.5px;font-weight:500;color:var(--text-3);padding:10px 20px 5px}
 .opt{height:36px;display:flex;align-items:center;gap:10px;padding:0 10px 0 12px;margin:0 6px;border-radius:7px;color:var(--text-2);cursor:default}
 .opt svg{color:var(--icon)}
@@ -977,6 +1013,37 @@ a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 @media (prefers-reduced-motion:reduce){.rows,.bulk,.peek,.skel i,.cal-sk,.row .pk i{transition:none;animation:none}}
 
 /* date picker */
+.mcal{--cell:36px;display:flex;flex-direction:column;align-items:center;padding:6px 8px 10px;border-top:1px solid var(--b1);user-select:none}
+.mcal-head,.mcal-grid{width:calc(var(--cell) * 7 + 12px)}
+.mcal-head{display:flex;align-items:center;gap:2px;height:var(--cell);margin-bottom:2px}
+.mcal-head b{flex:1;min-width:0;font-size:12.5px;font-weight:560;color:var(--text)}
+.mcal-head b span{color:var(--text-3);font-weight:450}
+.mcal-head .ib{width:var(--cell);height:var(--cell);border-radius:9px}
+.mcal-head .ib:hover{background:var(--sec)}
+.mcal-head .ib svg{width:12px;height:12px}
+.mcal-grid{display:grid;grid-template-columns:repeat(7,var(--cell));gap:2px}
+.mcal-dow{height:24px;display:grid;place-items:center;font-size:11px;color:var(--text-3)}
+.mcal-day{position:relative;width:var(--cell);height:var(--cell);display:grid;place-items:center;border-radius:9px;font-size:12.5px;color:var(--text-2);font-variant-numeric:tabular-nums;cursor:default}
+.mcal-day.out{color:var(--text-3);opacity:.55}
+.mcal-day.today{color:var(--text);font-weight:600}
+.mcal-day.today::after{content:"";position:absolute;left:50%;bottom:4px;width:3px;height:3px;margin-left:-1.5px;border-radius:50%;background:var(--text-2)}
+.mcal-day.on{background:var(--sec);color:var(--text)}
+.mcal-day.sel{background:var(--text);color:var(--popover);font-weight:600;opacity:1}
+.mcal-day.sel::after{background:var(--popover)}
+.mcal-day.sel.on{background:color-mix(in oklab,var(--text) 84%,var(--popover))}
+.mcal-day:focus{outline:0}
+.dp .mcal{padding:0;border-top:0}
+.ctx-card:not(.head):has(.mcal){width:280px}
+.mcal.big{--cell:44px}
+.mcal.big .mcal-day,.mcal.big .mcal-head .ib{border-radius:10px}
+.mcal.big .mcal-day{font-size:13.5px}
+.mcal.big .mcal-head b{font-size:13.5px}
+.mcal.big .mcal-dow{height:26px;font-size:11.5px}
+.mcal.big .mcal-day.today::after{bottom:6px}
+.ck.cal-split{width:680px}
+.ck-cal{display:flex;align-items:stretch}
+.ck-cal>.opts{width:320px;flex:none;max-height:none;padding:8px 0}
+.ck-cal>.mcal{flex:1;border-top:0;border-left:1px solid var(--b1);padding:8px 16px 14px}
 .dp-chip{height:24px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;font-size:12px;color:var(--text-3);flex:none;white-space:nowrap}
 .dp-chip svg{width:12px;height:12px}
 .dp-chip:not(.set){opacity:0;transition:opacity var(--dur-fast) var(--ease-enter)}
@@ -985,26 +1052,11 @@ a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 .dp-chip.over{color:var(--orange)}
 .dp-chip.set.late{color:var(--red)}.dp-chip.set.today{color:var(--orange)}.dp-chip.set.soon{color:var(--yellow)}
 .dp-chip:hover,.dp-chip[aria-expanded=true]{background:var(--section);color:var(--text)}
-.dp{width:264px;padding:8px;z-index:120;animation:ctx-in var(--dur-fast) var(--ease-enter)}
+.dp{width:280px;padding:8px;z-index:120;animation:ctx-in var(--dur-fast) var(--ease-enter)}
 .dp-quick{display:flex;gap:4px;padding-bottom:8px;margin-bottom:6px;border-bottom:1px solid var(--b1)}
 .dp-quick button{flex:1;height:26px;border-radius:6px;font-size:12px;color:var(--text-2);background:var(--section)}
 .dp-quick button:hover,.dp-quick button.on{color:var(--text);background:var(--sec)}
-.dp-head{display:flex;align-items:center;gap:2px;padding:2px 2px 6px 6px}
-.dp-head b{flex:1;font-size:13px;font-weight:560}
-.dp-head b span{color:var(--text-3);font-weight:450}
-.dp-head .ib{width:24px;height:24px;border-radius:6px}
-.dp-head .ib svg{width:12px;height:12px}
-.dp-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
-.dp-dow{height:22px;display:grid;place-items:center;font-size:11px;color:var(--text-3)}
-.dp-day{height:32px;border-radius:7px;font-size:12.5px;color:var(--text);font-variant-numeric:tabular-nums;position:relative}
-.dp-day.out{color:var(--text-3);opacity:.55}
-.dp-day:hover,.dp-day:focus-visible{background:var(--sec)}
-.dp-day.we,.dp-dow.we{color:var(--text-2)}
-.dp-dow.we{color:color-mix(in oklab,var(--text-3) 70%,transparent)}
-.dp-day.past{color:var(--text-3)}
 
-.dp-day.today{color:var(--acc-ink);font-weight:600;box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--acc) 55%,transparent)}
-.dp-day.sel{background:var(--acc-fill);color:var(--on-acc);font-weight:600}
 .dp-foot{margin-top:6px;padding-top:6px;border-top:1px solid var(--b1)}
 .dp-foot button{width:100%;height:28px;border-radius:6px;font-size:12px;color:var(--text-3);text-align:left;padding:0 8px}
 .dp-foot button:hover{background:var(--section);color:var(--text)}
@@ -1056,7 +1108,19 @@ a.lchip[href]:hover{background:var(--sec-h);color:var(--text)}
 .dp{transform-origin:top left}
 :root[data-input=key] .pop{animation:none}
 @keyframes fade{from{opacity:0}}
-@media (prefers-reduced-motion:reduce){
+/* The Jump to latest pill (JumpToLatest): a glass capsule. The frosted chat shows through it, lit along its top edge
+   like a lens, with a soft shadow under it. JumpToLatest moves the button; pressing shrinks .jump-press on the press
+   spring and lights the glass. */
+.jump-press{position:relative;isolation:isolate;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 13px;transition:transform var(--dur-slow) var(--jump-spring,var(--ease-enter))}
+:active>.jump-press{transform:scale(var(--jump-press,.96))}
+.jump-shell{position:absolute;inset:0;z-index:-1;border-radius:15px;background:color-mix(in oklab,var(--popover) 52%,transparent);-webkit-backdrop-filter:blur(12px) saturate(1.8) brightness(1.06);backdrop-filter:blur(12px) saturate(1.8) brightness(1.06);box-shadow:inset 0 .5px 0 oklch(100% 0 0/.3),inset 0 -.5px 0 oklch(100% 0 0/.08),inset 0 0 0 .5px oklch(100% 0 0/.1),0 10px 28px -8px oklch(0% 0 0/.5),0 2px 6px oklch(0% 0 0/.22)}
+.jump-lens{position:absolute}
+.jump-shell::before{content:'';position:absolute;inset:0;border-radius:inherit;background:linear-gradient(180deg,oklch(100% 0 0/.1),oklch(100% 0 0/0) 55%);pointer-events:none}
+.jump-shell::after{content:'';position:absolute;inset:0;border-radius:inherit;background:oklch(100% 0 0/.12);opacity:0;transition:opacity var(--dur-fast) linear;pointer-events:none}
+:active>.jump-press>.jump-shell::after{opacity:1;transition-duration:var(--dur-instant)}
+:root[data-theme=light] .jump-shell{background:color-mix(in oklab,var(--popover) 62%,transparent);box-shadow:inset 0 .5px 0 oklch(100% 0 0/.9),inset 0 0 0 .5px oklch(0% 0 0/.08),0 10px 28px -8px oklch(0% 0 0/.22),0 2px 6px oklch(0% 0 0/.1)}
+:root[data-theme=light] .jump-shell::after{background:oklch(0% 0 0/.05)}
+@media (prefers-reduced-motion:reduce){.jump-press{transition:none}
   .pop,.peek,.lbx{animation-name:fade!important}
   .qin,.toast-slot,.side,.side-hidden .side,.panel{transition:none}
   :is(.btn,.ib,.tp-ib,.qc,.qx,.seg button,.tabs-nav button,.ibx-send,.ibx-clip,.ya-mic,.ibx-audio-play):active{transform:none}

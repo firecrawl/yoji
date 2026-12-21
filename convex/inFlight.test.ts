@@ -90,7 +90,7 @@ describe('in flight', () => {
       const p = url.pathname.replace('/api/v1', '');
       const crew = /^\/captains\/(\w+)\/crew$/.exec(p)?.[1];
       const who = url.searchParams.getAll('assignee');
-      if (p === '/issues' && who.length && !who.includes('me')) asked.push(who);
+      if (p === '/issues' && who.length && !who.includes('me') && url.searchParams.get('status') === 'open') asked.push(who);
       const body = p === '/captains' ? { items: [cap('cap1', 'Halcyon', 3), cap('cap2', 'Bramble', 1), cap('cap3', 'Quiet', 0)] }
         : crew ? (crews[crew] ? { items: crews[crew] } : null)
         : p === '/issues' && who.length ? { items: issues.filter((i) => i.assignees.some((a) => who.includes(a.id))), cursor: null }

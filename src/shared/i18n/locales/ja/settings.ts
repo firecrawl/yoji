@@ -74,9 +74,6 @@ export default {
   'settings.pause.failed': '一時停止できませんでした: {error}',
   'settings.notifications': '通知',
   'settings.browserNote': 'ブラウザで実行中です。ログイン時の起動にはMacアプリが必要です。',
-  'settings.beta': 'ベータ',
-  'settings.split': '分割表示',
-  'settings.split.desc': 'タブをビューにドラッグすると、2つのタブを並べて表示できます。元に戻すには、ペインをタブバーにドラッグするか閉じます。',
 
   'settings.shortcuts.desc': 'どのアプリからでもクイック追加でき、yojiが理解するすべてのキーを確認できます。',
   'settings.quickAdd': 'クイック追加',

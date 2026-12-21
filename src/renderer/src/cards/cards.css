@@ -18,8 +18,6 @@
 .cap-form .cap-card-btn kbd{margin-right:-6px}
 .cap-form-done{display:flex;align-items:center;gap:6px;margin:9px 0 0;font-size:12.5px;line-height:18px;color:var(--text-2)}
 .cap-form-done svg{flex:none;color:var(--green)}
-.cap-form .cap-card-meta .cap-form-rec{font-family:var(--sans);color:var(--text-2)}
-.cap-form .cap-card-meta .cap-form-rec::before{content:"·";margin-right:6px;color:var(--text-3)}
 /* ship and decision cards: the card recipe (surface, hairline, inner highlight, card shadow) at the one card radius */
 .cap-card{flex:none;display:grid;gap:2px;max-width:560px;padding:11px 14px 12px;border:1px solid var(--b1);border-radius:12px;background:var(--card);box-shadow:inset 0 1px 0 var(--hl),var(--sh-card);overflow:hidden;font-size:13px;line-height:1.45}
 .cap-needs .cap-card{margin-top:10px}
@@ -41,6 +39,47 @@
 .cap-card-btn:disabled:not([aria-busy]){opacity:.45}
 .cap-card-btn.pri:disabled:hover,.cap-card-btn.pri[aria-busy]{filter:none}
 .cap-card-btn.ghost{padding:0 8px}
+.cap-card-link{gap:5px}
+.cap-card-link svg{width:12px;height:12px}
+/* a decision's context: the agent's own Markdown, its line breaks and lists kept */
+.cap-card-ctx-box{display:flex;align-items:flex-end;gap:10px;min-width:0;margin:9px 0 0}
+.cap-card-ctx-box.open{flex-direction:column;align-items:flex-start;gap:4px}
+.cap-card-lead{flex:1;min-width:0;margin:0;font-size:12.5px;line-height:18px;color:var(--text-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.cap-card-more-btn{all:unset;flex:none;border-radius:4px;font-size:12px;line-height:18px;font-weight:500;color:var(--text-3);cursor:default}
+.cap-card-more-btn:hover{color:var(--text)}
+:where(:root:not(.pointer)) .cap-card-more-btn:focus-visible{box-shadow:var(--focus-ring)}
+.cap-card-ctx{margin:0;font-size:12.5px;line-height:18px;color:var(--text-2);overflow-wrap:anywhere}
+.cap-card-ctx>*{margin:0}
+.cap-card-ctx p{white-space:pre-line}
+.cap-card-ctx>*+*{margin-top:6px}
+.cap-card-ctx ul,.cap-card-ctx ol{padding-left:18px}
+.cap-card-ctx li+li{margin-top:3px}
+.cap-card-ctx strong{font-weight:600;color:var(--text)}
+.cap-card-watch{display:flex;align-items:flex-start;gap:6px;margin:6px 0 0;font-size:12.5px;line-height:18px;color:var(--text-2)}
+.cap-card-watch svg{flex:none;margin-top:3px}
+/* a decision's choices one per row: label, then what it does; the recommended one first, in the accent like a card's lead button, with its tag */
+.cap-card-choices{display:grid;gap:6px;margin-top:11px}
+.cap-card-choice{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:1px;width:100%;padding:7px 11px 8px;border-radius:8px;background:var(--section);cursor:default;transition:background-color var(--dur-fast) var(--ease-enter)}
+.cap-card-choice:hover:not(:disabled),.cap-card-choice:focus-visible{background:var(--sec)}
+.cap-card-choice.rec{background:var(--acc-fill);color:var(--on-acc)}
+.cap-card-choice.rec:hover:not(:disabled),.cap-card-choice.rec:focus-visible{background:var(--acc-fill);filter:brightness(1.08)}
+.cap-card-choice:disabled:not([aria-busy]){opacity:.45}
+.cap-card-choice-top{display:flex;align-items:center;gap:7px;min-width:0}
+.cap-card-choice-label{min-width:0;font-size:13px;line-height:19px;font-weight:550;color:var(--text)}
+.cap-card-choice-does{min-width:0;font-size:12.5px;line-height:17px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cap-card-rec{flex:none;padding:0 7px;border-radius:9px;background:var(--sec);font-size:11px;line-height:17px;font-weight:550;color:var(--text-2)}
+.cap-card-choice.rec :is(.cap-card-choice-label,.cap-card-choice-does){color:inherit}
+.cap-card-choice.rec .cap-card-choice-does{opacity:.86}
+.cap-card-choice.rec .cap-card-rec{background:color-mix(in oklab,var(--on-acc) 22%,transparent);color:inherit}
+/* an option's own picture, small at the start of its row on a grouped card's step */
+.cap-card-choice.pic{grid-template-columns:auto minmax(0,1fr);column-gap:10px;align-items:center;padding:4px 11px 4px 4px}
+.cap-card-choice.pic>.cap-card-choice-pic{grid-row:1/3}
+.cap-card-choice-pic{position:relative;display:grid;place-items:center;width:56px;height:32px;border-radius:6px;overflow:hidden;background:var(--card);box-shadow:0 0 0 1px var(--b1)}
+.cap-card-choice.rec .cap-card-choice-pic{box-shadow:0 0 0 1px color-mix(in oklab,var(--on-acc) 35%,transparent)}
+.cap-card-choice-pic img{display:block;width:100%;height:100%;object-fit:cover}
+.cap-card-choice-pic .cap-card-alt{padding:2px;font-size:9px;line-height:11px}
+/* a picture cropped to its region: placed (inline) so the region fills its frame */
+img.cap-card-crop{position:absolute;max-width:none;max-height:none;object-fit:fill}
 .cap-card-spin{width:11px;height:11px;border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:cap-card-spin .7s linear infinite}
 @keyframes cap-card-spin{to{transform:rotate(360deg)}}
 .cap-card-err{display:flex;align-items:center;gap:10px;min-width:0;margin-top:9px;font-size:12px;line-height:16px;color:var(--red)}
@@ -91,7 +130,66 @@
 .cap-card-thumb[aria-busy]{background:linear-gradient(90deg,var(--section) 0%,var(--shine) 50%,var(--section) 100%);background-size:200% 100%;animation:shimmer 1.4s linear infinite}
 :where(:root:not(.pointer)) .cap-card-thumb:focus-visible{box-shadow:var(--focus-ring)}
 .cap-card-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.cap-card-thumb img.cap-card-crop{width:auto;height:auto}
 .cap-card-thumb:not(:disabled):hover img{filter:brightness(1.06)}
 .cap-card-alt{position:absolute;inset:0;display:grid;place-items:center;padding:8px;font-size:11.5px;line-height:15px;color:var(--text-3);text-align:center;overflow:hidden;overflow-wrap:anywhere}
 .cap-card-pic>figcaption{font-size:12px;line-height:16px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (prefers-reduced-motion:reduce){.cap-card-thumb[aria-busy]{animation:none}.cap-card .cap-card-btn{transition:none}.cap-card .cap-card-btn:not(:disabled):active{filter:brightness(.85)}.cap-card-spin{animation-duration:2.4s}}
+
+/* two or more decisions from one message on one card (AskGroup): the kind and how many are answered, then a line per
+   step on hairlines, the current one open under its line with its context, its picture across the step and its options */
+.cap-group{gap:0;padding:11px 0 3px}
+.cap-group:focus{outline:none}
+.cap-group-head{padding:0 14px 8px}
+.cap-group-head>*{margin:0}
+.cap-group-count{margin-left:auto;font-weight:450;color:var(--text-3)}
+.cap-step{border-top:1px solid var(--b1)}
+.cap-step-line{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:8px 14px;font-size:13px;line-height:19px;cursor:default;transition:background-color var(--dur-fast) var(--ease-enter)}
+.cap-step:not(.open)>.cap-step-line:hover{background:var(--hover)}
+:where(:root:not(.pointer)) .cap-step-line:focus-visible{background:var(--hover)}
+.cap-step-mark{flex:none;width:16px;height:16px;border-radius:8px;display:grid;place-items:center;background:var(--sec);font-size:10.5px;font-weight:600;line-height:1;color:var(--text-2);font-variant-numeric:tabular-nums}
+.cap-step-mark svg{width:10px;height:10px}
+.cap-step.approved .cap-step-mark{background:color-mix(in oklab,var(--green) 18%,transparent);color:var(--green)}
+.cap-step-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550;color:var(--text)}
+.cap-step.done .cap-step-name{flex:0 2 auto;font-weight:450;color:var(--text-2)}
+.cap-step-word{flex:0 0 auto;max-width:60%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.cap-step-word::before{content:"·";margin-right:6px;color:var(--text-3)}
+.cap-step.denied .cap-step-word{color:var(--text-2)}
+.cap-step-chev{flex:none;display:grid;margin-left:auto;color:var(--text-3);transition:transform var(--dur-base) var(--ease-enter)}
+.cap-step.open .cap-step-chev{transform:rotate(180deg)}
+.cap-step.open:not(.done) .cap-step-chev{visibility:hidden}
+.cap-step-body{display:grid;gap:2px;min-width:0;padding:0 14px 13px 38px;animation:cap-step-in var(--dur-base) var(--ease-enter)}
+.cap-step-body>.cap-card-t{margin-bottom:1px}
+.cap-step-ctx{margin-top:1px}
+.cap-step-more{display:grid;gap:5px;font-size:12.5px;line-height:18px;color:var(--text-2)}
+.cap-step-more>p{margin:0}
+.cap-card-hero{all:unset;box-sizing:border-box;position:relative;display:block;margin-top:9px;border-radius:9px;overflow:hidden;background:var(--section);box-shadow:inset 0 0 0 1px var(--b1);cursor:zoom-in}
+.cap-card-hero::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--b1);pointer-events:none}
+.cap-card-hero:disabled{cursor:default}
+.cap-card-hero[aria-busy]{aspect-ratio:3.6;background:linear-gradient(90deg,var(--section) 0%,var(--shine) 50%,var(--section) 100%);background-size:200% 100%;animation:shimmer 1.4s linear infinite}
+.cap-card-hero>img:not(.cap-card-crop){display:block;width:100%;height:auto;max-height:360px;object-fit:contain}
+.cap-card-hero>.cap-card-alt{position:static;min-height:64px}
+.cap-card-hero:not(:disabled):hover img{filter:brightness(1.04)}
+:where(:root:not(.pointer)) .cap-card-hero:focus-visible img{filter:brightness(1.06)}
+@keyframes cap-step-in{from{opacity:0;transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.cap-step-body{animation:none}.cap-step-chev{transition:none}.cap-card-hero[aria-busy]{animation:none}}
+
+/* Value request card (ValueCard): the variable name in mono, a masked field, and where the value goes on quiet lines. */
+.cap-value-name{padding:1px 6px;border-radius:5px;background:var(--hover);color:var(--text-2)}
+.cap-value-in{display:flex;align-items:center;gap:6px;margin-top:10px}
+.cap-value-field{flex:1;min-width:0;height:30px;padding:0 10px;border:1px solid var(--b1);border-radius:8px;outline:0;background:var(--panel);color:var(--text);font:450 13px/20px var(--mono);letter-spacing:.08em;transition:border-color var(--dur-fast) var(--ease-enter)}
+.cap-value-field:hover{border-color:var(--b2)}
+.cap-value-field:focus{border-color:var(--text-3)}
+.cap-value-field::placeholder{color:var(--text-3);font-family:var(--sans);letter-spacing:0}
+.cap-value-made{flex:1;min-width:0;height:30px;display:flex;align-items:center;padding:0 10px;border-radius:8px;background:var(--hover);color:var(--text-2);font-size:12.5px}
+.cap-value-dest{display:grid;gap:3px;margin:9px 0 0;padding:0;list-style:none;font-size:12px;line-height:18px}
+.cap-value-dest>li{display:flex;align-items:center;gap:6px;min-width:0;color:var(--text-2)}
+.cap-value-dest>li.off{color:var(--text-3)}
+.cap-value-dest>li.off .cap-card-pick{visibility:hidden}
+.cap-value-to{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cap-value-cfg{display:grid;gap:6px;margin-top:8px;padding:8px;border-radius:8px;background:var(--hover)}
+.cap-value-cfg label{display:grid;grid-template-columns:72px 1fr;align-items:center;gap:8px;font-size:12px;color:var(--text-2)}
+.cap-value-cfg input{height:26px;padding:0 8px;border:1px solid var(--b1);border-radius:6px;outline:0;background:var(--panel);color:var(--text);font:450 12px/18px var(--mono)}
+.cap-value-cfg input:focus{border-color:var(--text-3)}
+.cap-value-cfg .cap-card-acts{margin-top:2px}
+.cap-value-note{margin:8px 0 0;font-size:11.5px;line-height:16px;color:var(--text-3)}

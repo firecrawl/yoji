@@ -212,6 +212,36 @@ describe('hover targeting', () => {
     expect(commands.pick).toHaveBeenCalledWith('prio');
   });
 
+  it('points S at the hovered task row over the selected one', () => {
+    ui.page = 'home';
+    ui.sel = { kind: 'task', id: 'selected' };
+    hovered.current = [{ dataset: { task: 'hovered' } }];
+    press('s');
+    expect(setUI).toHaveBeenCalledWith({ sel: { kind: 'task', id: 'hovered' } });
+    expect(commands.pick).toHaveBeenCalledWith('status');
+  });
+
+  it('leaves S on the selected row when no row is hovered', () => {
+    ui.page = 'tasks';
+    ui.sel = { kind: 'task', id: 'selected' };
+    press('s');
+    expect(setUI).not.toHaveBeenCalled();
+    expect(commands.pick).toHaveBeenCalledWith('status');
+  });
+
+  it.each([
+    ['an input', { closest: () => ({}) }],
+    ['an editor', { isContentEditable: true, closest: () => null }],
+  ])('never fires S while typing in %s, even with a row hovered', (_, target) => {
+    ui.page = 'tasks';
+    ui.sel = { kind: 'task', id: 'selected' };
+    hovered.current = [{ dataset: { task: 'hovered' } }];
+    const event = press('s', { target });
+    expect(setUI).not.toHaveBeenCalled();
+    expect(commands.pick).not.toHaveBeenCalled();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
   it('ignores hover for navigation keys', () => {
     hovered.current = [{ dataset: { task: 't1' } }];
     press('j');

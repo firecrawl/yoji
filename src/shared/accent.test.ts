@@ -52,7 +52,7 @@ describe('the pink accent', () => {
       return (fill && /(?:^|;)\s*color:/.test(body)) || (onAcc && !accFill && !/filter:/.test(body)) || (accFill && /(?:^|;)\s*color:(?:#fff|white)/i.test(body));
     });
     expect(bad.map(([f, sel]) => f + ' ' + sel)).toEqual([]);
-    for (const sel of ['.ni .n.unread', '.btn.pri', '.dh.today .num', '.btn .badge', '.dp-day.sel', '.ag-badge.need', '.ag-bang', '.ya-btn.acc', '.ya-mic.acc', '.mv-day.today .mv-num'])
+    for (const sel of ['.ni .n.unread', '.btn.pri', '.dh.today .num', '.btn .badge', '.ag-badge.need', '.ag-bang', '.ya-btn.acc', '.ya-mic.acc', '.mv-day.today .mv-num'])
       expect([sel, /background:var\(--acc-fill\)/.test(ruleFor(sel)) && /color:var\(--on-acc\)/.test(ruleFor(sel))]).toEqual([sel, true]);
     expect(ruleFor('.chk')).toContain('--c:var(--acc-fill)');
   });

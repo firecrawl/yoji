@@ -36,6 +36,8 @@ const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('.cap-car
 const labels = () => buttons().map((b) => b.textContent?.trim());
 const button = (name: string) => buttons().find((b) => b.textContent?.trim() === name)!;
 const field = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your answer"]');
+const choices = () => [...document.querySelectorAll<HTMLButtonElement>('.cap-card-choice')];
+const choice = (name: string) => choices().find((b) => b.querySelector('.cap-card-choice-label')?.textContent === name)!;
 
 const ask = { key: 'ask:moves-ship', kind: 'conversation', text: 'Ship round 12 moves: studio#23402 cap raise, then all 10' };
 const ship = capyForm({ ...ask, context: '10 generic on-brand transition moves plus the catalog cap raise to 256, all green and clean.', options: [{ label: 'Ship all', does: 'I merge #23402, then the 10 one at a time' }, { label: 'Hold', does: 'Nothing merges; you send notes per move' }], recommended: 0 })!;
@@ -45,20 +47,23 @@ const card = (form: CapyForm, answer = vi.fn(async () => undefined)) => {
 };
 
 describe('a Capy decision request', () => {
-  it('draws Ship all and Hold as buttons, Ship all marked recommended, and no answer box', () => {
+  it('lists Ship all and Hold with what each does, Ship all first and tagged Recommended, and no answer box', () => {
     card(ship);
-    expect(labels()).toEqual(['Ship all', 'Hold', 'Something else…', 'Open in Capy']);
-    expect(button('Ship all').className).toContain('pri');
-    expect(button('Hold').className).not.toContain('pri');
-    expect(button('Ship all').getAttribute('aria-label')).toBe('Ship all, Recommended');
-    expect(document.querySelector('.cap-form-rec')?.textContent).toBe('Recommended: Ship all');
+    expect(choices().map((b) => b.querySelector('.cap-card-choice-label')?.textContent)).toEqual(['Ship all', 'Hold']);
+    expect(choices().map((b) => b.querySelector('.cap-card-choice-does')?.textContent)).toEqual(['I merge #23402, then the 10 one at a time', 'Nothing merges; you send notes per move']);
+    expect(choice('Ship all').className).toContain('rec');
+    expect(choice('Ship all').querySelector('.cap-card-rec')?.textContent).toBe('Recommended');
+    expect(choice('Hold').className).not.toContain('rec');
+    expect(choice('Hold').querySelector('.cap-card-rec')).toBeNull();
+    expect(choice('Ship all').getAttribute('aria-label')).toBe('Ship all. Recommended. I merge #23402, then the 10 one at a time');
+    expect(labels()).toEqual(['Something else…', 'Open in Capy']);
     expect(document.querySelector('.cap-card-kind')?.textContent).toContain('Decision');
     expect(field()).toBeNull();
   });
 
   it('sends the label of the option you press, then says what it sent', async () => {
     const answer = card(ship);
-    await act(async () => button('Ship all').click());
+    await act(async () => choice('Ship all').click());
     expect(answer).toHaveBeenCalledWith('Ship all');
     expect(document.querySelector('.cap-form-done')?.textContent).toBe('Sent: Ship all');
   });
@@ -70,7 +75,8 @@ describe('a Capy decision request', () => {
     expect(labels()).toContain('Cancel');
     act(() => button('Cancel').click());
     expect(field()).toBeNull();
-    expect(labels()).toEqual(['Ship all', 'Hold', 'Something else…', 'Open in Capy']);
+    expect(choices()).toHaveLength(2);
+    expect(labels()).toEqual(['Something else…', 'Open in Capy']);
     expect(answer).not.toHaveBeenCalled();
   });
 

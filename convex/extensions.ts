@@ -6,6 +6,7 @@ import type { McpAgentConfig } from './adapters/mcpClient';
 import type { Found, Page } from './providers/firecrawl';
 import type { ChatTurn, GenerateOptions, Generated } from './providers/models';
 import type { ReasoningMode } from '../src/shared/capyModels';
+import type { PublicHttpAction } from 'convex/server';
 import type { ActionCtx, QueryCtx } from './_generated/server';
 import type { Transcript } from './voice';
 import type { AgentCall, DocRef, ToolSpec } from '../src/shared/agent';
@@ -52,6 +53,9 @@ export interface WebExtension {
 /** One of the house model's choices: its id (naming its company), its name, an older id a saved pick may hold, and the efforts it takes when known. */
 export interface HouseModel { id: string; label: string; alias?: string; efforts?: ReasoningMode[] }
 
+/** An HTTP route the deployment serves beside yoji's own (convex/http.ts). */
+export interface RouteExtension { path: string; method: 'GET' | 'POST'; handler: PublicHttpAction }
+
 export interface ConvexExtensions {
   agent?: () => AgentExtension;
   /**
@@ -73,6 +77,8 @@ export interface ConvexExtensions {
   web?: WebExtension;
   /** Tool sources it holds to asking first, and calls it refuses (src/shared/toolTrust.ts). */
   guard?: SourceGuard;
+  /** HTTP routes the deployment adds to yoji's own. */
+  routes?: RouteExtension[];
 }
 
 export const convexExtensions: ConvexExtensions = values;

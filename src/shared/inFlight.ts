@@ -471,7 +471,7 @@ export function flightSeek(row: FlightRow, group: Pick<FlightGroup, 'agent' | 'c
  */
 export function flightMessage(seek: { threads: readonly string[]; code?: string }, messages: readonly CaptainMessage[]): CaptainMessage | null {
   const named = seek.code ? new RegExp(String.raw`(?<![\w-])${seek.code.replace(/[^\w-]/g, '')}(?!\d)`, 'i') : null;
-  const about = (m: CaptainMessage) => !m.mine && !m.form && ((!!m.senderId && seek.threads.includes(m.senderId)) || (!!named && named.test(m.text)));
+  const about = (m: CaptainMessage) => !m.mine && !m.form && ((!!m.from && !!m.senderId && seek.threads.includes(m.senderId)) || (!!named && named.test(m.text)));
   return messages.reduce<CaptainMessage | null>((best, m) => (about(m) && (!best || m.at >= best.at) ? m : best), null);
 }
 

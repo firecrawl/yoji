@@ -95,6 +95,21 @@ describe('capy adapter', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('passes on the receipt Capy answers a send with: the message id, and whether the clientKey had already sent it', async () => {
+    fake({ '/threads/cap1/message': { id: '01KA0000000000000000000007', deduped: true } });
+    await expect(capyAdapter.send(conn(), 'cap1', { text: 'again', clientKey: 'k' })).resolves.toEqual({ kind: 'sent', receipt: { messageId: '01KA0000000000000000000007', deduped: true } });
+    fake({ '/threads/cap1/message': { id: '01KA0000000000000000000008' } });
+    await expect(capyAdapter.send(conn(), 'cap1', { text: 'first', clientKey: 'k2' })).resolves.toEqual({ kind: 'sent', receipt: { messageId: '01KA0000000000000000000008', deduped: false } });
+  });
+
+  it('sends up to 25 files on one message and refuses 26 before calling Capy', async () => {
+    const calls = fake({ '/threads/cap1/message': { id: '01KA0000000000000000000009', deduped: false } });
+    const files = (n: number) => Array.from({ length: n }, (_, i) => ({ fileId: `f${i}`, name: `p${i}.png` }));
+    await expect(capyAdapter.send(conn(), 'cap1', { text: 'batch', clientKey: 'k', files: files(25) })).resolves.toMatchObject({ kind: 'sent' });
+    await expect(capyAdapter.send(conn(), 'cap1', { text: 'batch', clientKey: 'k', files: files(26) })).rejects.toThrow('Attach at most 25 files');
+    expect(calls).toHaveLength(1);
+  });
+
   it('reserves an upload with a cleaned name, and refuses an empty file before calling Capy', async () => {
     const calls = fake({ '/files': { targets: [{ fileId: 'f9', url: 'https://put.example/f9', expiresAt: '2026-11-15T11:00:00Z' }] } });
     await expect(capyAdapter.upload!(conn(), { name: 'a\u0001b.png', mimeType: 'image/png', bytes: 10.4 })).resolves.toEqual({ fileId: 'f9', url: 'https://put.example/f9', expiresAt: '2026-11-15T11:00:00Z' });

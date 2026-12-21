@@ -13,6 +13,7 @@ import type { CaptainMessage, PendingCaptainSend } from './captains';
 import { chatDay, clockTime } from './chatTime';
 import { t, type Key } from './i18n';
 import { pullLanded, shipDecision, shipRef, shipReply, typedApproval, typedText, type PullLanding, type ShipRow } from './ship';
+import { valueCard, type ValueRow } from './valueRequest';
 
 /**
  * Where a card is: waiting on you, your reply on its way, settled either way, answered in your own words, closed by the
@@ -169,6 +170,30 @@ export function askCard(ask: AskRow, sends: readonly CardSend[]): CardState {
   return { phase: 'idle' };
 }
 
+/** A short, stable hash of a string, as hex. */
+function hashHex(s: string, seed: number): string {
+  let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return ((h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0'));
+}
+
+/**
+ * The key a card's answer is sent under: the same for every press on one card where it was asked (the Captain, the
+ * message that asked it, and the card), so a double click, a second press while the first is on its way, or the same
+ * press on another device posts one answer, since Capy keeps one message per key. A card asked again in a later message
+ * gets a new key.
+ */
+export const cardSendKey = (captainId: string, messageId: string, card: string): string => {
+  const s = `${captainId}\n${messageId}\n${card}`;
+  return `card-${hashHex(s, 1)}${hashHex(s, 2)}`;
+};
+
 /** A card as your own words can name it. */
 export type NamedCard = { kind: 'ship'; repo: string; number: number; title: string } | { kind: 'ask'; key: string; ref: string; title: string };
 
@@ -225,7 +250,7 @@ const askNamed = (a: AskRow): NamedCard => ({ kind: 'ask', key: a.key, ref: a.re
  * card. A message that was only a close marker leaves the chat; messages without cards come back unchanged.
  */
 export function settleCards(messages: readonly CaptainMessage[], by?: string): CaptainMessage[] {
-  return closedByMarker(answeredInWords(replies(messages)), by).filter((m) => m.mine || !m.closes?.length || !!m.text || !!m.files?.length || !!m.ships?.length || !!m.asks?.length);
+  return closedByMarker(answeredInWords(replies(messages)), by).filter((m) => m.mine || !m.closes?.length || !!m.text || !!m.files?.length || !!m.ships?.length || !!m.asks?.length || !!m.values?.length);
 }
 
 /** Words that say nothing about which card a message is about. */
@@ -330,4 +355,15 @@ function replies(messages: readonly CaptainMessage[]): CaptainMessage[] {
     const same = settledShips.length === ships.length && settledShips.every((s, j) => s === ships[j]) && settledAsks.length === asks.length && settledAsks.every((a, j) => a === asks[j]);
     return same ? m : { ...m, ...(m.ships ? { ships: settledShips } : {}), ...(m.asks ? { asks: settledAsks } : {}) };
   });
+}
+
+/**
+ * A value request card's state as the decided line draws it: Set (its word) once placed, Not now once declined,
+ * Answered for a reply in your own words, else what the outbox says. The words are the card's own, in your language.
+ */
+export function valueCardState(row: ValueRow, sends: readonly CardSend[]): CardState {
+  const v = valueCard(row, sends);
+  if (v.phase === 'idle' || v.phase === 'sending' || v.phase === 'error') return { phase: v.phase, ...(v.reply ? { reply: v.reply } : {}), ...(v.error ? { error: v.error } : {}), ...(v.key ? { key: v.key } : {}) };
+  if (v.phase === 'answered') return { phase: 'answered', ...(v.reply ? { reply: v.reply } : {}) };
+  return { phase: v.phase === 'set' ? 'approved' : 'denied', label: t(v.phase === 'set' ? 'agents.value.set' : 'agents.value.notNow'), ...(v.reply ? { reply: v.reply } : {}) };
 }

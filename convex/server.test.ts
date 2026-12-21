@@ -90,6 +90,19 @@ describe('mutations and undo', () => {
     expect(snap.nextNum).toBe(1);
   });
 
+  it('a task created with a due date has that date the first time; undo removes it', async () => {
+    const t = await setup();
+    const r = await t.mutation(api.tasks.create, task('Finance changelog cover (16:9)', { priority: 2, tags: ['brand', 'social'], length: 60, due: '2026-12-16' }));
+    let snap = await t.query(api.data.snapshot, {});
+    expect(snap.tasks).toHaveLength(1);
+    expect(snap.tasks[0]).toMatchObject({ _id: r.taskId, title: 'Finance changelog cover (16:9)', day: '2026-12-16' });
+    expect(snap.sessions).toHaveLength(0);
+    await expect(t.mutation(api.tasks.create, task('Bad date', { due: 'Dec 16' }))).rejects.toThrow(/YYYY-MM-DD/);
+    await t.mutation(api.undo.restore, { entries: r.undo });
+    snap = await t.query(api.data.snapshot, {});
+    expect(snap.tasks).toHaveLength(0);
+  });
+
   it('rescheduling a solo task moves its session; resizing it sets the length', async () => {
     const t = await setup();
     const { taskId } = await t.mutation(api.tasks.create, { ...task('Hover states'), day: '2026-10-09', time: 600 });

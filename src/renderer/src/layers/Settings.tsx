@@ -1,4 +1,4 @@
-// Settings (⌘,): a page with its own section nav. Profile, Preferences, Notifications, Shortcuts, Devices (with the server), Tags (create, rename, recolor, reorder, delete), Agents, Integrations, Chats (the default chat model and model providers; the old Models section opens it), yoji Agent (instructions and skills) and Agent tools.
+// Settings (⌘,): a page with its own section nav. Profile, Preferences, Notifications, Shortcuts, Devices (with the server), Tags (create, rename, recolor, reorder, delete), Agents, Automations (your Capy automations), Integrations, Chats (the default chat model and model providers; the old Models section opens it), yoji Agent (instructions and skills) and Agent tools.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { type Theme } from '../../../shared/bridge';
 import { defaultShortcut } from '../../../shared/quickShortcut';
@@ -9,7 +9,6 @@ import { I } from '../icons';
 import { bridge, inElectron, keyCap, pcKeys, shortcutKeys } from '../platform';
 import { Switch } from './Switch';
 import { setUI, toast, useUI, type SettingsSection } from '../store';
-import { setSplitBeta, useSplitBeta } from '../splitBridge';
 import { setTheme } from '../theme';
 import { SettingsDevices } from './SettingsDevices';
 import { SettingsProfile } from './SettingsProfile';
@@ -18,6 +17,7 @@ import { SettingsIntegrations } from './SettingsIntegrations';
 import { SettingsAgent } from './SettingsAgent';
 import { SettingsChats } from './SettingsChats';
 import { SettingsTools } from './SettingsTools';
+import { SettingsAutomations } from './SettingsAutomations';
 import { GridIcon } from '../agentsUi';
 import { locale, type Key } from '../../../shared/i18n';
 import { useT } from '../../../shared/i18n/react';
@@ -142,6 +142,7 @@ const SECTIONS: { group: Key; items: { id: SettingsSection; label: Key; icon: Re
     items: [
       { id: 'tags', label: 'settings.nav.tags', icon: I.hash },
       { id: 'agents', label: 'settings.nav.agents', icon: <GridIcon /> },
+      { id: 'automations', label: 'auto.title', icon: I.automations },
       { id: 'integrations', label: 'settings.nav.integrations', icon: plug },
       { id: 'chats', label: 'settings.nav.chats', icon: chat },
       { id: 'agent', label: 'settings.nav.agent', icon: spark },
@@ -163,6 +164,7 @@ export function Settings(): ReactElement {
     devices: <SettingsDevices />,
     tags: <Tags />,
     agents: <SettingsAgents />,
+    automations: <SettingsAutomations />,
     integrations: <SettingsIntegrations />,
     chats: <SettingsChats />,
     agent: <SettingsAgent />,
@@ -176,9 +178,9 @@ export function Settings(): ReactElement {
             <div key={g.group} className="st-grp">
               <div className="st-grp-h">{t(g.group)}</div>
               {g.items.map((it) => (
-                <button key={it.id} className={`st-ni ${current === it.id ? 'on' : ''}`} aria-current={current === it.id ? 'page' : undefined} onClick={() => setUI({ settingsSection: it.id })}>
+                <button key={it.id} className={`st-ni ${current === it.id ? 'on' : ''}`} title={t(it.label)} aria-current={current === it.id ? 'page' : undefined} onClick={() => setUI({ settingsSection: it.id })}>
                   {it.icon}
-                  {t(it.label)}
+                  <span className="st-nl">{t(it.label)}</span>
                 </button>
               ))}
             </div>
@@ -187,7 +189,7 @@ export function Settings(): ReactElement {
       </aside>
       <div className="st-panel">
         <div className="st-scroll" key={current}>
-          <div className="st-page">{page[current]}</div>
+          <div className={`st-page${current === 'automations' ? ' wide' : ''}`}>{page[current]}</div>
         </div>
       </div>
     </section>
@@ -329,7 +331,7 @@ function Notifications(): ReactElement {
 }
 
 function General(): ReactElement {
-  const cfg = useConfig(), theme = useTheme(), { weekStart, timeFormat } = useUI(), splitBeta = useSplitBeta(), prefs = usePrefs(), m = useModel();
+  const cfg = useConfig(), theme = useTheme(), { weekStart, timeFormat } = useUI(), prefs = usePrefs(), m = useModel();
   const t = useT();
   return (
     <>
@@ -394,12 +396,6 @@ function General(): ReactElement {
         </Row>
       </div>
       {inElectron ? null : <p className="st-note">{t('settings.browserNote')}</p>}
-      <h2 className="st-h2">{t('settings.beta')}</h2>
-      <div className="st-card">
-        <Row title={t('settings.split')} desc={t('settings.split.desc')}>
-          <Switch on={splitBeta} label={t('settings.split')} onChange={setSplitBeta} />
-        </Row>
-      </div>
     </>
   );
 }

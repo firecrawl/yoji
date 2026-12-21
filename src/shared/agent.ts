@@ -580,7 +580,8 @@ export function planCalls(w: World, calls: AgentCall[], skip: string[] = []): Pl
   const touch = (t: WTask) => void (plan.tasks.includes(t._id) || plan.tasks.push(t._id));
   const kept = (key: string, list: ChecklistItem[]) => list.filter((_, j) => !skip.includes(`${key}.${j}`));
 
-  const planOne = (tool: string, a: Record<string, unknown>, key: string): void => {
+  const planOne = (tool: string, given: Record<string, unknown>, key: string): void => {
+    const a = (tool === 'createTask' || tool === 'taskFromItem') && given.day === undefined ? { ...given, day: given.due } : given;
     if (tool === 'taskFromItem') {
       const it = findItem(w, a.item), title = str(a.title);
       const made = it.taskId ? w.tasks.find((t) => t._id === it.taskId) : undefined;

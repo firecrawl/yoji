@@ -86,6 +86,8 @@ export interface ProjectFields {
   order: number;
   createdAt: number;
   icon?: string;
+  /** False keeps the project's tasks off Home and the Calendar; unset is shown (Model.onHome). */
+  homeAndCalendar?: boolean;
 }
 
 export interface TagFields {

@@ -152,3 +152,13 @@ describe('tasks:batch, the bulk actions on picked rows', () => {
     expect(await state(t)).toEqual(before);
   });
 });
+
+describe('tasks:setStatus, one task at a time', () => {
+  it('keeps two tasks In Progress when they are set back to back', async () => {
+    const { t, a, c } = await setup();
+    await t.mutation(api.tasks.setStatus, { ids: [a], status: 'progress' });
+    await t.mutation(api.tasks.setStatus, { ids: [c], status: 'progress' });
+    const { tasks } = await state(t);
+    expect([1, 2, 3].map((n) => byNum(tasks, n).status)).toEqual(['progress', 'todo', 'progress']);
+  });
+});

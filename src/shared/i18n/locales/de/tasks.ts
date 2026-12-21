@@ -153,6 +153,8 @@ export default {
   'tasks.toast.tagDeletedFrom': { one: '{name} gelöscht · von {count} Aufgabe entfernt', other: '{name} gelöscht · von {count} Aufgaben entfernt' },
   'tasks.toast.projectCreated': 'Projekt {name} erstellt',
   'tasks.toast.projectDeleted': '{name} gelöscht',
+  'tasks.toast.projectOffHome': '{name} ist in Start und Kalender ausgeblendet',
+  'tasks.toast.projectOnHome': '{name} wird in Start und Kalender gezeigt',
   'tasks.toast.projectDeletedKept': { one: '{name} gelöscht · {count} Aufgabe bleibt', other: '{name} gelöscht · {count} Aufgaben bleiben' },
   'tasks.rename': 'Umbenennen',
   'tasks.filter.by': 'Filtern nach …',
@@ -597,6 +599,8 @@ export default {
   'tasks.project.deleteBodyN': { one: 'Seine {count} Aufgabe kommt in ein anderes Projekt.', other: 'Seine {count} Aufgaben kommen in ein anderes Projekt.' },
   'tasks.project.color': 'Farbe',
   'tasks.project.noIcons': 'Keine passenden Symbole',
+  'tasks.project.showHome': 'In Start und Kalender zeigen',
+  'tasks.project.showHomeHint': 'Wenn das aus ist, erscheinen die Aufgaben des Projekts nicht in Start und im Kalender. In Aufgaben und im Projekt bleiben sie sichtbar.',
 
   'tasks.display.manual': 'Manuell',
   'tasks.display.lines': { one: '{count} Zeile', other: '{count} Zeilen' },

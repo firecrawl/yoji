@@ -74,7 +74,7 @@ const rowOf = (t: RawThread) => ({
   ...(t.captain?.id ? { captainId: t.captain.id } : {}),
 });
 
-/** Starts a chat: a Capy thread with your first message, on the model you picked or the workspace's. */
+/** Starts a chat: a Capy thread with your first message, on the model you picked or the workspace's, which the chat keeps as its own pick. */
 export const start = capyAction({
   args: { requestId: v.string(), text: v.string(), model: v.optional(modelChoice) },
   handler: async (ctx, { requestId, text, model }, conn): Promise<{ id: string }> => {
@@ -84,6 +84,7 @@ export const start = capyAction({
     const projectId = await projectOf(ctx, conn);
     const t = await capyRequest<RawThread>(conn, '/threads', { method: 'POST', body: JSON.stringify({ requestId, projectId, message, ...modelBody(model) }) });
     await ctx.runMutation(internal.capyChats.save, { rows: [{ ...rowOf(t), title: t.title?.trim() || message.replace(/\s+/g, ' ').trim().slice(0, 60), line: lineOf(message) }] });
+    if (model) await ctx.runMutation(internal.capyModels.saveChatDefault, { chatId: t.id, model });
     return { id: t.id };
   },
 });
@@ -102,6 +103,7 @@ export const save = internalMutation({
       }
       const next = { ...r, title: r.title === 'New chat' ? old.title : r.title, archived: r.archived || !!old.archived, captainId: r.captainId ?? old.captainId, line: r.line ?? old.line, lineAt: r.line ? r.lastActivityAt : old.lineAt };
       if ((Object.keys(next) as (keyof typeof next)[]).some((k) => next[k] !== old[k])) await ctx.db.patch(old._id, next);
+      if (next.captainId && !old.captainId) await saveDefault(ctx, `chat:${r.id}`, { model: null });
     }
     return null;
   },
@@ -170,6 +172,7 @@ export const agentMade = internalMutation({
   handler: async (ctx, { captainId, model, chatId }): Promise<null> => {
     const row = chatId ? await ctx.db.query('capyChats').withIndex('by_thread', (q) => q.eq('id', chatId)).unique() : null;
     if (row) await ctx.db.patch(row._id, { captainId, pinnedAt: undefined });
+    if (chatId) await saveDefault(ctx, `chat:${chatId}`, { model: null });
     if (model) await saveDefault(ctx, `agent:${captainId}`, { model });
     return null;
   },

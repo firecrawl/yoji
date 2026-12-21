@@ -222,7 +222,7 @@ export function remapEntries(entries: UndoEntry[] | null, remap: Record<string, 
 
 export type ProjectCall =
   | { kind: 'create'; name: string; color: string }
-  | { kind: 'update'; id: string; name?: string; color?: string; order?: number; icon?: string }
+  | { kind: 'update'; id: string; name?: string; color?: string; order?: number; icon?: string; homeAndCalendar?: boolean }
   | { kind: 'remove'; id: string };
 
 export type TagCall =

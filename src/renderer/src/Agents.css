@@ -211,8 +211,7 @@
 .ag-doc>.cap-earlier:hover:not(:disabled){background:var(--card-hover);color:var(--text-2)}
 .ag-doc>.cap-earlier:disabled{cursor:default}
 .ag-doc>.cap-jump-wrap{position:sticky;bottom:12px;height:0;margin-top:-18px;display:flex;justify-content:center;pointer-events:none}
-.cap-jump{position:absolute;bottom:0;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border:1px solid var(--b2);border-radius:14px;background:var(--panel);box-shadow:var(--sh-pop);color:var(--text-2);font:500 12.5px/1 var(--sans);white-space:nowrap;cursor:pointer;pointer-events:auto}
-.cap-jump:hover{color:var(--text)}
+.cap-jump{position:absolute;bottom:0;transform-origin:50% 100%;display:inline-flex;padding:0;border:0;background:none;color:var(--text);font:500 12.5px/1 var(--sans);white-space:nowrap;cursor:pointer;pointer-events:auto}
 /* A Captain opened before its view has loaded: four quiet lines, shown only if the load takes more than 250 ms. */
 .cap-loading{display:grid;gap:14px;padding:6px 0;animation:cap-loading-in 0s var(--dur-slow) both}
 .cap-loading i{height:12px}

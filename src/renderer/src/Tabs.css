@@ -12,7 +12,9 @@
 @media (prefers-reduced-motion:reduce){.tabs-lights{transition:none}}
 .tabs-scroll{display:flex;align-items:center;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none;flex:0 1 auto;position:relative}
 .tabs-scroll::-webkit-scrollbar{display:none}
-.tabs-tab{display:flex;align-items:center;position:relative;height:28px;width:160px;min-width:104px;flex:0 1 auto;color:var(--text-3);background:var(--section);border-radius:8px;padding-right:4px}
+/* Tabs share the strip evenly: up to 232 px each, so a long chat name reads in full on a wide window, narrowing together
+   to 104 px before the strip scrolls. */
+.tabs-tab{display:flex;align-items:center;position:relative;height:28px;width:232px;min-width:104px;flex:0 1 auto;color:var(--text-3);background:var(--section);border-radius:8px;padding-right:4px}
 .tabs-tab:hover{background:var(--tab-h);color:var(--text-2)}
 .tabs-tab.on{background:var(--sec);color:var(--text)}
 :root:not(.pointer) .tabs-tab:has(.tabs-select:focus-visible){box-shadow:var(--focus-ring)}

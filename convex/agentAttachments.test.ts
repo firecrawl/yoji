@@ -9,8 +9,9 @@ import { canvasAgent } from './canvasAgent.fixture';
 import { sealedBefore } from './sealed.fixture';
 import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 
-// Images and PDFs on a question to yoji Agent go to its model as a plain chat's do: base64 blocks for Anthropic,
-// image_url parts for an OpenAI-compatible server, on every step of the turn and again on later turns within the budget.
+// Files on a question to yoji Agent go to its model as a plain chat's do: text files as their words in the question on
+// every model, images and PDFs as base64 blocks for Anthropic and image_url parts for an OpenAI-compatible server, on
+// every step of the turn and again on later turns within the budget.
 // Send refuses what the chat's model can't read, and the message keeps them, so the chat shows them and Try again resends them.
 
 const extensions = vi.hoisted(() => ({ messages: [] as unknown[] }));
@@ -125,7 +126,7 @@ describe('yoji Agent attachments', () => {
   it('refuses what the model cannot read, and an empty message with nothing attached', async () => {
     const { t, local } = await setup();
     const pdf = await store(t, PDF, 'application/pdf'), img = await store(t, PNG, 'image/png');
-    await expect(ask(t, { text: 'Read this', model: local, files: [{ storageId: pdf, name: 'brief.pdf' }] })).rejects.toThrow('brief.pdf can’t go to this model: it reads PNG, JPEG, GIF and WebP images.');
+    await expect(ask(t, { text: 'Read this', model: local, files: [{ storageId: pdf, name: 'brief.pdf' }] })).rejects.toThrow('brief.pdf can’t go to llava: it reads text files and PNG, JPEG, GIF and WebP images.');
     await expect(ask(t, { text: ' ', model: local })).rejects.toThrow('Type a message');
     const eleven = Array.from({ length: 11 }, (_, i) => ({ storageId: img, name: `p${i}.png` }));
     await expect(ask(t, { text: 'All of these', model: local, files: eleven })).rejects.toThrow('Attach at most 10 files to one message');
@@ -135,19 +136,43 @@ describe('yoji Agent attachments', () => {
     expect(sent).toHaveLength(0);
   });
 
-  it('refuses files on the house model, which reads text only', async () => {
+  it('refuses images on the house model, which reads text only, naming the model', async () => {
     const { t } = await setup();
     for (const p of await t.run((ctx) => ctx.db.query('modelProviders').collect())) await t.mutation(api.models.remove, { id: p._id });
     await t.run(async (ctx) => ctx.db.insert('connections', { provider: CANVAS, agent: canvasAgent(), accountId: 'u1', label: CANVAS_NAME, status: 'active', accessToken: await sealedBefore('agent-token'), createdAt: 1 }));
     const img = await store(t, PNG, 'image/png');
-    await expect(ask(t, { text: 'What is this?', files: [{ storageId: img, name: 'cat.png' }] })).rejects.toThrow('cat.png can’t go to this model: it reads text only.');
+    await expect(ask(t, { text: 'What is this?', files: [{ storageId: img, name: 'cat.png' }] })).rejects.toThrow('cat.png can’t go to house: it reads text files.');
+  });
+
+  it('takes a .md on the house model and gives the model its words in the question', async () => {
+    const { t } = await setup();
+    for (const p of await t.run((ctx) => ctx.db.query('modelProviders').collect())) await t.mutation(api.models.remove, { id: p._id });
+    await t.run(async (ctx) => ctx.db.insert('connections', { provider: CANVAS, agent: canvasAgent(), accountId: 'u1', label: CANVAS_NAME, status: 'active', accessToken: await sealedBefore('agent-token'), createdAt: 1 }));
+    const md = await store(t, new TextEncoder().encode('# Orbit launch plan\n\n- Confirm launch product facts\n'), '');
+    const r = await ask(t, { text: 'Turn this into tasks', files: [{ storageId: md, name: 'orbit-launch-plan.md' }] });
+    expect(r.reply).toMatchObject({ status: 'done', text: 'From the brain.' });
+    const turns = extensions.messages[0] as { role: string; content: string; files?: unknown }[];
+    const last = turns.filter((m) => m.role === 'user').at(-1)!;
+    expect(last.content).toContain('Turn this into tasks');
+    expect(last.content).toContain('<file name="orbit-launch-plan.md">\n# Orbit launch plan\n\n- Confirm launch product facts\n</file>');
+    expect(last).not.toHaveProperty('files');
+    expect(r.messages.find((m) => m.role === 'user')!.files).toEqual([{ name: 'orbit-launch-plan.md', type: 'text/markdown', bytes: 52, url: expect.stringContaining('http') }]);
+  });
+
+  it('sends a text file to Anthropic as words in the question, not as a document block', async () => {
+    const { t, claude } = await setup();
+    const json = await store(t, new TextEncoder().encode('{"launch": "Dec 23"}'), 'application/json');
+    await ask(t, { text: 'When is launch?', model: claude, files: [{ storageId: json, name: 'plan.json' }] });
+    const last = userTurns(sent[0]!.body).at(-1)!;
+    expect(JSON.stringify(last.content)).toContain('<file name=\\"plan.json\\">\\n{\\\"launch\\\": \\\"Dec 23\\\"}\\n</file>');
+    expect(JSON.stringify(last.content)).not.toContain('"document"');
   });
 
   it('checks files against the model the chat started on, not the one a later send names', async () => {
     const { t, local, claude } = await setup();
     const first = await ask(t, { text: 'Hi', model: local });
     const pdf = await store(t, PDF, 'application/pdf');
-    await expect(ask(t, { text: 'Read this', chatId: first.chatId, model: claude, files: [{ storageId: pdf, name: 'brief.pdf' }] })).rejects.toThrow('brief.pdf can’t go to this model');
+    await expect(ask(t, { text: 'Read this', chatId: first.chatId, model: claude, files: [{ storageId: pdf, name: 'brief.pdf' }] })).rejects.toThrow('brief.pdf can’t go to llava');
   });
 
   it('resends the same files on Try again, and deleting the chat deletes them once', async () => {

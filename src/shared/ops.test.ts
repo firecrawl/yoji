@@ -184,6 +184,30 @@ describe('attach and detach', () => {
     expect(d.task(r.taskId)!.checklist).toEqual([]);
     expect(d.childrenOf(r.taskId!).map((c) => [d.task(c)!.title, d.task(c)!.parent])).toEqual([['Write brief', r.taskId]]);
   });
+
+  it('saves a due date given with the new task as its date the first time', () => {
+    const d = new Draft(), base = { title: 'Changelog cover', status: 'todo' as const, priority: 2, tags: [], length: 60, notes: '', link: '' };
+    const r = applyOp(d, { kind: 'createTask', task: { ...base, due: '2026-12-16' } }, env);
+    expect(d.task(r.taskId)).toMatchObject({ day: '2026-12-16' });
+    expect(d.task(r.taskId)).not.toHaveProperty('due');
+    expect(d.changes(1).map((c) => (c.table === 'tasks' ? c.after?.day : null))).toEqual(['2026-12-16']);
+  });
+
+  it('keeps a due date given beside a day or session as the task’s deadline', () => {
+    const d = new Draft([], [S('s', { day: '2026-12-14' })]), base = { title: 'Cover', status: 'todo' as const, priority: 0, tags: [], length: 60, notes: '', link: '' };
+    const dated = applyOp(d, { kind: 'createTask', task: { ...base, due: '2026-12-16' }, day: '2026-12-15' }, env);
+    expect(d.task(dated.taskId)).toMatchObject({ day: '2026-12-15', due: '2026-12-16' });
+    const inSession = applyOp(d, { kind: 'createTask', task: { ...base, due: '2026-12-16' }, sessionId: 's' }, env);
+    expect(d.task(inSession.taskId)).toMatchObject({ sessionId: 's', due: '2026-12-16' });
+    expect(d.task(inSession.taskId)!.day).toBeUndefined();
+  });
+
+  it('refuses a new task’s due date that isn’t a YYYY-MM-DD day', () => {
+    const base = { title: 'Cover', status: 'todo' as const, priority: 0, tags: [], length: 60, notes: '', link: '' };
+    for (const due of ['2026-12-16T00:00:00Z', 'tomorrow', '2026-02-30']) {
+      expect(() => applyOp(new Draft(), { kind: 'createTask', task: { ...base, due } }, env)).toThrow('Due dates must be valid dates in YYYY-MM-DD format');
+    }
+  });
 });
 
 describe('Draft.changes', () => {

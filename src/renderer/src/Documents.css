@@ -1,7 +1,7 @@
 .documents-view{position:relative;min-width:0}
 .documents-view button:disabled{opacity:.45;cursor:default}
 .documents-view .vh{gap:6px}
-.docs-crumbs{min-width:0;overflow:hidden}
+.docs-crumbs{min-width:0;overflow:hidden;padding:0 6px;margin:0 -6px}
 .docs-crumbs .crumb{flex:none;padding:3px 6px;margin:0 -6px;border-radius:6px}
 .docs-crumbs .crumb:hover{background:var(--section)}
 .docs-crumbs .crumb:focus-visible{background:var(--sec);color:var(--text);box-shadow:none}
@@ -28,9 +28,27 @@
 .docs-row mark{background:var(--acc-soft);color:inherit;border-radius:2px}
 .docs-order>span{font-size:12.5px}
 /* With In flight or yoji Agent docked beside it the index header gets narrow: below 640 px the sort button drops its
-   label (its tooltip still names it) and the search field starts shorter, so the title keeps its room. */
+   label (its tooltip still names it) and the search field starts shorter, so the title keeps its room. While a search is
+   open, New document shows as its icon. */
 .documents-view{container:docs/inline-size}
-@container docs (width < 640px){.docs-order>span{display:none}.docs-search input{width:56px}}
+@container docs (width < 640px){
+  .docs-order>span{display:none}
+  .docs-search input{width:56px}
+  .docs-search:focus-within input,.docs-search.on input{width:120px}
+  .documents-view .vh:has(>.docs-search:focus-within,>.docs-search.on)>.docs-new{position:relative;padding:0 8px}
+  .documents-view .vh:has(>.docs-search:focus-within,>.docs-search.on)>.docs-new>.vh-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+/* Below 480 px, as in a pane at its 360 px minimum: New document shows as its icon (its name kept for screen readers),
+   search folds to its icon until it's used, and while it's open the view and sort buttons step aside for it. */
+@container docs (width < 480px){
+  .documents-view .vh{padding-right:10px}
+  .documents-view .vh>.vh-div{display:none}
+  .docs-new{position:relative;padding:0 8px}
+  .docs-new>.vh-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .docs-search input{width:0}
+  .docs-search:focus-within input,.docs-search.on input{width:96px}
+  .documents-view .vh:has(>.docs-search:focus-within,>.docs-search.on)>:is(.docs-view-seg,.docs-order){display:none}
+}
 .docs-row:not(.docs-row-head):hover,.docs-row:has(.docs-row-open:focus-visible){background:var(--section)}
 .docs-row-open{display:flex;align-items:center;gap:11px;min-width:0;height:100%;text-align:left;font-size:13px;font-weight:500;color:var(--text)}
 .docs-row-open::after{content:"";position:absolute;inset:0}

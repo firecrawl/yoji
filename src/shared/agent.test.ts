@@ -289,6 +289,17 @@ describe('Inbox tools', () => {
     expect(err(() => planCalls(w, [{ tool: 'taskFromItem', args: { item: 'i:000004', title: 'x' } }]))).toMatch(/already has YJ-28/);
   });
 
+  it('takes a due date named due as the new task’s date, the same as day', () => {
+    const w = world();
+    const made = planCalls(w, [{ tool: 'createTask', args: { title: 'Finance changelog cover', due: '2026-12-16' } }]);
+    expect(made.items[0]).toMatchObject({ op: { kind: 'createTask', day: '2026-12-16' } });
+    expect(made.lines[0]).toMatchObject({ text: 'Finance changelog cover', when: expect.any(String) });
+    const fromItem = planCalls(w, [{ tool: 'taskFromItem', args: { item: 'i:000001', title: 'Cue sheet', due: '2026-12-16' } }]);
+    expect(fromItem.items[0]).toMatchObject({ op: { kind: 'createTask', day: '2026-12-16' } });
+    expect(planCalls(w, [{ tool: 'createTask', args: { title: 'Both', day: '2026-12-15', due: '2026-12-16' } }]).items[0]).toMatchObject({ op: { day: '2026-12-15' } });
+    expect(err(() => planCalls(w, [{ tool: 'createTask', args: { title: 'x', due: 'Friday' } }]))).toContain('YYYY-MM-DD');
+  });
+
   it('drafts replies only for Slack and Asana, and drafts are never planned as changes', () => {
     const w = world();
     expect(planDraft(w, { tool: 'draftReply', args: { item: 'i:000001', text: 'Love it, let’s spike it.' } })).toEqual({ item: 'kx1theo000001', provider: 'slack', to: 'Theo Park in #orbit', text: 'Love it, let’s spike it.' });

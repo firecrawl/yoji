@@ -17,7 +17,30 @@
 .st-panel{flex:1;min-width:0;display:flex;flex-direction:column}
 .st-scroll{flex:1;min-height:0;overflow:auto;padding:32px 40px 72px}
 .st-page{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.st-page.wide{max-width:820px}
 @container (max-width:820px){.st-side{width:160px;padding-inline:6px}.st-scroll{padding-inline:20px}}
+/* A narrow Settings (a split pane): the section nav keeps only its icons, so the section keeps the room. Their names stay
+   for screen readers and in the tooltip. */
+@container (max-width:640px){
+  .st-side{width:52px;padding-inline:8px}
+  .st-nav{gap:12px}
+  .st-grp-h{display:none}
+  .st-ni{justify-content:center;gap:0;padding:0;position:relative}
+  .st-nl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .st-scroll{padding-inline:16px}
+}
+/* At a split's 360 px minimum each row puts its control under its text when they don't fit side by side. */
+@container (max-width:560px){
+  .st-scroll{padding:20px 12px 48px}
+  .st-ph{flex-wrap:wrap;gap:12px}
+  .st-row{flex-wrap:wrap;gap:8px 16px}
+  .st-rt{flex:1 1 160px}
+  .st-rc{flex:0 1 auto;flex-wrap:wrap;min-width:0;max-width:100%}
+  .st-rc>*{max-width:100%}
+  .st .si-head{flex-wrap:wrap;row-gap:8px}
+  .st .si-head>.st-rc{margin-left:44px}
+  .st .si-note{padding-left:16px}
+}
 
 .st-ph{display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
 .st-ph h1{font-size:20px;font-weight:600;letter-spacing:-.025em;line-height:28px}

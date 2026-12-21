@@ -262,6 +262,9 @@ export const pullStateFields = v.object({
   checkedAt: v.number(),
 });
 
+/** One of your agents' Capy issues closed as done (done.ts): Capy's id, its code and title, when it closed, and the Captain its crew is under. */
+export const doneIssueFields = { id: v.string(), code: v.string(), title: v.string(), closedAt: v.number(), captainId: v.optional(v.string()) };
+
 export const askStateFields = v.object({
   threadId: v.string(),
   captainId: v.optional(v.string()),
@@ -277,6 +280,13 @@ export const askStateFields = v.object({
   fromCrew: v.optional(v.boolean()),
   /** You opened the chat since this ask came in: it leaves the counters until the thread asks something new. */
   acked: v.optional(v.boolean()),
+  /** When the ask was made (askRow): the time of the row that raised it, once yoji has read back to it. */
+  askedAt: v.optional(v.number()),
+  /** The transcript row `askedAt` was read from; an ask dated without one is dated again. */
+  askedRow: v.optional(v.string()),
+  /** Capy's kind for the ask (conversation, environment, …) and its line of context when it gives one (askContext). */
+  kind: v.optional(v.string()),
+  context: v.optional(v.string()),
 });
 
 export const captainReadFields = v.object({ captainId: v.string(), readAt: v.number(), saidAt: v.number(), checkedAt: v.number() });
@@ -465,6 +475,8 @@ export const integrationTables = {
   captainHistory: defineTable({ captainId: v.string(), top: v.string(), bottom: v.union(v.string(), v.null()), items: v.array(v.any()) }).index('by_captain', ['captainId']),
   /** Where the pull requests behind ship cards stand on GitHub (pulls.ts), so a chat read asks again only when one is due. */
   pullStates: defineTable(pullStateFields.fields).index('by_key', ['key']),
+  /** Your agents' Capy issues closed as done in the last few weeks, for Home's Done this week (done.ts). */
+  doneIssues: defineTable(doneIssueFields).index('by_issue', ['id']).index('by_closed', ['closedAt']),
   clearedCaptains: defineTable({ captainId: v.string(), at: v.number(), needs: v.optional(v.boolean()), crew: v.optional(v.number()) }).index('by_captain', ['captainId']),
   /**
    * yoji's own word on a needs-you Capy still holds open, one row per Captain or crew thread (`captainId` is set for a

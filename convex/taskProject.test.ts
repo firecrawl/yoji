@@ -120,3 +120,20 @@ describe('the backfill', () => {
     expect(await t.query(internal.taskProject.unfiled, {})).toBe(0);
   });
 });
+
+describe('Show in Home and Calendar', () => {
+  it('saves the switch on the project, leaves its tasks alone, and undoes back to unset', async () => {
+    const { t, ids, snap } = await setup();
+    await t.mutation(api.tasks.create, { task: { ...base, title: 'Side task', project: ids.Home! } });
+    const before = (await snap()).tasks;
+    const r = await t.mutation(api.projects.update, { id: ids.Home!, homeAndCalendar: false });
+    const s = await snap();
+    expect(s.projects.find((p) => p._id === ids.Home)!.homeAndCalendar).toBe(false);
+    expect(s.projects.find((p) => p._id === ids.Firecrawl)!.homeAndCalendar).toBeUndefined();
+    expect(s.tasks).toEqual(before);
+    await t.mutation(api.undo.restore, { entries: r.undo });
+    expect((await snap()).projects.find((p) => p._id === ids.Home)!.homeAndCalendar).toBeUndefined();
+    await t.mutation(api.projects.update, { id: ids.Home!, homeAndCalendar: true });
+    expect((await snap()).projects.find((p) => p._id === ids.Home)!.homeAndCalendar).toBe(true);
+  });
+});

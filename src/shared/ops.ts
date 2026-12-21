@@ -268,6 +268,8 @@ export interface NewTask {
   length: number;
   notes: string;
   link: string;
+  /** YYYY-MM-DD: the task's date when nothing else dates it, else kept as its deadline. */
+  due?: string;
   project?: string;
   owner?: TaskOwner;
   aiDraft?: 'claude';
@@ -359,12 +361,19 @@ export const numbersFor = (op: Op): number => (op.kind === 'createTask' ? 1 + (o
 /** The rank that puts a new subtask after its siblings. */
 const lastRank = (d: Draft, parent: string, num: number): number => Math.max(num, ...d.childrenOf(parent).map((id) => { const c = d.tasks.get(id)!; return (c.rank ?? c.num) + 1; }));
 
+/** A real calendar day written YYYY-MM-DD. */
+const isDay = (date: string): boolean => {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= '0001-01-01' && Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+};
+
 export function applyOp(d: Draft, op: Op, env: OpEnv): OpResult {
   const { now } = env;
   if (op.kind === 'createTask') {
     const parent = op.task.parent ? d.tasks.get(op.task.parent) : undefined;
     if (op.task.parent && !parent) throw new Error('That task no longer exists');
     if (parent?.parent || (parent && op.task.subtasks?.length)) throw new Error('A subtask has no subtasks of its own');
+    if (op.task.due && !isDay(op.task.due)) throw new Error('Due dates must be valid dates in YYYY-MM-DD format');
     const num = env.num ?? 0;
     const t = d.newTask({
       num,
@@ -411,6 +420,8 @@ export function applyOp(d: Draft, op: Op, env: OpEnv): OpResult {
     if (s) attach(d, t, s);
     else if (op.day && op.time != null) scheduleTask(d, t, op.day, op.time);
     else if (op.day) t.day = op.day;
+    else if (op.task.due) t.day = op.task.due;
+    if (op.task.due && (s || op.day)) t.due = op.task.due;
     return { taskId: t._id };
   }
   if (op.kind === 'createSession') {
@@ -469,11 +480,7 @@ export function applyOp(d: Draft, op: Op, env: OpEnv): OpResult {
     case 'updateTask': {
       const p = op.patch;
       for (const { date } of p.checklist ?? []) {
-        if (date === undefined) continue;
-        const parsed = new Date(`${date}T00:00:00Z`);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '0001-01-01' || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
-          throw new Error('Subtask dates must be valid dates in YYYY-MM-DD format');
-        }
+        if (date !== undefined && !isDay(date)) throw new Error('Subtask dates must be valid dates in YYYY-MM-DD format');
       }
       if (p.title !== undefined) t.title = p.title;
       if (p.notes !== undefined) t.notes = p.notes;

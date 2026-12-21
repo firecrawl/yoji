@@ -8,13 +8,15 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const status = vi.hoisted(() => ({ kind: 'anthropic' }));
 const toasts = vi.hoisted(() => [] as string[]);
+/** The deployment's house model in use, with nothing picked in Settings › Chats: what yoji Agent runs on then. */
+const HOUSE = vi.hoisted(() => ({ active: { kind: 'house', name: 'House', model: 'anthropic/claude-sonnet-5.5' }, providers: [], house: { id: 'hm', name: 'House', model: 'anthropic/claude-sonnet-5.5' }, labels: { 'anthropic/claude-sonnet-5.5': 'Claude Sonnet 5.5', 'anthropic/claude-opus-5.5': 'Claude Opus 5.5' } }));
 vi.mock('../../shared/agentClient', async (original) => ({
   ...(await original<typeof import('../../shared/agentClient')>()),
   agentModelOptions: () => Promise.resolve([]),
   useAgentChats: () => [],
   useAgentMessages: () => [],
-  useModelStatus: () => ({ active: { kind: status.kind, name: 'Model', model: 'm' }, providers: [{ _id: 'a1', kind: status.kind, name: 'Model', model: 'm', active: true }], house: null }),
-  useAgentModel: () => ({ pick: { provider: 'a1', kind: status.kind, name: 'Model', model: 'm' }, missing: false }),
+  useModelStatus: () => (status.kind === 'houseInUse' ? HOUSE : { active: { kind: status.kind, name: 'Model', model: 'm' }, providers: [{ _id: 'a1', kind: status.kind, name: 'Model', model: 'm', active: true }], house: null }),
+  useAgentModel: () => (status.kind === 'houseInUse' ? { pick: null, missing: false } : { pick: { provider: 'a1', kind: status.kind, name: 'Model', model: 'm' }, missing: false }),
 }));
 vi.mock('./data', async (original) => ({
   ...(await original<typeof import('./data')>()),
@@ -138,22 +140,46 @@ describe('yoji Agent panel attachments', () => {
     }
   });
 
-  it('refuses a PDF by name on a model that reads only images', async () => {
+  it('refuses a PDF on a model that reads only images, naming the model', async () => {
     status.kind = 'openaiCompatible';
     const panel = await open();
     paste(panel.querySelector('textarea')!, [pdf(), photo()]);
     await settle();
-    expect(toasts).toEqual(['brief.pdf can’t go to this model: it reads PNG, JPEG, GIF and WebP images.']);
+    expect(toasts).toEqual(['brief.pdf can’t go to m: it reads text files and PNG, JPEG, GIF and WebP images.']);
     expect(chips(panel)).toEqual(['Remove cat.png']);
   });
 
-  it('says text only on a model that reads no files', async () => {
+  it('refuses an image on a model that reads only text files, and says text files attach', async () => {
     status.kind = 'house';
     const panel = await open();
     paste(panel.querySelector('textarea')!, [photo()]);
     await settle();
     expect(chips(panel)).toEqual([]);
-    expect(toasts).toEqual([expect.stringContaining('can’t read images or files in this chat')]);
+    expect(toasts).toEqual(['m reads only text files in this chat, such as .md, .txt or .json. To attach images or PDFs, start a chat on a model from your own Anthropic or OpenAI key.']);
+  });
+
+  it('attaches a dropped .md on the house model with nothing picked, names that model beside the title, and names it in a refusal', async () => {
+    status.kind = 'houseInUse';
+    const undo = guardFileDrops();
+    try {
+      const panel = await open();
+      expect(panel.querySelector('.ya-modelchip')?.textContent).toBe('Claude Sonnet 5.5');
+      const comp = panel.querySelector<HTMLElement>('.ya-comp')!;
+      const r = { left: 0, top: 500, right: 400, bottom: 560 };
+      comp.getBoundingClientRect = () => ({ ...r, x: 0, y: 500, width: 400, height: 60, toJSON: () => r }) as DOMRect;
+      drag(comp, 'dragover', [new File(['# Plan'], 'orbit-launch-plan.md', { type: '' })]);
+      drag(comp, 'drop', [new File(['# Plan'], 'orbit-launch-plan.md', { type: '' })]);
+      await settle();
+      expect(toasts).toEqual([]);
+      expect(chips(panel)).toEqual(['Remove orbit-launch-plan.md']);
+      paste(panel.querySelector('textarea')!, [photo()]);
+      await settle();
+      expect(toasts).toEqual([expect.stringMatching(/^Claude Sonnet 5\.5 reads only text files in this chat/)]);
+      expect(toasts[0]).not.toContain('anthropic/');
+      expect(chips(panel)).toEqual(['Remove orbit-launch-plan.md']);
+    } finally {
+      undo();
+    }
   });
 
   it('holds Send while a chip is still uploading, and says why', async () => {

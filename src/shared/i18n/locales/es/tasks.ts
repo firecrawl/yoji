@@ -153,6 +153,8 @@ export default {
   'tasks.toast.tagDeletedFrom': { one: 'Se eliminó {name} · se quitó de {count} tarea', other: 'Se eliminó {name} · se quitó de {count} tareas' },
   'tasks.toast.projectCreated': 'Se creó el proyecto {name}',
   'tasks.toast.projectDeleted': 'Se eliminó {name}',
+  'tasks.toast.projectOffHome': '{name} está oculto en Inicio y Calendario',
+  'tasks.toast.projectOnHome': '{name} se muestra en Inicio y Calendario',
   'tasks.toast.projectDeletedKept': { one: 'Se eliminó {name} · se mantiene {count} tarea', other: 'Se eliminó {name} · se mantienen {count} tareas' },
   'tasks.rename': 'Renombrar',
   'tasks.filter.by': 'Filtrar por…',
@@ -597,6 +599,8 @@ export default {
   'tasks.project.deleteBodyN': { one: 'Su {count} tarea pasa a otro proyecto.', other: 'Sus {count} tareas pasan a otro proyecto.' },
   'tasks.project.color': 'Color',
   'tasks.project.noIcons': 'Ningún icono coincide',
+  'tasks.project.showHome': 'Mostrar en Inicio y Calendario',
+  'tasks.project.showHomeHint': 'Si está desactivado, las tareas del proyecto no aparecen en Inicio ni en el Calendario. Siguen en Tareas y en el proyecto.',
 
   'tasks.display.manual': 'Manual',
   'tasks.display.lines': { one: '{count} línea', other: '{count} líneas' },

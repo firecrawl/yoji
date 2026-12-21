@@ -73,9 +73,6 @@ export default {
   'settings.pause.failed': 'Pausieren nicht möglich: {error}',
   'settings.notifications': 'Mitteilungen',
   'settings.browserNote': 'Im Browser: Beim Anmelden öffnen braucht die Mac-App.',
-  'settings.beta': 'Beta',
-  'settings.split': 'Geteilte Ansicht',
-  'settings.split.desc': 'Ziehe einen Tab in die Ansicht, um zwei Tabs nebeneinander zu sehen. Ziehe einen Bereich zurück in die Tableiste oder schließe ihn, um zurückzukehren.',
 
   'settings.shortcuts.desc': 'Schnell hinzufügen aus jeder App, und jede Taste, die yoji versteht.',
   'settings.quickAdd': 'Schnell hinzufügen',

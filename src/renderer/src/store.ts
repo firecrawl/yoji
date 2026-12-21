@@ -9,7 +9,7 @@ import { createToastTimers, TOAST_MS, toastDuration, type ToastTone } from '../.
 import { focusSpot, returnFocus, type FocusSpot } from './focusReturn';
 import { tabsStore } from './tabsStore';
 
-export type SettingsSection = 'profile' | 'general' | 'notifications' | 'shortcuts' | 'devices' | 'tags' | 'agents' | 'integrations' | 'chats' | 'agent' | 'models' | 'tools';
+export type SettingsSection = 'profile' | 'general' | 'notifications' | 'shortcuts' | 'devices' | 'tags' | 'agents' | 'automations' | 'integrations' | 'chats' | 'agent' | 'models' | 'tools';
 
 /** `key`: the keyboard moved it there (J/K, the arrows), so the list shows it only while the keyboard is moving. */
 export type Sel = { kind: 'task' | 'block'; id: string } | null;
@@ -67,6 +67,9 @@ export interface MenuSpec {
   empty?: (q: string) => ReactNode;
   /** A search field: a magnifier before the input, and no list until you type unless there are items to show. */
   search?: boolean;
+  /** A date picker's month calendar under the rows: `value` is the day set now, `typed` the day the field's text reads
+   * as (the grid previews it), and `pick` sets a day from the grid. */
+  calendar?: { value: () => string | null | undefined; typed: (q: string) => string | null; pick: (day: string) => void };
 }
 
 /** A prefilled task for quick add to confirm or edit, e.g. from an inbox message; `onCreated` hears the new task's id. */
@@ -115,8 +118,13 @@ export interface Profile {
 export type { DateFilter, Filters, Grouping, Layout, Ordering } from '../../shared/tasksModel';
 export { NO_FILTERS };
 
+/** A Home tile's full list. */
+export type HomeOpen = 'today' | 'tomorrow' | 'waiting' | 'shipped' | 'cycle';
+
 export interface UI {
-  page: 'tasks' | 'cal' | 'documents' | 'inbox' | 'agents' | 'task' | 'settings' | 'chat';
+  page: 'home' | 'tasks' | 'cal' | 'documents' | 'inbox' | 'agents' | 'task' | 'settings' | 'chat';
+  /** The Home tile opened to its full list (Esc goes back to the tiles), or null on the tiles. */
+  homeOpen: HomeOpen | null;
   document: string | null;
   /** The conversation (its Agents key) a chat page shows on its own, opened from Favorites. */
   chat: string | null;
@@ -303,6 +311,7 @@ function loadProfile(): Profile {
 
 let state: UI = {
   page: 'tasks',
+  homeOpen: null,
   calView: 'week',
   anchor: Date.now(),
   sel: null,
@@ -335,7 +344,7 @@ let state: UI = {
   agent: false,
   agentMin: false,
   flightOffered: true,
-  settingsSection: 'general',
+  settingsSection: tabsStore.movedSection ?? 'general',
   toasts: [],
   flash: null,
   tick: 0,
@@ -365,7 +374,7 @@ const subscribe = (l: () => void) => {
 };
 
 /**
- * Split view (beta): the pane that isn't focused draws its own tab from this UI instead of the live one, so both tabs
+ * Split view: the pane that isn't focused draws its own tab from this UI instead of the live one, so both tabs
  * show at once. Null everywhere else, and in the focused pane.
  */
 export const PaneUI = createContext<UI | null>(null);

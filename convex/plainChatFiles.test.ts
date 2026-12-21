@@ -11,7 +11,8 @@ import { CANVAS, CANVAS_NAME } from '../src/shared/canvasAgent';
 
 // A plain chat's images and PDFs reach the model in each provider's own format: base64 image and document blocks for
 // Anthropic, input_image and input_file data URLs for OpenAI's Responses API, image_url parts for an OpenAI-compatible
-// server. A model that can't read them refuses them at send, and the house model (text only) never gets bytes.
+// server. A model that can't read them refuses them at send, and the house model (text only) never gets bytes. Text
+// files go to every model, the house model included, as their words in the message.
 
 const extensions = vi.hoisted(() => ({ messages: [] as unknown[] }));
 vi.mock('@extensions/convex', () => ({ default: { model: { id: 'brain', name: 'Brain', model: 'house', generate: async (_token: string, messages: unknown[]) => (extensions.messages.push(messages), { text: 'From the brain.', claude: true, finish: 'stop', cost: null }) } } }));
@@ -117,16 +118,35 @@ describe('plain chat attachments', () => {
     await ask(t, { text: 'Look', model: { provider: local, model: 'llava' }, files: [{ storageId: img, name: 'cat.png' }] });
     expect(asked()[0]!.body.messages.at(-1)).toEqual({ role: 'user', content: [{ type: 'text', text: 'Look' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG64}` } }] });
     calls = [];
-    await expect(ask(t, { text: 'Read', model: { provider: local, model: 'llava' }, files: [{ storageId: pdf, name: 'brief.pdf' }] })).rejects.toThrow('brief.pdf can’t go to this model: it reads PNG, JPEG, GIF and WebP images.');
+    await expect(ask(t, { text: 'Read', model: { provider: local, model: 'llava' }, files: [{ storageId: pdf, name: 'brief.pdf' }] })).rejects.toThrow('brief.pdf can’t go to llava: it reads text files and PNG, JPEG, GIF and WebP images.');
     expect(asked()).toEqual([]);
   });
 
-  it('refuses attachments on a model that reads text only, and on a type no model here reads', async () => {
+  it('refuses images on a model that reads text only, and a type no model here reads, naming the model', async () => {
     const { t, openai, claude } = await setup();
     const img = await store(t, PNG, 'image/png'), doc = await store(t, PDF, 'application/msword');
-    await expect(ask(t, { text: 'Hi', model: { provider: openai, model: 'o3-mini' }, files: [{ storageId: img, name: 'cat.png' }] })).rejects.toThrow('cat.png can’t go to this model: it reads text only.');
-    await expect(ask(t, { text: 'Hi', model: { provider: claude, model: 'claude-sonnet-9' }, files: [{ storageId: doc, name: 'notes.doc' }] })).rejects.toThrow('notes.doc can’t go to this model');
+    await expect(ask(t, { text: 'Hi', model: { provider: openai, model: 'o3-mini' }, files: [{ storageId: img, name: 'cat.png' }] })).rejects.toThrow('cat.png can’t go to o3-mini: it reads text files.');
+    await expect(ask(t, { text: 'Hi', model: { provider: claude, model: 'claude-sonnet-9' }, files: [{ storageId: doc, name: 'notes.doc' }] })).rejects.toThrow('notes.doc can’t go to claude-sonnet-9');
     expect(await t.query(api.plainChats.list, {})).toEqual([]);
+  });
+
+  it('takes a .md on the house model with its words in the message, and text files on every model', async () => {
+    const { t, openai } = await setup();
+    const accessToken = await sealedBefore('agent-token');
+    await t.run((ctx) => ctx.db.insert('connections', { provider: CANVAS, agent: canvasAgent(), accountId: 'u1', label: CANVAS_NAME, status: 'active', accessToken, createdAt: 1 }));
+    const md = await store(t, new TextEncoder().encode('# Plan\n\nShip Dec 23\n'), 'text/markdown');
+    await ask(t, { text: 'Summarize', model: { provider: 'brain', model: 'house' }, files: [{ storageId: md, name: 'plan.md' }] });
+    const turns = extensions.messages[0] as { role: string; content: string; files?: unknown }[];
+    expect(turns[1]).toEqual({ role: 'user', content: 'Summarize\n\n<file name="plan.md">\n# Plan\n\nShip Dec 23\n</file>' });
+    const csv = await store(t, new TextEncoder().encode('a,b\n1,2\n'), 'text/csv');
+    await ask(t, { text: 'Sum b', model: { provider: openai, model: 'o3-mini' }, files: [{ storageId: csv, name: 'rows.csv' }] });
+    expect(JSON.stringify(asked().at(-1)!.body)).toContain('<file name=\\"rows.csv\\">\\na,b\\n1,2\\n</file>');
+  });
+
+  it('refuses a text file over its limit', async () => {
+    const { t, claude } = await setup();
+    const big = await store(t, new Uint8Array(1024 * 1024 + 1).fill(97), 'text/plain');
+    await expect(ask(t, { text: 'Read', model: { provider: claude, model: 'claude-sonnet-9' }, files: [{ storageId: big, name: 'huge.txt' }] })).rejects.toThrow('huge.txt is over the 1 MB limit for a text file.');
   });
 
   it('never sends bytes to the house model: it refuses new files, and names earlier ones in the text when a chat falls back to it', async () => {
@@ -134,7 +154,7 @@ describe('plain chat attachments', () => {
     const accessToken = await sealedBefore('agent-token');
     await t.run((ctx) => ctx.db.insert('connections', { provider: CANVAS, agent: canvasAgent(), accountId: 'u1', label: CANVAS_NAME, status: 'active', accessToken, createdAt: 1 }));
     const img = await store(t, PNG, 'image/png');
-    await expect(ask(t, { text: 'Hi', model: { provider: 'brain', model: 'house' }, files: [{ storageId: img, name: 'cat.png' }] })).rejects.toThrow('cat.png can’t go to this model: it reads text only.');
+    await expect(ask(t, { text: 'Hi', model: { provider: 'brain', model: 'house' }, files: [{ storageId: img, name: 'cat.png' }] })).rejects.toThrow('cat.png can’t go to house: it reads text files.');
 
     const sent = await ask(t, { text: 'What is this?', model: { provider: claude, model: 'claude-sonnet-9' }, files: [{ storageId: img, name: 'cat.png' }] });
     for (const id of [claude, openai, local]) await t.mutation(api.models.remove, { id: id as Id<'modelProviders'> });

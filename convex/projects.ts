@@ -25,7 +25,7 @@ export const create = userMutation({
 
 /** `icon: ''` goes back to the default glyph. */
 export const update = userMutation({
-  args: { id: v.string(), name: v.optional(v.string()), color: v.optional(v.string()), order: v.optional(v.number()), icon: v.optional(v.string()) },
+  args: { id: v.string(), name: v.optional(v.string()), color: v.optional(v.string()), order: v.optional(v.number()), icon: v.optional(v.string()), homeAndCalendar: v.optional(v.boolean()) },
   handler: async (ctx, { id, ...patch }) => {
     const pid = ctx.db.normalizeId('projects', id);
     const cur = pid && (await ctx.db.get(pid));

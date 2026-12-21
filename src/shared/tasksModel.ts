@@ -114,9 +114,13 @@ export function visibleTasks(m: Model, ui: Pick<TaskView, 'tag' | 'hidden'> & Pa
 /** What the Tasks list opened from the sidebar (or the phone's All tasks) shows: its project tab, filters and hidden statuses, with no tag or project page. */
 export type TasksScope = Pick<TaskView, 'hidden'> & Partial<Pick<TaskView, 'filters' | 'pjTab'>>;
 
-/** The overdue tasks that list shows, so "N overdue" counts only tasks you can find there. */
+/**
+ * The overdue tasks that list shows, so "N overdue" counts only tasks you can find there. Like Home and the Calendar, it
+ * leaves out projects whose "Show in Home and Calendar" is off (Model.onHome), unless the list's project tab is that project.
+ */
 export function overdueInView(m: Model, scope: TasksScope, today = todayKey(), now = nowMin()): Task[] {
-  return visibleTasks(m, { tag: null, project: null, hidden: scope.hidden, filters: scope.filters, pjTab: scope.pjTab }, today).filter((t) => m.overdue(t, today, now));
+  const tab = overviewTab(m, scope);
+  return visibleTasks(m, { tag: null, project: null, hidden: scope.hidden, filters: scope.filters, pjTab: scope.pjTab }, today).filter((t) => m.overdue(t, today, now) && (m.onHome(t) || t.project === tab));
 }
 
 /** The Hidden tray: each hidden status that holds tasks in this view, with how many. */

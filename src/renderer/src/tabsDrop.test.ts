@@ -17,7 +17,7 @@ beforeAll(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const pointer = (type: string, clientX: number) => new MouseEvent(type, { bubbles: true, button: 0, clientX });
+const pointer = (type: string, clientX: number) => new MouseEvent(type, { bubbles: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX });
 
 describe('Mac tab strip drop', () => {
   it.each([2, 3])('clears the neighbours’ drag offsets and transition before the tabs reorder, dropping on slot %i', async (slot) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anytimeSubtasks, anytimeTasks, blockTasks, calendarControls, calendarPlace, echoes, googleToggle, monthGrid, monthItems, openingDate, parseClock, planSubtaskOn, rangeTitle, searchScore, sessionSummary, sessionSuggestions, snap15, suggestionLabel, writableCalendars } from './calendar';
+import { anytimeSubtasks, anytimeTasks, blockTasks, calendarControls, calendarPlace, dayFit, echoes, googleToggle, monthGrid, monthItems, openingDate, parseClock, planSubtaskOn, rangeTitle, searchScore, sessionSummary, sessionSuggestions, snap15, suggestionLabel, WEEK_DAY_MIN, weekSpan, weekWindow, writableCalendars } from './calendar';
 import { applyOp, Draft } from './ops';
 import type { Calendar, Connection, ExternalEvent } from './integrations';
 import { Model } from './model';
@@ -230,5 +230,44 @@ describe('the date the calendar opens on', () => {
 
   it('goes back to today once a new day starts', () => {
     expect(openingDate({ at: '2026-12-07', on: '2026-11-25' }, '2026-11-26', '2026-11-26')).toBe('2026-11-26');
+  });
+});
+
+describe('a Month day that is too short for its items', () => {
+  it('shows every item when they fit, and "N more" on the last row when they do not', () => {
+    expect(dayFit(150, 3)).toEqual({ shown: 3, more: 0, beside: false });
+    expect(dayFit(150, 9)).toEqual({ shown: 4, more: 5, beside: false });
+    expect(dayFit(80, 5)).toEqual({ shown: 1, more: 4, beside: false });
+  });
+
+  it('puts "+N" beside the date when one row or none fits, so a day with items never looks empty', () => {
+    expect(dayFit(60, 3)).toEqual({ shown: 1, more: 2, beside: true });
+    expect(dayFit(44, 3)).toEqual({ shown: 0, more: 3, beside: true });
+    expect(dayFit(20, 1)).toEqual({ shown: 0, more: 1, beside: true });
+    expect(dayFit(20, 0)).toEqual({ shown: 0, more: 0, beside: false });
+  });
+});
+
+describe('a week too narrow for seven readable days', () => {
+  it('shows all seven while each column gets WEEK_DAY_MIN, then as many as fit, never fewer than three', () => {
+    expect(weekSpan(7 * WEEK_DAY_MIN)).toBe(7);
+    expect(weekSpan(1400)).toBe(7);
+    expect(weekSpan(7 * WEEK_DAY_MIN - 1)).toBe(6);
+    expect(weekSpan(5 * WEEK_DAY_MIN + 4)).toBe(5);
+    expect(weekSpan(120)).toBe(3);
+  });
+
+  it('keeps the anchored day in view, starting a day before it, inside the week', () => {
+    const week = [0, 1, 2, 3, 4, 5, 6];
+    expect(weekWindow(week, 2, 7)).toEqual(week);
+    expect(weekWindow(week, 0, 4)).toEqual([0, 1, 2, 3]);
+    expect(weekWindow(week, 2, 4)).toEqual([1, 2, 3, 4]);
+    expect(weekWindow(week, 6, 4)).toEqual([3, 4, 5, 6]);
+  });
+
+  it('walks the whole week when paged by the days it shows', () => {
+    const shown: number[] = [];
+    for (let at = 0; at < 7; at += 4) shown.push(...weekWindow([0, 1, 2, 3, 4, 5, 6], at, 4));
+    expect(new Set(shown)).toEqual(new Set([0, 1, 2, 3, 4, 5, 6]));
   });
 });

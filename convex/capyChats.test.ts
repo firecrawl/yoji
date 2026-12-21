@@ -50,6 +50,20 @@ describe('Capy chats (new agents panel)', () => {
     expect(await t.query(api.capyChats.list, {})).toMatchObject([{ id: 'jam_chat', title: 'Cut the launch reel', status: 'working', line: 'Cut a 6s loop from the launch film' }]);
   });
 
+  it('keeps the model a chat started on as its own pick, so its next message stays on it', async () => {
+    const t = await capyTest();
+    capy();
+    await t.action(api.capyChats.start, { requestId: 'yoji-3', text: 'Cut a loop', model: opus });
+    expect((await t.query(api.capyModels.defaults, {})).chats).toEqual({ jam_chat: opus });
+  });
+
+  it('keeps no pick for a chat started without one', async () => {
+    const t = await capyTest();
+    capy();
+    await t.action(api.capyChats.start, { requestId: 'yoji-4', text: 'hi' });
+    expect((await t.query(api.capyModels.defaults, {})).chats).toBeUndefined();
+  });
+
   it('uses the project picked in Settings', async () => {
     const t = await capyTest();
     const calls = capy();

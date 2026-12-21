@@ -25,6 +25,8 @@ const bridge: YojiBridge = {
   onHidden: (cb) => listen('win:hidden', cb),
   resizeWindow: (height) => ipcRenderer.send('win:resize', height),
   fitFlight: (room) => ipcRenderer.send('win:flight', room),
+  flushStorage: () => ipcRenderer.send('storage:flush'),
+  splitMenu: (state) => ipcRenderer.send('menu:split', state),
   shareUndo: (entries) => ipcRenderer.send('undo:share', entries),
   tasksScope: (scope) => ipcRenderer.send('tray:scope', scope),
   onMedia: (cb) => listen<MediaEvent>('media', cb),
@@ -71,6 +73,10 @@ const bridge: YojiBridge = {
   restartToUpdate: () => ipcRenderer.send('app:restart'),
   readPdf: (url) => ipcRenderer.invoke('file:pdf', url) as Promise<ArrayBuffer | null>,
   downloadFile: (name, from) => ipcRenderer.invoke('file:download', typeof from === 'string' ? { name, url: from } : { name, data: from }) as Promise<{ path: string; name: string } | { error: string }>,
+  valueTargets: () => ipcRenderer.invoke('values:targets') as ReturnType<NonNullable<YojiBridge['valueTargets']>>,
+  configureValueStore: (fields) => ipcRenderer.invoke('values:configure', fields) as ReturnType<NonNullable<YojiBridge['configureValueStore']>>,
+  signInValueStore: () => ipcRenderer.invoke('values:signIn') as Promise<string | null>,
+  saveValue: (input) => ipcRenderer.invoke('values:save', input) as ReturnType<NonNullable<YojiBridge['saveValue']>>,
 };
 
 // A switch to another account carries the Mac's own display prefs into that account's storage before the page reads it,

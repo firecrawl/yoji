@@ -151,6 +151,8 @@ export default {
   'tasks.toast.tagDeletedFrom': { one: 'Deleted {name} · removed from {count} task', other: 'Deleted {name} · removed from {count} tasks' },
   'tasks.toast.projectCreated': 'Created project {name}',
   'tasks.toast.projectDeleted': 'Deleted {name}',
+  'tasks.toast.projectOffHome': '{name} is hidden from Home and Calendar',
+  'tasks.toast.projectOnHome': '{name} shows in Home and Calendar',
   'tasks.toast.projectDeletedKept': { one: 'Deleted {name} · {count} task kept', other: 'Deleted {name} · {count} tasks kept' },
   'tasks.rename': 'Rename',
   'tasks.filter.by': 'Filter by…',
@@ -595,6 +597,8 @@ export default {
   'tasks.project.deleteBodyN': { one: 'Its {count} task moves to another project.', other: 'Its {count} tasks move to another project.' },
   'tasks.project.color': 'Color',
   'tasks.project.noIcons': 'No icons match',
+  'tasks.project.showHome': 'Show in Home and Calendar',
+  'tasks.project.showHomeHint': 'When this is off, the project’s tasks stay out of Home and the Calendar. They still show in Tasks and in the project.',
 
   'tasks.display.manual': 'Manual',
   'tasks.display.lines': { one: '{count} line', other: '{count} lines' },

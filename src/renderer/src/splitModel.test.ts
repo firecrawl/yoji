@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { clampRatio, DIVIDER, dropTab, followTabs, PANE_MIN_H, PANE_MIN_W, paneToward, partnerOf, ratioAt, restoreSplit, splitMin, splitRoom, splitShown, unsplit, zoneAt, zoneRect, type SplitState } from './splitModel';
+import { clampRatio, DIVIDER, dropTab, followTabs, isLeaveSplitKey, leaveSplit, PANE_MIN_H, PANE_MIN_W, paneMin, paneToward, partnerOf, ratioAt, restoreSplit, splitMin, splitRoom, splitShown, unsplit, zoneAt, zoneRect, type SplitState } from './splitModel';
 
 vi.mock('./integrationsData', () => ({}));
 vi.mock('./agentsUi', () => ({}));
 vi.mock('./Captains', () => ({}));
-const { FLIGHT_CHAT_MIN, flightRoom } = await import('./InFlight');
+const { FLIGHT_CHAT_MIN, flightRoom, flightView } = await import('./InFlight');
 
 const both = { row: true, column: true };
 const pair: SplitState = { a: 'tasks', b: 'agents', axis: 'row', ratio: 0.5 };
@@ -20,6 +20,38 @@ describe('a Settings tab in the split', () => {
     expect(followTabs(dropped!.split, strip, ['tasks', 'agents'])).toBeNull();
     expect(splitShown(pair, 'settings', strip, both)).toBe(false);
     expect(unsplit(dropped!.split, 'settings')).toEqual({ split: null, active: 'tasks' });
+  });
+});
+
+describe('leaving the split with both tabs open', () => {
+  it('takes a named tab out: the other pane fills the view when the focused one leaves, and focus stays when the other leaves', () => {
+    expect(leaveSplit(pair, true, 'tasks', 'tasks')).toEqual({ split: null, active: 'agents' });
+    expect(leaveSplit(pair, true, 'tasks', 'agents')).toEqual({ split: null, active: 'tasks' });
+  });
+
+  it('without a name, takes out the pane beside the focused one', () => {
+    expect(leaveSplit(pair, true, 'tasks')).toEqual({ split: null, active: 'tasks' });
+    expect(leaveSplit(pair, true, 'agents')).toEqual({ split: null, active: 'agents' });
+  });
+
+  it('ends a split that is off screen when one of its tabs is named, and leaves the view on the tab it shows', () => {
+    expect(leaveSplit(pair, false, 'cal', 'agents')).toEqual({ split: null, active: 'cal' });
+    expect(leaveSplit(pair, false, 'cal')).toBeNull();
+  });
+
+  it('does nothing with no split, or for a tab that is not in it', () => {
+    expect(leaveSplit(null, false, 'tasks', 'tasks')).toBeNull();
+    expect(leaveSplit(pair, true, 'tasks', 'cal')).toBeNull();
+  });
+
+  it('answers to Option-Command-Backslash by the key, not the character, so AltGr text never ends it', () => {
+    const key = { code: 'Backslash', metaKey: true, ctrlKey: false, altKey: true, shiftKey: false, repeat: false };
+    expect(isLeaveSplitKey(key)).toBe(true);
+    expect(isLeaveSplitKey({ ...key, metaKey: false, ctrlKey: true })).toBe(true);
+    expect(isLeaveSplitKey({ ...key, altKey: false })).toBe(false);
+    expect(isLeaveSplitKey({ ...key, shiftKey: true })).toBe(false);
+    expect(isLeaveSplitKey({ ...key, repeat: true })).toBe(false);
+    expect(isLeaveSplitKey({ ...key, code: 'Minus' })).toBe(false);
   });
 });
 
@@ -72,6 +104,44 @@ describe('divider', () => {
   });
 });
 
+describe('each page keeps its own minimum in a pane', () => {
+  const calChat = ['cal', 'chat:capy:one'] as const, homeCal = ['home', 'cal'] as const;
+
+  it('gives Calendar room for its seven columns and header, and Home a whole row of tiles, wherever it sits', () => {
+    expect(paneMin('cal', 'row')).toBe(560);
+    expect(paneMin('cal~2', 'row')).toBe(560);
+    expect(paneMin('cal', 'column')).toBe(360);
+    expect(paneMin('home', 'row')).toBe(PANE_MIN_W);
+    expect(paneMin('home', 'column')).toBe(320);
+    expect(paneMin('chat:capy:one', 'row')).toBe(PANE_MIN_W);
+    expect(paneMin('tasks', 'column')).toBe(PANE_MIN_H);
+    expect(paneMin('inbox', 'row')).toBe(622);
+    expect(paneMin('agents', 'row')).toBe(622);
+    expect(paneMin('agents', 'column')).toBe(PANE_MIN_H);
+  });
+
+  it('stops the divider at the minimum of the pane on each side', () => {
+    expect(clampRatio(0.01, 1001, 'row', calChat)).toBeCloseTo(560 / 1000);
+    expect(clampRatio(0.99, 1001, 'row', calChat)).toBeCloseTo(1 - PANE_MIN_W / 1000);
+    expect(clampRatio(0.01, 1001, 'row', ['chat:capy:one', 'cal'])).toBeCloseTo(PANE_MIN_W / 1000);
+    expect(clampRatio(0.99, 1001, 'row', ['chat:capy:one', 'cal'])).toBeCloseTo(1 - 560 / 1000);
+    expect(ratioAt(-50, 1001, 'row', calChat)).toBeCloseTo(0.56);
+    expect(clampRatio(0.01, 801, 'column', homeCal)).toBeCloseTo(320 / 800);
+    expect(clampRatio(0.99, 801, 'column', homeCal)).toBeCloseTo(1 - 360 / 800);
+  });
+
+  it('shows a pair only when the view fits both minimums, and falls back to the focused tab otherwise', () => {
+    expect(splitMin('row', calChat)).toBe(560 + PANE_MIN_W + DIVIDER);
+    expect(splitRoom(920, 800, calChat).row).toBe(false);
+    expect(splitRoom(921, 800, calChat).row).toBe(true);
+    expect(splitRoom(1200, 680, homeCal).column).toBe(false);
+    expect(splitRoom(1200, 681, homeCal).column).toBe(true);
+    const pair: SplitState = { a: 'cal', b: 'chat:capy:one', axis: 'row', ratio: 0.5 };
+    expect(splitShown(pair, 'cal', ['cal', 'chat:capy:one'], splitRoom(800, 800, calChat))).toBe(false);
+    expect(splitShown(pair, 'cal', ['cal', 'chat:capy:one'], splitRoom(800, 800))).toBe(true);
+  });
+});
+
 describe('drop zones', () => {
   it('splits side by side by the nearer half', () => {
     expect(zoneAt(1000, 800, 100, 400, both)).toBe('left');
@@ -121,7 +191,24 @@ describe('dropping a tab', () => {
   });
 
   it('replaces the pane that is not focused with a third tab', () => {
-    expect(dropTab({ ...pair, ratio: 0.7 }, true, tabs, 'agents', 'cal', 'left')).toEqual({ split: { a: 'cal', b: 'agents', axis: 'row', ratio: 0.5 }, active: 'cal' });
+    expect(dropTab({ ...pair, ratio: 0.7 }, true, tabs, 'agents', 'cal', 'left')).toEqual({ split: { a: 'cal', b: 'agents', axis: 'row', ratio: 0.5 }, active: 'cal', replaced: 'tasks' });
+  });
+
+  it('names the pane a third tab replaces, on every side, so the preview can show it', () => {
+    for (const zone of ['left', 'right', 'top', 'bottom'] as const) {
+      expect(dropTab(pair, true, tabs, 'tasks', 'cal', zone)?.replaced).toBe('agents');
+      expect(dropTab(pair, true, tabs, 'agents', 'cal', zone)?.replaced).toBe('tasks');
+    }
+    const onFocused = dropTab(pair, true, tabs, 'tasks', 'cal', 'left')!;
+    expect(onFocused.split).toEqual({ a: 'cal', b: 'tasks', axis: 'row', ratio: 0.5 });
+    expect(partnerOf(onFocused.split, 'cal')).toBe('tasks');
+  });
+
+  it('replaces nothing when a pane moves, or when the split is not on screen', () => {
+    expect(dropTab(pair, true, tabs, 'tasks', 'agents', 'left')).not.toHaveProperty('replaced');
+    expect(dropTab(pair, true, tabs, 'tasks', 'tasks', 'bottom')).not.toHaveProperty('replaced');
+    expect(dropTab(pair, false, tabs, 'inbox', 'cal', 'left')).not.toHaveProperty('replaced');
+    expect(dropTab(null, false, tabs, 'tasks', 'cal', 'right')).not.toHaveProperty('replaced');
   });
 
   it('starts a new split from the active tab when the stored one is not showing', () => {
@@ -185,6 +272,24 @@ describe('In flight beside a split', () => {
   it('keeps the window wide enough for both panes at their minimum while In flight is open', () => {
     const win = 1440, view = win - 236 - DOCK;
     expect(flightRoom(win, view, false, splitMin('row'))).toEqual({ min: 236 + DOCK + splitMin('row'), want: 236 + DOCK + splitMin('row') });
+  });
+
+  it('holds each pane at its own page minimum, so Calendar or Inbox beside a chat keeps its columns', () => {
+    const pane = (tab: string) => ({ dataset: { tab } });
+    const split = (a: string, b: string, axis = 'row') => ({
+      classList: { contains: (c: string) => c === `split-${axis}` },
+      querySelector: (s: string) => (s === ':scope > .split-pane.a' ? pane(a) : s === ':scope > .split-pane.b' ? pane(b) : null),
+    });
+    const panel = (s: ReturnType<typeof split>) => ({ querySelector: (q: string) => (q === '.split.on' ? s : null) }) as unknown as HTMLElement;
+    expect(flightView(panel(split('cal', 'chat:capy:one'))).floor).toBe(560 + PANE_MIN_W + DIVIDER);
+    expect(flightView(panel(split('chat:capy:one', 'inbox'))).floor).toBe(PANE_MIN_W + 622 + DIVIDER);
+    expect(flightView(panel(split('tasks', 'agents', 'column'))).floor).toBeUndefined();
+  });
+
+  it('keeps Calendar at its pane minimum beside In flight without a split', () => {
+    const cal = { tag: 'cal' };
+    const single = { querySelector: (q: string) => (q === '.split-pane.live > .view.calv' ? cal : null) } as unknown as HTMLElement;
+    expect(flightView(single)).toEqual({ el: cal, list: false, floor: 560 });
   });
 
   it('asks for no more than a single view does when the split is stacked', () => {

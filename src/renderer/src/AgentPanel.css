@@ -18,12 +18,12 @@
 /* The view beside it keeps a usable width: a chat's 420 (FLIGHT_CHAT_MIN), or a list and the chat beside it at their
    floors (LIST_MIN + PANE_MIN); the window grows to make that room (useFlightRoom) as far as the screen allows. */
 .cards:has(>.ya-col)>.panel{min-width:min(422px,calc(100% - 336px))}
-.cards:has(>.ya-col):has(>.panel>.views>.view>.ibx-body>.ibx-list)>.panel{min-width:min(622px,calc(100% - 336px))}
+.cards:has(>.ya-col):has(>.panel>.views>.split:not(.on)>.split-pane.live>.view>.ibx-body>.ibx-list)>.panel{min-width:min(622px,calc(100% - 336px))}
 .cards:has(>.ya-col):has(>.flight)>.panel{min-width:min(422px,calc(100% - 584px))}
-.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.view>.ibx-body>.ibx-list)>.panel{min-width:min(622px,calc(100% - 584px))}
+.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.split:not(.on)>.split-pane.live>.view>.ibx-body>.ibx-list)>.panel{min-width:min(622px,calc(100% - 584px))}
 /* A task page keeps TASK_MIN (taskLayout.ts): this column gives way to 320 first, then In flight to 240 (InFlight.css). */
-.cards:has(>.ya-col):has(>.panel>.views>.view.tp)>.panel{min-width:min(522px,calc(100% - 336px))}
-.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.view.tp)>.panel{min-width:min(522px,calc(100% - 584px))}
+.cards:has(>.ya-col):has(>.panel>.views>.split:not(.on)>.split-pane.live>.view.tp)>.panel{min-width:min(522px,calc(100% - 336px))}
+.cards:has(>.ya-col):has(>.flight):has(>.panel>.views>.split:not(.on)>.split-pane.live>.view.tp)>.panel{min-width:min(522px,calc(100% - 584px))}
 .ya-ph{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 14px;border-bottom:1px solid var(--b1);font-weight:600;font-size:13px;-webkit-app-region:no-drag}
 .ya-ph .ttl{min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ya-ph .sp,.ya-ch .sp{flex:1}
@@ -224,9 +224,7 @@
 .ya-sug:hover .k,.ya-sug:focus-visible .k{opacity:1}
 .ya-sug:active{background:var(--sec);transform:scale(.99)}
 .ya-jumpwrap{position:sticky;bottom:0;height:0;display:flex;justify-content:center;pointer-events:none}
-.ya-jump{pointer-events:auto;position:absolute;bottom:4px;display:flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:14px;background:var(--popover);box-shadow:0 0 0 1px var(--b2),var(--sh-pop);font:500 12px var(--sans);color:var(--text-2);white-space:nowrap;animation:ya-in var(--dur-slow) var(--ease-standard) both}
-.ya-jump:hover{color:var(--text)}
-.ya-jump:active{transform:scale(.97)}
+.ya-jump{pointer-events:auto;position:absolute;bottom:4px;transform-origin:50% 100%;display:flex;padding:0;border:0;background:none;font:500 12px var(--sans);color:var(--text);white-space:nowrap}
 /* The composer is the Agents chats' (ibx-reply cap-reply-beta): the text on top, then a row with the context chip and the
    mic, which turns into Send once you type (Stop while it works). The model is Settings → Models' yoji Agent model. */
 .ya-panel>.ya-comp{max-width:none;margin:0 12px 12px;cursor:text}
@@ -289,7 +287,7 @@
 .ya-chat:is(:hover,:focus-visible){max-width:138px}
 .ya-chat:is(:hover,:focus-visible) .x{width:18px;margin:0 -4px 0 -2px;opacity:1}
 .ya-chat .x:hover{background:var(--sec-h);color:var(--text)}
-@media (prefers-reduced-motion:reduce){.ya-panel{animation:none}.ya-you.fresh,.ya-youfiles.fresh,.ya-msg.fresh .ya-card,.ya-msg.fresh .ya-error,.ya-msg.fresh .ya-acts,.ya-jump{animation:ya-fade var(--dur-fast) linear both}.ya-st.fresh{animation:ya-fade var(--dur-fast) linear both}.ya-wk-body{transition:opacity var(--dur-fast) linear}.ya-sum .chev{transition:none}.ya-text.reveal{-webkit-mask-image:none;mask-image:none;animation:ya-fade var(--dur-base) linear both}:is(.ya-ib,.ya-btn,.ya-sum,.ya-sug,.ya-jump,.ya-acts button,.ya-ctx .x):active{transform:none}.ya-chat,.ya-chat .x{transition:none}.ya-spin{animation-duration:2.4s}.ya-mk.live .c{animation:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.ya-panel{animation:none}.ya-you.fresh,.ya-youfiles.fresh,.ya-msg.fresh .ya-card,.ya-msg.fresh .ya-error,.ya-msg.fresh .ya-acts{animation:ya-fade var(--dur-fast) linear both}.ya-st.fresh{animation:ya-fade var(--dur-fast) linear both}.ya-wk-body{transition:opacity var(--dur-fast) linear}.ya-sum .chev{transition:none}.ya-text.reveal{-webkit-mask-image:none;mask-image:none;animation:ya-fade var(--dur-base) linear both}:is(.ya-ib,.ya-btn,.ya-sum,.ya-sug,.ya-acts button,.ya-ctx .x):active{transform:none}.ya-chat,.ya-chat .x{transition:none}.ya-spin{animation-duration:2.4s}.ya-mk.live .c{animation:none;opacity:1}}
 .ya-start .ya-connect{margin-top:14px}
 /* Applied: the standing instructions and skills a reply ran with, as one quiet line that opens to the list. */
 .ya-ap{display:flex;flex-direction:column;align-items:flex-start;margin-top:-4px}

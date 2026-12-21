@@ -5,7 +5,7 @@ import type { AgentAdapter, AgentCapabilities, AgentConn, AgentEvent, AgentThrea
 import type { CapyAsk } from '../../src/shared/captains';
 import { CAPY_WEB } from '../../src/shared/config';
 import type { CapyServer } from '../../src/shared/capyServer';
-import { UPLOAD_MAX, uploadType } from '../../src/shared/uploads';
+import { CAPY_SEND_MAX, uploadType } from '../../src/shared/uploads';
 import { capyApi } from '../config';
 import { fetchText, MB } from '../net';
 import { ProviderError } from '../providers/shared';
@@ -149,12 +149,15 @@ export const capyAdapter: AgentAdapter<CapyConfig> = {
     return { events: page.items.map(toEvent).filter((e) => e !== null), ...(page.beforeCursor ? { before: page.beforeCursor } : {}) };
   },
 
-  /** A working Captain reads the message at its next step instead of being cut off ('steer'). */
+  /**
+   * A working Captain reads the message at its next step instead of being cut off ('steer'). Capy answers with the
+   * message's id, and a retry under the same clientKey posts nothing new and answers the first send's id (`deduped`).
+   */
   async send(conn, threadId, { text, files = [], clientKey, model }) {
     if (!text.trim() && !files.length) throw new ConvexError('Write something first');
-    if (files.length > UPLOAD_MAX) throw new ConvexError(`Attach at most ${UPLOAD_MAX} files`);
-    await capyRequest(conn, `/threads/${threadId}/message`, { method: 'POST', body: JSON.stringify({ text: text.trim(), delivery: 'steer', clientKey: clientKey.slice(0, 64), ...(files.length ? { files } : {}), ...(model ? { model } : {}) }) });
-    return { kind: 'sent' };
+    if (files.length > CAPY_SEND_MAX) throw new ConvexError(`Attach at most ${CAPY_SEND_MAX} files`);
+    const r = await capyRequest<{ id?: unknown; deduped?: unknown } | null>(conn, `/threads/${threadId}/message`, { method: 'POST', body: JSON.stringify({ text: text.trim(), delivery: 'steer', clientKey: clientKey.slice(0, 64), ...(files.length ? { files } : {}), ...(model ? { model } : {}) }) });
+    return typeof r?.id === 'string' && r.id ? { kind: 'sent', receipt: { messageId: r.id, deduped: r.deduped === true } } : { kind: 'sent' };
   },
 
   /** Reserves one attachment (POST /files); the app PUTs the bytes straight to the returned URL. */

@@ -154,6 +154,8 @@ export default {
   'tasks.toast.tagDeletedFrom': { other: '{name}を削除しました · {count}件のタスクから外しました' },
   'tasks.toast.projectCreated': 'プロジェクト{name}を作成しました',
   'tasks.toast.projectDeleted': '{name}を削除しました',
+  'tasks.toast.projectOffHome': '{name}をホームとカレンダーで非表示にしました',
+  'tasks.toast.projectOnHome': '{name}をホームとカレンダーに表示します',
   'tasks.toast.projectDeletedKept': { other: '{name}を削除しました · {count}件のタスクは残ります' },
   'tasks.rename': '名前を変更',
   'tasks.filter.by': '絞り込み…',
@@ -598,6 +600,8 @@ export default {
   'tasks.project.deleteBodyN': { other: '{count}件のタスクは別のプロジェクトに移ります。' },
   'tasks.project.color': '色',
   'tasks.project.noIcons': '一致するアイコンはありません',
+  'tasks.project.showHome': 'ホームとカレンダーに表示',
+  'tasks.project.showHomeHint': 'オフにすると、このプロジェクトのタスクはホームとカレンダーに表示されません。タスクとプロジェクトには引き続き表示されます。',
 
   'tasks.display.manual': '手動',
   'tasks.display.lines': { other: '{count}行' },

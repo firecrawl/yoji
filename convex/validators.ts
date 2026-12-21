@@ -116,6 +116,8 @@ export const projectFields = {
   createdAt: v.number(),
   /** A PROJECT_ICONS key; without one the project shows the default glyph. */
   icon: v.optional(v.string()),
+  /** False keeps the project's tasks off Home and the Calendar; they stay in Tasks and the project. Unset is shown. */
+  homeAndCalendar: v.optional(v.boolean()),
 };
 
 export const tagFields = { name: v.string(), color: v.string(), order: v.number() };

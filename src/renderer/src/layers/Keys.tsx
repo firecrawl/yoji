@@ -51,6 +51,7 @@ export function Keys(): ReactElement {
             [t('shell.keys.goDocs'), K('D')],
             [t('shell.keys.listBoard'), K('⌘', 'B')],
             [t('shell.keys.sidebar'), K('⌘', '\\')],
+            [t('shell.keys.exitSplit'), K('⌥', '⌘', '\\')],
             [t('shell.keys.flight'), K('F')],
             [t('shell.keys.filter'), K('⇧', 'F')],
             [t('shell.undo'), K('⌘', 'Z')],
@@ -68,6 +69,7 @@ export function Keys(): ReactElement {
                 {K('K')}
               </Fragment>,
             ],
+            [t('shell.keys.hoverRow'), note(t('shell.keys.hoverRowNote'))],
             [t('shell.keys.status'), K('S')],
             [t('shell.keys.priority'), K('P')],
             [t('shell.keys.tags'), K('L')],

@@ -14,7 +14,7 @@ import { rangeTo, toggleRow } from '../../shared/selection';
 import { finished, nudgedSubtask, rankAt, subtaskStatus, taskProgress } from '../../shared/tasksModel';
 import { todayKey } from '../../shared/time';
 import { idOf, STATUS_KEY, type Task } from '../../shared/types';
-import { openPropCard, pick, pickSubtaskDate, pickSubtaskOwner, pickSubtaskStatus, subtaskOwnerMenu, subtaskStatusMenu, type PickKind } from './actions';
+import { openPropCard, pick, pickSubtaskDate, pickSubtaskOwner, pickSubtaskStatus, subtaskDateMenu, subtaskOwnerMenu, subtaskStatusMenu, type PickKind } from './actions';
 import { BulkBar } from './BulkBar';
 import { act, getModel, useModel } from './data';
 import { DatePicker } from './DatePicker';
@@ -458,6 +458,7 @@ export function TaskSubtasks({ task, canAdd = true }: { task: Task; canAdd?: boo
                   value={it.date ?? ''}
                   tone={it.date && !it.done ? dateTone(it.date, today) : ''}
                   onChange={(v) => setSubtaskDate(id, i, v)}
+                  onOpen={(el) => openPropCard(el, 'when', () => subtaskDateMenu(id, i))}
                 />
                 <button
                   type="button"

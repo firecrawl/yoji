@@ -11,6 +11,7 @@ import { keyCap } from '../platform';
 import type { MenuItem, Picker } from '../store';
 import { placeBelow, placeSubmenu, placeUnder, SubmenuIntent, type Box, type Side } from './submenuIntent';
 import { useT } from '../../../shared/i18n/react';
+import { useMonthGrid } from '../MonthGrid';
 
 export const inSubmenu = (target: EventTarget | null): boolean => !!(target as Element | null)?.closest?.('[data-submenu]');
 
@@ -184,8 +185,9 @@ export function SubmenuCard({ picker, focus, anchor, onPlace, onEnter, onBack, o
     list.current?.querySelector('.opt.on')?.scrollIntoView?.({ block: 'nearest' });
   }, [idx, q]);
 
+  const items: MenuItem[] = spec ? numbered('items' in spec ? spec.items(q.trim()) : [], 'items' in spec && !!spec.numbers && !q) : [];
+  const grid = useMonthGrid(spec && 'items' in spec ? spec.calendar : undefined, q.trim(), { back: () => undefined, done: onDone });
   if (!spec) return null;
-  const items: MenuItem[] = numbered('items' in spec ? spec.items(q.trim()) : [], 'items' in spec && !!spec.numbers && !q);
   const at = Math.min(idx, items.length - 1);
   const multi = 'items' in spec && !!spec.multi;
   const bare = 'items' in spec && !!spec.bare;
@@ -212,7 +214,9 @@ export function SubmenuCard({ picker, focus, anchor, onPlace, onEnter, onBack, o
   const onKey = (e: ReactKeyboardEvent) => {
     const k = e.key, menu = 'items' in spec ? spec : null;
     const letter = (o: MenuItem) => letterOf(o) === k.toLowerCase();
-    if (k === 'ArrowDown') step(1);
+    if (grid.key(e)) return stop(e);
+    if (k === 'ArrowDown' && menu?.calendar && at >= items.length - 1) grid.enter();
+    else if (k === 'ArrowDown') step(1);
     else if (k === 'ArrowUp') step(-1);
     else if (k === 'Enter') choose(Math.max(0, at));
     else if (k === 'Escape' || (k === 'ArrowLeft' && !q && !head)) onBack();
@@ -220,6 +224,9 @@ export function SubmenuCard({ picker, focus, anchor, onPlace, onEnter, onBack, o
     else if (bare && !q && plain(e) && (!head || hitsOf(k.toLowerCase()).length)) jump(k.toLowerCase());
     else if (menu?.letters && !q && /^[a-z]$/i.test(k) && !e.metaKey && !e.ctrlKey && items.some(letter)) choose(items.findIndex(letter));
     else if (k !== 'Tab') return;
+    stop(e);
+  };
+  const stop = (e: ReactKeyboardEvent) => {
     e.preventDefault();
     e.stopPropagation();
     e.nativeEvent.stopImmediatePropagation();
@@ -245,7 +252,7 @@ export function SubmenuCard({ picker, focus, anchor, onPlace, onEnter, onBack, o
     if (o.sec && o.sec !== last) rows.push(<div className="sec" key={`s-${i}`}>{o.sec}</div>);
     last = o.sec;
     rows.push(
-      <div key={i} role={multi ? 'menuitemcheckbox' : 'menuitemradio'} aria-checked={multi ? !!o.checked : !!o.current} className={`opt ${i === at ? 'on' : ''} ${head && !multi && o.current ? 'cur' : ''}`} style={o.indent ? { paddingLeft: 10 + o.indent * 14 } : undefined} onMouseMove={() => i !== at && setIdx(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(i)}>
+      <div key={i} role={multi ? 'menuitemcheckbox' : 'menuitemradio'} aria-checked={multi ? !!o.checked : !!o.current} className={`opt ${i === at && !grid.on ? 'on' : ''} ${head && !multi && o.current ? 'cur' : ''}`} style={o.indent ? { paddingLeft: 10 + o.indent * 14 } : undefined} onMouseMove={(e) => (grid.leave(e), i !== at && setIdx(i))} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(i)}>
         {o.icon ? <span className="ci">{o.icon}</span> : null}
         <span className="lab">{o.node ?? o.label}</span>
         {o.sub ? <span className="sub">{o.sub}</span> : null}
@@ -296,6 +303,7 @@ export function SubmenuCard({ picker, focus, anchor, onPlace, onEnter, onBack, o
           ) : none ? (
             <div className="ctx-none">{none}</div>
           ) : null}
+          {grid.view}
         </>
       ) : (
         <div className="ctx-none">{spec.note}</div>
