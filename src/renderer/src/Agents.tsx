@@ -184,9 +184,9 @@ export function useTabChats(): TabChat[] {
     ...(captains ?? []).map((c): TabChat => ({
       key: `capy:${c.id}`,
       title: c.name,
-      icon: <span className="ag-av cap-face" style={{ width: 16, height: 16, background: c.color, fontSize: 9 }}>{'image' in c.avatar ? <img src={c.avatar.image} alt="" draggable={false} /> : c.avatar.emoji}</span>,
+      icon: <span className="ag-av cap-face" style={{ width: 14, height: 14, background: c.color, fontSize: 8 }}>{'image' in c.avatar ? <img src={c.avatar.image} alt="" draggable={false} /> : c.avatar.emoji}</span>,
     })),
-    ...chats.map((c): TabChat => ({ key: c.key, title: c.title, icon: <span className="ag-av"><img src={canvasFace.avatar} width={16} height={16} alt="" draggable={false} /></span> })),
+    ...chats.map((c): TabChat => ({ key: c.key, title: c.title, icon: <span className="ag-av"><img src={canvasFace.avatar} width={14} height={14} alt="" draggable={false} /></span> })),
   ];
 }
 

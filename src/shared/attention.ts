@@ -24,7 +24,7 @@ export interface Attention {
   badge: number;
 }
 
-type Row = Pick<InboxItem, 'provider' | 'kind' | 'read' | 'archived' | typeof CANVAS>;
+type Row = Pick<InboxItem, 'provider' | 'kind' | 'read' | 'archived' | 'context' | typeof CANVAS>;
 
 /** `inbox` is the Inbox's rows, `canvas` every agent turn (agents:list), `captains` the Captains with yoji's cleared flags, `plain` the plain chats (plainChats:list). */
 export function attention(inbox: readonly Row[], canvas: readonly InboxItem[], captains: readonly Captain[], plain: readonly PlainState[] = []): Attention {

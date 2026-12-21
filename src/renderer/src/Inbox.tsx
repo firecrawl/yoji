@@ -10,7 +10,7 @@ import { idOf } from '../../shared/types';
 import { openQuick, openTaskPanel } from './actions';
 import { getModel, pushUndoStep, useModel } from './data';
 import { I, useFaceSource } from './icons';
-import { dueLabel, filterInbox, inThread, integrationError, isNewInThread, mentionable, mentionRuns, sentVia, neighbor, slackTs, openExternal, aiTaskDraft, threadBaseline, relativeTime, rowContext, titleRepeatsBody, useArchivedFrom, useInbox, useIntegrations, type CanvasAsk, type CanvasMedia, type InboxFilter, type InboxItem, type InboxView, type IntegrationsSource, type Mention, type Person, type Reaction, type ThreadMessage } from './integrationsData';
+import { dueLabel, filterInbox, inThread, integrationError, isNewInThread, mentionable, mentionRuns, sentVia, neighbor, slackTs, openExternal, aiTaskDraft, threadBaseline, blankMessage, reactionsInThread, relativeTime, rowContext, titleRepeatsBody, useArchivedFrom, useInbox, useIntegrations, type CanvasAsk, type CanvasMedia, type InboxFilter, type InboxItem, type InboxView, type IntegrationsSource, type Mention, type Person, type Reaction, type ThreadMessage } from './integrationsData';
 import { customParts, emojiChar, emojify, pickerSections, searchEmoji } from '../../shared/emoji';
 import { previewText, quoteRuns, slackLinkLabels } from '../../shared/markdown';
 import { shownRow } from '../../shared/shownRow';
@@ -860,6 +860,8 @@ function Preview({ item, source, actions, later, onScrollRead }: { item: InboxIt
   const rows = thread ?? (slackSends.length ? [itemMessage(item)] : null);
   const sendOf = new Map<ThreadMessage, { key: string; m: OutgoingMessage }>(slackSends.map((s) => [s.m, s]));
   const when = new Date(item.createdAt);
+  /** A reaction row whose reactions show as chips on their message below: no separate "reacted" header above it. */
+  const onMessage = reactionsInThread(item, thread);
   return (
     <article className="ibx-pane" aria-label={item.title}>
       <div className="ibx-ph">
@@ -914,14 +916,16 @@ function Preview({ item, source, actions, later, onScrollRead }: { item: InboxIt
         onTouchMove={(e) => inDoc(e) && e.touches[0] && byHand.touchMove(e.touches[0].clientY)}
       >
         {titleRepeatsBody(item) || item.kind === 'working' ? null : <h1>{item.title}</h1>}
-        <div className="ibx-by">
-          <Avatar item={item} size={20} badge={false} />
-          <b>{item.author}</b>
-          <span>
-            {t(KIND[item.kind])} · {formatDate(when, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...hourOpt() })}
-          </span>
-        </div>
-        {item.reactions?.length ? (
+        {onMessage ? null : (
+          <div className="ibx-by">
+            <Avatar item={item} size={20} badge={false} />
+            <b>{item.author}</b>
+            <span>
+              {t(KIND[item.kind])} · {formatDate(when, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...hourOpt() })}
+            </span>
+          </div>
+        )}
+        {item.reactions?.length && !onMessage ? (
           <div className="ibx-reacts ibx-rxs" aria-label={t('inbox.reactions')}>
             {item.reactions.map((r) => (
               <span key={r.name} className="ibx-react" {...tipOn(undefined, r.name)}>
@@ -962,7 +966,7 @@ function Preview({ item, source, actions, later, onScrollRead }: { item: InboxIt
                       <span title={new Date(Number(m.ts) * 1000).toLocaleString(locale(), hourOpt())}>{relativeTime(Number(m.ts) * 1000, Date.now())}</span>
                       {i === 0 && conversation && item.kind !== 'dm' ? <span className="ibx-tm-tag">{t('inbox.startedThread')}</span> : null}
                     </div>
-                    {editing === m.ts ? editor(m.ts, slackLinkLabels(m.text)) : m.md && !self ? <Markdown className="ibx-cm-t ibx-md" text={emojify(m.text)} plain={(t) => mentions(t, names, loose, custom)} /> : (self && !m.edited ? item.body || m.text : m.text) ? <div className="ibx-cm-t" dir="auto"><Folded text={emojify(self && !m.edited ? item.body || m.text : m.text)} render={(t) => rich(t, names, loose, custom)} />{m.edited ? <span className="ibx-edited"> {t('inbox.edited')}</span> : null}</div> : null}
+                    {editing === m.ts ? editor(m.ts, slackLinkLabels(m.text)) : m.md && !self ? <Markdown className="ibx-cm-t ibx-md" text={emojify(m.text)} plain={(t) => mentions(t, names, loose, custom)} /> : (self && !m.edited ? item.body || m.text : m.text) ? <div className="ibx-cm-t" dir="auto"><Folded text={emojify(self && !m.edited ? item.body || m.text : m.text)} render={(t) => rich(t, names, loose, custom)} />{m.edited ? <span className="ibx-edited"> {t('inbox.edited')}</span> : null}</div> : blankMessage(m) ? <div className="ibx-cm-t ibx-blank">{t('inbox.noText')}</div> : null}
                     {m.edited && m.md && !self && editing !== m.ts ? <span className="ibx-edited">{t('inbox.edited')}</span> : null}
                     {imageList(pics)}
                     {videos.length ? (

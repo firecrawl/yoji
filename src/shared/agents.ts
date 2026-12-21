@@ -128,14 +128,21 @@ export const isQueued = (c: Pick<InboxComment, 'queued' | 'createdAt'>, now = Da
 const firstLine = (text: string) => text.split('\n').find((l) => l.trim())?.trim() ?? '';
 const last = <T,>(list: readonly T[]): T | undefined => list[list.length - 1];
 
-/** Whether an Inbox row shows in the Inbox: everything but the agent, and the agent only while a turn needs you. */
-export function inInbox(item: Pick<InboxItem, 'provider' | 'kind' | 'read' | typeof CANVAS>): boolean {
+/**
+ * Whether an Inbox row shows in the Inbox: everything but the agent, and the agent only while a turn needs you. A
+ * reaction in a Slack DM shows only on its message in the DM, so a row sync made for one before that never shows.
+ */
+export function inInbox(item: Pick<InboxItem, 'provider' | 'kind' | 'read' | 'context' | typeof CANVAS>): boolean {
+  if (item.provider === 'slack') return !(item.kind === 'reaction' && DM_CONTEXTS.has(item.context));
   if (item.provider !== CANVAS) return true;
   if (item.kind === 'question') return !item[CANVAS]?.answeredAt;
   return item.kind === 'failed' && !item.read;
 }
 
-type Countable = Pick<InboxItem, 'provider' | 'kind' | 'read' | 'archived' | typeof CANVAS>;
+/** Where a Slack DM or group DM row says it is (slack.ts channelName). */
+const DM_CONTEXTS = new Set(['Direct message', 'Group message']);
+
+type Countable = Pick<InboxItem, 'provider' | 'kind' | 'read' | 'archived' | 'context' | typeof CANVAS>;
 /** What the Inbox badge counts. */
 export const countsUnread = (item: Countable): boolean => !item.read && !item.archived && inInbox(item);
 export const inboxUnread = (items: readonly Countable[]): number => items.filter(countsUnread).length;

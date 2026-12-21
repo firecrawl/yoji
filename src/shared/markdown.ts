@@ -85,7 +85,7 @@ const SLACK_LINK = /<((?:https?|mailto):[^|>\s]+)(?:\|([^>\n]+))?>/g;
 /** Slack's <url|label> links as their label and a bare <url> as the address, for previews, notifications and copied text. */
 export const slackLinkLabels = (text: string): string => text.replace(SLACK_LINK, (_, url: string, label?: string) => label ?? url.replace(/^mailto:/, ''));
 
-const FENCE = /```[^\n]*\n?([\s\S]*?)(?:```|$)/g, HR = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
+const FENCE = /```(?:[\w+#.-]*[ \t]*\n)?([\s\S]*?)(?:```|$)/g, HR = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
 const LEAD = /^\s*(?:#{1,6}\s+|(?:[-*+•◦▪]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)/;
 
 /**
@@ -167,8 +167,20 @@ export function parseMarkdown(src: string, { slack = false }: { slack?: boolean 
     const line = lines[i], trimmed = line.trim();
     if (trimmed.startsWith('```')) {
       flush();
-      const body: string[] = [];
-      while (++i < lines.length && !lines[i].trim().startsWith('```')) body.push(lines[i]);
+      const open = trimmed.slice(3), one = open.length >= 3 && open.endsWith('```');
+      if (one) {
+        out.push({ kind: 'code', text: open.slice(0, -3) });
+        continue;
+      }
+      const body: string[] = slack && open ? [open] : [];
+      while (++i < lines.length && !lines[i].trim().startsWith('```')) {
+        const end = slack ? lines[i].trimEnd() : '';
+        if (end.endsWith('```')) {
+          body.push(end.slice(0, -3));
+          break;
+        }
+        body.push(lines[i]);
+      }
       out.push({ kind: 'code', text: body.join('\n') });
       continue;
     }

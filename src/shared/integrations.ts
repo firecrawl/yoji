@@ -2066,6 +2066,13 @@ export { inThread } from './inboxNotice';
 /** The Slack message ts an item is about (its id ends "<channel>:<ts>", or "<channel>:<ts>:reactions" for reactions to it). */
 export const slackTs = (item: Pick<InboxItem, 'externalId'>): string => item.externalId.replace(/:reactions$/, '').split(':').pop() ?? '';
 
+/** A message with nothing to draw: no text and no files (one yoji can't read, like an app's blocks-only post). */
+export const blankMessage = (m: Pick<ThreadMessage, 'text' | 'files' | 'attachments'>): boolean => !m.text.trim() && !m.files && !m.attachments?.length;
+
+/** Whether a Slack reaction item's reactions already show as chips on its message in the loaded conversation, so the item needn't show them again. */
+export const reactionsInThread = (item: Pick<InboxItem, 'provider' | 'kind' | 'externalId'>, thread: readonly Pick<ThreadMessage, 'ts' | 'reactions'>[] | null): boolean =>
+  item.provider === 'slack' && item.kind === 'reaction' && !!thread?.some((m) => m.ts === slackTs(item) && m.reactions?.length);
+
 /** A model's task draft; `aiDraft` is set when a Claude model wrote it. */
 export interface AiDraft { title: string; notes: string; due?: string; subtasks?: string[]; aiDraft?: 'claude' }
 

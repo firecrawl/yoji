@@ -725,7 +725,7 @@ describe('reactions to your posts', () => {
     expect(await get(t)).toBeNull();
   });
 
-  it('finds reactions on your Slack messages in the threads sync reads and your recent DMs', async () => {
+  it('finds reactions on your Slack channel messages in the threads sync reads, and leaves DM reactions to the DM', async () => {
     env();
     const ts = `${(NOW - 3_600_000) / 1000}.000100`, dmTs = `${(NOW - 1_800_000) / 1000}.000200`;
     mockFetch([
@@ -741,10 +741,7 @@ describe('reactions to your posts', () => {
         expect(url.searchParams.get('ts')).toBe(ts);
         return { ok: true, messages: [{ ts, user: 'U1', text: 'Shipped the hero, thanks <@U2>', reactions: [{ name: '+1', count: 2, users: ['U1', 'U2'] }, { name: 'partyparrot', count: 1, users: ['U3'] }, { name: 'eyes', count: 1, users: ['U1'] }] }] };
       }],
-      [/conversations\.history/, (url) => {
-        expect(url.searchParams.get('channel')).toBe('D1');
-        return { ok: true, messages: [{ ts: dmTs, user: 'U1', text: 'sounds good', reactions: [{ name: 'heart', count: 1, users: ['U2'] }] }] };
-      }],
+      [/conversations\.history/, () => ({ ok: true, messages: [{ ts: dmTs, user: 'U1', text: 'sounds good', reactions: [{ name: 'heart', count: 1, users: ['U2'] }] }] })],
       [/users\.info/, (url) => ({ ok: true, user: { name: url.searchParams.get('user'), profile: { display_name: { U1: 'mara', U2: 'ana', U3: 'ben' }[url.searchParams.get('user')!], image_48: `https://a/${url.searchParams.get('user')}.png` } } })],
     ]);
     const t = convexTest(schema, modules);
@@ -754,21 +751,19 @@ describe('reactions to your posts', () => {
     expect(conn).toMatchObject({ status: 'active', meta: { reactionsAt: NOW } });
     let list = await t.query(api.inbox.list, {});
     expect(list.map((i) => [i.kind, i.externalId, i.read, i.createdAt])).toEqual([
-      ['reaction', `T1:U1:D1:${dmTs}:reactions`, true, Math.round(Number(dmTs) * 1000)],
       ['reaction', `T1:U1:C1:${ts}:reactions`, true, Math.round(Number(ts) * 1000)],
     ]);
-    expect(list[1]).toMatchObject({
+    expect(list[0]).toMatchObject({
       author: 'ben and ana', authorAvatar: 'https://a/U3.png', title: 'Shipped the hero, thanks @ana', context: '#design', url: 'https://x.slack.com/archives/C1/p1',
       reactions: [{ name: '+1', by: [{ name: 'ana', avatar: 'https://a/U2.png' }] }, { name: 'partyparrot', image: 'https://e/pp.gif', by: [{ name: 'ben', avatar: 'https://a/U3.png' }] }],
     });
-    expect(list[0]).toMatchObject({ author: 'ana', context: 'Direct message', reactions: [{ name: 'heart', by: [{ name: 'ana' }] }] });
     expect(calls.filter((c) => c.includes('conversations.replies'))).toHaveLength(1);
-    expect(calls.filter((c) => c.includes('conversations.history'))).toHaveLength(1);
+    expect(calls.filter((c) => c.includes('conversations.history'))).toHaveLength(0);
 
     await t.mutation(api.inbox.archive, { ids: [list[0]!._id], archived: true });
     await t.action(internal.integrations.syncConnection, { id });
     list = await t.query(api.inbox.list, {});
-    expect(list.map((i) => [i.externalId, i.read])).toEqual([[`T1:U1:C1:${ts}:reactions`, true]]);
+    expect(list).toEqual([]);
   });
 
   it('turns likes on your Asana comments and tasks into reactions, rechecking comments from the last 3 days', async () => {

@@ -12,28 +12,31 @@
 @media (prefers-reduced-motion:reduce){.tabs-lights{transition:none}}
 .tabs-scroll{display:flex;align-items:center;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none;flex:0 1 auto;position:relative}
 .tabs-scroll::-webkit-scrollbar{display:none}
-/* Tabs share the strip evenly: up to 232 px each, so a long chat name reads in full on a wide window, narrowing together
-   to 104 px before the strip scrolls. */
-.tabs-tab{display:flex;align-items:center;position:relative;height:28px;width:232px;min-width:104px;flex:0 1 auto;color:var(--text-3);background:var(--section);border-radius:8px;padding-right:4px}
+/* Tabs sit left-aligned at 172 px each however wide the window, so the bar stays light at full width; a long title ends
+   in an ellipsis. Only when they no longer fit do they narrow together, to 104 px, before the strip scrolls. */
+.tabs-tab{display:flex;align-items:center;position:relative;height:26px;width:172px;min-width:104px;flex:0 1 auto;color:var(--text-3);background:var(--section);border-radius:7px;padding-right:4px}
 .tabs-tab:hover{background:var(--tab-h);color:var(--text-2)}
 .tabs-tab.on{background:var(--sec);color:var(--text)}
 :root:not(.pointer) .tabs-tab:has(.tabs-select:focus-visible){box-shadow:var(--focus-ring)}
-.tabs-select{display:flex;align-items:center;gap:7px;min-width:0;height:100%;padding:0 4px 0 9px;text-align:left;flex:1;font-size:12.5px;font-weight:500;border-radius:8px}
+.tabs-select{display:flex;align-items:center;gap:6px;min-width:0;height:100%;padding:0 4px 0 8px;text-align:left;flex:1;font-size:12px;font-weight:500;border-radius:7px}
 .tabs-strip .tabs-select:focus-visible,.tabs-strip .tabs-close:focus-visible{box-shadow:none}
-.tabs-glyph{display:flex;align-items:center;justify-content:center;flex:none;width:16px;color:var(--icon)}
+.tabs-glyph{display:flex;align-items:center;justify-content:center;flex:none;width:14px;color:var(--icon)}
+.tabs-glyph svg{width:13px;height:13px}
 .tabs-tab.on .tabs-glyph{color:var(--text-2)}
 .tabs-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tabs-close{display:grid;place-items:center;flex:none;width:0;height:20px;overflow:hidden;opacity:0;border-radius:6px;color:var(--text-3)}
-.tabs-tab:hover .tabs-close,.tabs-tab.on .tabs-close,.tabs-tab:focus-within .tabs-close{width:20px;opacity:1}
+.tabs-close{display:grid;place-items:center;flex:none;width:0;height:18px;overflow:hidden;opacity:0;border-radius:5px;color:var(--text-3)}
+.tabs-close svg{width:11px;height:11px}
+.tabs-tab:hover .tabs-close,.tabs-tab.on .tabs-close,.tabs-tab:focus-within .tabs-close{width:18px;opacity:1}
 .tabs-close:hover,.tabs-close:focus-visible{background:var(--sec-h);color:var(--text)}
-.tabs-add{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;color:var(--icon)}
+.tabs-add{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:7px;color:var(--icon)}
+.tabs-add svg{width:13px;height:13px}
 .tabs-add:hover,.tabs-add.on{background:var(--sec);color:var(--text)}
 .tabs-scroll.dragging .tabs-tab{transition:transform var(--dur-fast) var(--ease-standard)}
 .tabs-scroll.dragging .tabs-tab:not(.lifted):hover{background:var(--section);color:var(--text-3)}
 .tabs-scroll.dragging .tabs-tab.on:not(.lifted){background:var(--sec);color:var(--text)}
 .tabs-tab.lifted{z-index:2;transition:none;background:linear-gradient(var(--sec),var(--sec)),var(--popover,var(--bg));color:var(--text);box-shadow:var(--sh-pop);cursor:grabbing}
 .tabs-tab.lifted.settling{transition:transform var(--dur-fast) var(--ease-standard)}
-.tabs-tab.lifted .tabs-close{width:20px;opacity:1}
+.tabs-tab.lifted .tabs-close{width:18px;opacity:1}
 :where(:root:not(.pointer)) .tabs-add:focus-visible{box-shadow:var(--focus-ring)}
 .tabs-drag{flex:1;align-self:stretch;min-width:8px}
 .mac .tabs-strip{-webkit-app-region:drag}
@@ -47,5 +50,5 @@
 .tabs-flight:hover,.tabs-flight.on{background:var(--sec);color:var(--text)}
 :where(:root:not(.pointer)) .tabs-flight:focus-visible{box-shadow:var(--focus-ring)}
 @media(max-width:700px){.tabs-tab{width:140px;min-width:96px}}
-.tabs-glyph .ag-av{width:16px;height:16px;margin-top:0}
+.tabs-glyph .ag-av{width:14px;height:14px;margin-top:0}
 .tabs-tab:not(.on) .tabs-glyph .ag-av{opacity:.8}

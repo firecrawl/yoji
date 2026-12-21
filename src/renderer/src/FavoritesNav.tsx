@@ -152,7 +152,7 @@ export function FavoritesNav({ canvas, captains }: { canvas: readonly Chat[] | n
   };
   const tabsKey = rows.map((r) => `${r.key}\n${r.title}\n${faceKey(r)}`).join('\n');
   useEffect(() => {
-    shownTabs = rows.filter((r) => r.kind !== 'yoji').map((r) => ({ key: r.key, title: r.title, icon: face(r, 16) }));
+    shownTabs = rows.filter((r) => r.kind !== 'yoji').map((r) => ({ key: r.key, title: r.title, icon: face(r, 14) }));
     tabListeners.forEach((l) => l());
   }, [tabsKey]);
   const menuRow = menu ? rows.find((r) => r.key === menu.key) : undefined;

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { inboxNotice } from './inboxNotice';
 import { labelLead, newReactions, reactedWith, reactionText, reactorLabel } from './inboxReactions';
-import { rowContext, slackTs } from './integrations';
+import { inInbox } from './agents';
+import { blankMessage, reactionsInThread, rowContext, slackTs } from './integrations';
 import { CANVAS, CANVAS_NAME } from './canvasAgent';
 
 const r = (name: string, ...people: string[]) => ({ name, by: people.map((p) => ({ name: p })) });
@@ -45,5 +46,26 @@ describe('inbox reactions', () => {
     expect(rowContext({ provider: 'asana', kind: 'reaction', context: 'Website' })).toBe('Liked · Website');
     expect(slackTs({ externalId: 'T1:U1:C1:100.000100:reactions' })).toBe('100.000100');
     expect(slackTs({ externalId: 'T1:U1:C1:100.000100' })).toBe('100.000100');
+  });
+
+  it('leaves a Slack DM reaction to the DM, and shows a channel one once, on its message', () => {
+    expect(inInbox({ provider: 'slack', kind: 'reaction', read: false, context: 'Direct message' })).toBe(false);
+    expect(inInbox({ provider: 'slack', kind: 'reaction', read: false, context: 'Group message' })).toBe(false);
+    expect(inInbox({ provider: 'slack', kind: 'dm', read: false, context: 'Direct message' })).toBe(true);
+    expect(inInbox({ provider: 'slack', kind: 'reaction', read: false, context: '#launch' })).toBe(true);
+    expect(inInbox({ provider: 'asana', kind: 'reaction', read: false, context: 'Website' })).toBe(true);
+    const item = { provider: 'slack' as const, kind: 'reaction' as const, externalId: 'T1:U1:C1:100.000100:reactions' };
+    expect(reactionsInThread(item, null)).toBe(false);
+    expect(reactionsInThread(item, [{ ts: '100.000100' }])).toBe(false);
+    expect(reactionsInThread(item, [{ ts: '99.000100' }, { ts: '100.000100', reactions: [{ name: '+1', count: 1 }] }])).toBe(true);
+    expect(reactionsInThread({ ...item, kind: 'mention' }, [{ ts: '100.000100', reactions: [{ name: '+1', count: 1 }] }])).toBe(false);
+    expect(reactionsInThread({ provider: 'asana', kind: 'reaction', externalId: 'S1:reactions' }, [{ ts: 'S1', reactions: [{ name: '+1', count: 1 }] }])).toBe(false);
+  });
+
+  it('marks a message with neither text nor files as blank, so it shows a placeholder instead of an empty bubble', () => {
+    expect(blankMessage({ text: '  ', files: 0 })).toBe(true);
+    expect(blankMessage({ text: '', files: 1 })).toBe(false);
+    expect(blankMessage({ text: '', files: 0, attachments: [{ id: 'F1', name: 'a.png', kind: 'image' }] })).toBe(false);
+    expect(blankMessage({ text: 'hi', files: 0 })).toBe(false);
   });
 });

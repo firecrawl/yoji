@@ -50,6 +50,11 @@ describe('plainText', () => {
     expect(plainText('```bash\nnvm install 26\nnvm use 26\n```')).toBe('nvm install 26 nvm use 26');
     expect(plainText('Start:\n```js\nconst a = 1;')).toBe('Start:');
   });
+
+  it('previews a Slack code block written on one line, or clipped, as its code', () => {
+    expect(plainText('```Deploy is green. Thanks!```')).toBe('Deploy is green. Thanks!');
+    expect(plainText('```Deploy is green. I synced the stag…')).toBe('Deploy is green. I synced the stag…');
+  });
 });
 
 describe('agent markdown', () => {
@@ -226,6 +231,16 @@ describe('Slack mrkdwn', () => {
       { kind: 'p', parts: [p('Here are a few.')] },
       { kind: 'ol', items: [[p('Draft goes to legal')], [p('Send Monday')]] },
     ]);
+  });
+
+  it('reads a code block typed on its opening and closing lines, as Slack draws it', () => {
+    expect(parseMarkdown('```Deploy is green. Thanks!```', { slack: true })).toEqual([{ kind: 'code', text: 'Deploy is green. Thanks!' }]);
+    expect(parseMarkdown('Try:\n```pnpm i\npnpm test```\nThen ship.', { slack: true })).toEqual([
+      { kind: 'p', parts: [p('Try:')] },
+      { kind: 'code', text: 'pnpm i\npnpm test' },
+      { kind: 'p', parts: [p('Then ship.')] },
+    ]);
+    expect(parseMarkdown('```ts\nconst a = 1;\n```')).toEqual([{ kind: 'code', text: 'const a = 1;' }]);
   });
 
   it('reads nested bullets (◦, ▪) as list items', () => {

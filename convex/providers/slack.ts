@@ -692,9 +692,6 @@ export function participatedThreads(own: any[]): { channel: string; ts: string; 
     .slice(0, 25);
 }
 
-/** DM and group DM conversations you wrote in recently, newest first; sync reads their latest messages for reactions. */
-export const ownDms = (own: any[], max = 5): string[] => [...new Set(own.filter(inDm).map((m) => String(m.channel.id)))].slice(0, max);
-
 /** The Slack people a reaction item names: who reacted to your messages (not you), and who your messages mention. */
 export function reactionPeople(own: any[], found: Map<string, ThreadMessage>, me: string): string[] {
   const ids = new Set<string>();
@@ -708,14 +705,15 @@ export function reactionPeople(own: any[], found: Map<string, ThreadMessage>, me
 }
 
 /**
- * Your messages that others reacted to, one item each. `own` comes from `ownMessages`; `found` holds the same
- * messages as conversations.replies/history returned them ("<channel>:<ts>"), which is where reactions are listed.
- * Your own reactions are left out.
+ * Your channel messages that others reacted to, one item each. `own` comes from `ownMessages`; `found` holds the same
+ * messages as conversations.replies returned them ("<channel>:<ts>"), which is where reactions are listed. Your own
+ * reactions are left out, and so are DMs: there a reaction shows only on the message, in the DM's own conversation.
  */
 export function reactionItems(own: any[], found: Map<string, ThreadMessage>, users: SlackUsers, meta: SlackMeta): ReactionInput[] {
   const out: ReactionInput[] = [];
   const emoji = customEmojiOf(meta);
   for (const m of own) {
+    if (inDm(m)) continue;
     const reactions = (found.get(`${m.channel.id}:${m.ts}`)?.reactions ?? [])
       .map((r) => compact({
         name: r.name,

@@ -104,6 +104,7 @@ export default {
   'inbox.message': 'Message',
   'inbox.startedThread': 'Started thread',
   'inbox.edited': '(edited)',
+  'inbox.noText': 'This message has no text yoji can show. Open it in Slack to see it.',
   'inbox.sentUsing': 'Sent using',
   'inbox.noDescription': 'No description',
   'inbox.workingOnIt': 'Working on it…',

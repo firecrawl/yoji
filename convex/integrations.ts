@@ -578,16 +578,11 @@ async function followParticipatedThreads(ctx: ActionCtx, c: Doc<'connections'>, 
 }
 
 /**
- * Reactions by others on your messages from the last three days. Channel messages are read from the threads
- * sync just fetched (conversations.replies lists each message's reactions), so they cost nothing extra; your
- * latest five DM conversations cost one conversations.history each. No reactions:read scope is needed.
+ * Reactions by others on your channel messages from the last three days, read from the threads sync just fetched
+ * (conversations.replies lists each message's reactions), so they cost nothing extra. No reactions:read scope is needed.
  */
 async function slackReactions(ctx: ActionCtx, c: Doc<'connections'>, s: slack.SlackApi, users: slack.SlackUsers, own: any[], read: Map<string, slack.ThreadMessage[]>): Promise<void> {
   const meta = c.meta as slack.SlackMeta;
-  for (const channel of slack.ownDms(own)) {
-    const r = await slack.history(s, channel, users, meta.userId).catch(() => null);
-    if (r) read.set(`${channel}:${slack.DM}`, r.messages);
-  }
   const found = new Map<string, slack.ThreadMessage>();
   for (const [key, messages] of read) for (const m of messages) found.set(`${key.split(':')[0]}:${m.ts}`, m);
   for (const id of slack.reactionPeople(own, found, meta.userId)) await slack.knowUser(s, users, id);
