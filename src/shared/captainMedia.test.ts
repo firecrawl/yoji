@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fileKind, fileLabel, fileLink, isAudio, isMedia, lightboxPages, mediaLabel, showsThumb, type SentFile } from './captainMedia';
+import { fileKind, fileLabel, fileLink, isAudio, isMedia, lightboxPages, mediaLabel, pictureLink, showsThumb, type SentFile } from './captainMedia';
 
 const source = { captainFileUrl: async (_id: string, fileId: string) => ({ url: `https://capy.test/${fileId}`, expiresAt: new Date(Date.now() + 3_600_000).toISOString() }) };
 
@@ -68,6 +68,16 @@ describe('media on your Captain messages', () => {
     expect(mediaLabel({ caption: 'Option A · Centered card' })).toEqual({ title: 'Option A · Centered card' });
     expect(mediaLabel({ name: 'c.png' })).toEqual({ title: 'c.png' });
     expect(mediaLabel({ title: ' ', caption: '' })).toBeNull();
+  });
+});
+
+describe('where a decision card picture loads from', () => {
+  it('loads an https src as given, a matched file through Capy, and nothing for a drive file or path no attachment matched', async () => {
+    expect(await pictureLink(source, 'cap', { src: 'https://example.com/a.png' })).toBe('https://example.com/a.png');
+    expect(await pictureLink(source, 'cap', { src: 'drive://user-juniper/renders/cover.png', fileId: 'f-drive' })).toBe('https://capy.test/f-drive');
+    expect(await pictureLink(source, 'cap', { src: '/home/user/.capy/work/cover-v3.png', fileId: 'f-path' })).toBe('https://capy.test/f-path');
+    expect(pictureLink(source, 'cap', { src: 'drive://user-juniper/renders/cover.png' })).toBeNull();
+    expect(pictureLink(source, 'cap', { src: '/home/user/.capy/work/cover-v3.png' })).toBeNull();
   });
 });
 

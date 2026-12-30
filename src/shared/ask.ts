@@ -11,9 +11,9 @@ import { plainText } from './markdown';
 import { valueMarkers } from './valueRequest';
 
 /**
- * A picture on a decision card: `src` is an https URL or a Capy Drive file as `drive://<location>/<path>`, `alt` says
- * what it shows (and stands in for it when it can't load), and `fileId` is the drive file's copy on the Captain's
- * message once capy:view has matched it there, which is how yoji gets a link to it.
+ * A picture on a decision card: `src` is an https URL, a Capy Drive file as `drive://<location>/<path>`, or the path of a
+ * file attached to the same message, `alt` says what it shows (and stands in for it when it can't load), and `fileId`
+ * is that file's copy on the Captain's message once capy:view has matched it there, which is how yoji gets a link to it.
  */
 export interface AskImage { src: string; alt: string; fileId?: string; region?: AskRegion }
 /**
@@ -61,13 +61,20 @@ export function driveRef(src: string): { location: string; path: string } | null
   return m && !m[2]!.split('/').includes('..') ? { location: m[1]!, path: m[2]! } : null;
 }
 
-/** A marker's picture, given as its src or as {src, alt}: an https URL or a drive file. Anything else is left out, and the card still shows. */
+const HOME = /^(?:~|\/home\/[^/]+|\/Users\/[^/]+)(?=\/)/;
+/** A file path as an agent writes it when it attaches the file (`/home/user/...`, `~/...`, `/tmp/...`), with the home folder taken off so `~/x` and `/home/user/x` compare equal, or null. */
+function filePath(src: string): string | null {
+  if (!/^(?:~\/|\/(?!\/))\S*[^/]$/.test(src) || src.split('/').includes('..')) return null;
+  return src.replace(HOME, '~');
+}
+
+/** A marker's picture, given as its src or as {src, alt}: an https URL, a drive file, or the path of a file attached to the message. Anything else is left out, and the card still shows. */
 function readImage(x: unknown): AskImage | null {
   const o = typeof x === 'string' ? { src: x } : x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : null;
   const raw = one(o?.src);
   if (!raw) return null;
   const drive = driveRef(raw);
-  let src = drive ? `drive://${drive.location}/${drive.path}` : '';
+  let src = drive ? `drive://${drive.location}/${drive.path}` : (filePath(raw) ? raw : '');
   if (!src) {
     try {
       if (new URL(raw).protocol === 'https:') src = raw;
@@ -267,21 +274,32 @@ export function decisionCards(text: string, yours: readonly string[]): { ships: 
   return { ships: shipRows(text, yours), asks: askRows(text, yours) };
 }
 
-/** A file on a Captain message as far as card pictures go: its id, its name, and the drive file it is a copy of when the Captain delivered it by reference. */
-export interface MessageFile { fileId: string; name?: string; location?: string; path?: string }
+/**
+ * A file on a Captain message as far as card pictures go: its id, its name, the drive file it is a copy of when the
+ * Captain delivered it by reference, and the path it was attached from (`sourcePath`).
+ */
+export interface MessageFile { fileId: string; name?: string; location?: string; path?: string; sourcePath?: string }
 
 /**
- * A decision's drive pictures matched to the files on the Captain's message, so yoji can ask Capy for a link: the
- * drive reference with the same location and path, else the only one with that path, else the only file with that
- * name. A drive picture the Captain didn't attach stays without a fileId and shows its alt text.
+ * A decision's pictures matched to the files on the Captain's message, so yoji can ask Capy for a link. A drive picture
+ * takes the file with the same drive location and path (from its drive reference, else the drive path it was attached
+ * from), else the only one with that path; a path picture takes the file attached from that path; either then falls
+ * back to the only file with that name. A picture with no match stays without a fileId and shows as one that couldn't
+ * load.
  */
 export function linkAskImages(ask: AskRow, files: readonly MessageFile[]): AskRow {
+  const lower = (s?: string) => (s ?? '').toLowerCase();
+  const only = (hits: readonly MessageFile[]) => (hits.length === 1 ? hits[0] : undefined);
+  const drive = (f: MessageFile) => (f.location && f.path ? { location: f.location, path: f.path } : f.sourcePath ? driveRef(f.sourcePath) : null);
   const link = (img: AskImage): AskImage => {
-    const d = driveRef(img.src);
-    if (!d || img.fileId) return img;
-    const lower = (s?: string) => (s ?? '').toLowerCase(), name = d.path.split('/').pop()!;
-    const only = (hits: readonly MessageFile[]) => (hits.length === 1 ? hits[0] : undefined);
-    const hit = files.find((f) => lower(f.location) === lower(d.location) && f.path === d.path) ?? only(files.filter((f) => f.path === d.path)) ?? only(files.filter((f) => f.name === name));
+    if (img.fileId) return img;
+    const d = driveRef(img.src), at = d ? null : filePath(img.src);
+    if (!d && !at) return img;
+    const name = (d ? d.path : at!).split('/').pop()!;
+    const exact = d
+      ? files.find((f) => lower(drive(f)?.location) === lower(d.location) && drive(f)?.path === d.path) ?? only(files.filter((f) => drive(f)?.path === d.path))
+      : files.find((f) => !!f.sourcePath && filePath(f.sourcePath) === at);
+    const hit = exact ?? only(files.filter((f) => f.name === name));
     return hit ? { ...img, fileId: hit.fileId } : img;
   };
   if (!ask.images && !ask.options.some((o) => o.image)) return ask;

@@ -73,6 +73,10 @@ export function ModelPicker({ value, onChange, caption, inherit, disabled, varia
   const { list, error, loading, retry } = models ?? capy;
   const [open, setOpen] = useState(false);
   const pill = useRef<HTMLButtonElement>(null);
+  const refresh = models ? undefined : capy.refresh;
+  useEffect(() => {
+    if (open) refresh?.();
+  }, [open, refresh]);
   const choice = list ? resolveModel({ chat: value, ...inherit, list }).choice : null;
   const label = list && choice ? choiceLabel(choice, list) : null;
   const composer = variant === 'composer';

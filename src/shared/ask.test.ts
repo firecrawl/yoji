@@ -142,4 +142,34 @@ describe('ask images', () => {
     const plain = askRows(marker(go), [])[0]!;
     expect(linkAskImages(plain, [{ fileId: 'f', name: 'x.png' }])).toBe(plain);
   });
+
+  it('takes the path of a file attached to the message as a src, and refuses one that climbs out or is a URL in disguise', () => {
+    const srcs = (images: unknown[]) => askMarkers(marker({ id: 'x', images }))[0]!.images?.map((i) => [i.src, i.alt]);
+    expect(srcs(['/home/user/.capy/work/md24c/cover-v3.png', { src: '~/shots/a.png', alt: 'A' }, '/tmp/b.png'])).toEqual([['/home/user/.capy/work/md24c/cover-v3.png', 'cover-v3.png'], ['~/shots/a.png', 'A'], ['/tmp/b.png', 'b.png']]);
+    expect(srcs(['//evil.example/a.png', '/home/user/../etc/a.png', '/home/user/renders/', 'renders/a.png'])).toBeUndefined();
+  });
+
+  it('matches each src form to the message’s files: drive by reference or by the drive path it was attached from, a path by its source path, else a unique name', () => {
+    const images = [
+      { src: 'drive://user-juniper/renders/launches/cover.png', alt: 'Cover' },
+      { src: 'drive://user-juniper/renders/launches/visual.png', alt: 'Visual' },
+      { src: '/home/user/.capy/work/md24c/cover-v3.png', alt: 'Cover v3' },
+      { src: '~/.capy/work/rk3/table-v3.png', alt: 'Table' },
+      { src: 'https://example.com/a.png', alt: 'Web' },
+    ];
+    const [row] = askRows(marker({ id: 'assets', images }), []);
+    const linked = linkAskImages(row!, [
+      { fileId: 'f-cover', name: 'cover.png', location: 'user-juniper', path: 'renders/launches/cover.png' },
+      { fileId: 'f-visual', name: 'visual-copy.png', sourcePath: '/home/user/.capy/drive/user-juniper/renders/launches/visual.png' },
+      { fileId: 'f-v3', name: 'cover-v3.png', sourcePath: '/home/user/.capy/work/md24c/cover-v3.png' },
+      { fileId: 'f-table', name: 'renamed.png', sourcePath: '/home/user/.capy/work/rk3/table-v3.png' },
+    ]);
+    expect(linked.images!.map((i) => i.fileId)).toEqual(['f-cover', 'f-visual', 'f-v3', 'f-table', undefined]);
+  });
+
+  it('leaves a drive picture unlinked when only a differently named copy of it is attached, so it shows as one that couldn’t load', () => {
+    const [row] = askRows(marker({ id: 'cover', images: [{ src: 'drive://user-juniper/renders/launches/2026-12-24/cover.png', alt: 'Cover v3' }] }), []);
+    const linked = linkAskImages(row!, [{ fileId: 'f-copy', name: 'cover-v3.png', sourcePath: '/home/user/.capy/work/md24c/cover-v3.png' }, { fileId: 'f-other', name: 'table-v3.png', sourcePath: '/home/user/.capy/work/rk3/table-v3.png' }]);
+    expect(linked.images![0]!.fileId).toBeUndefined();
+  });
 });

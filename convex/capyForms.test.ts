@@ -323,6 +323,19 @@ describe('Capy forms in a Captain chat', () => {
     expect(view.messages[0]!.files).toEqual([{ name: 'notes.pdf', mediaType: 'image/png', fileId: 'f3' }]);
   });
 
+  it('links a picture to the file attached from its drive path or its own path, with no drive reference, and leaves those files off the message', async () => {
+    const t = await capyTest();
+    const marker = { id: 'assets', title: 'Review the assets', images: [{ src: 'drive://user-juniper/renders/launches/cover.png', alt: 'Cover' }, { src: '/home/user/.capy/work/rk3/table-v3.png', alt: 'Table' }, { src: 'drive://user-juniper/renders/launches/hero.png', alt: 'Hero' }] };
+    const file = (fileId: string, name: string, sourcePath: string) => ({ file: { fileId, name, mediaType: 'image/png', sizeBytes: 1, sourcePath } });
+    capy({ items: [{
+      id: 'm1', source: 'assistant', text: `Three to review.\n<!-- yoji:ask ${JSON.stringify(marker)} -->`, createdAt: at(0),
+      attachments: [file('f1', 'cover.png', '/home/user/.capy/drive/user-juniper/renders/launches/cover.png'), file('f2', 'table-v3.png', '/home/user/.capy/work/rk3/table-v3.png'), file('f3', 'hero-v2.png', '/home/user/.capy/work/demo3/hero-v2.png')],
+    }] });
+    const view = await t.action(api.capy.view, { id: 'cap1' });
+    expect(view.messages[0]!.asks![0]!.images!.map((i) => i.fileId)).toEqual(['f1', 'f2', undefined]);
+    expect(view.messages[0]!.files!.map((f) => f.fileId)).toEqual(['f3']);
+  });
+
   it('says where a delivered file lives in Capy Drive, from its reference or its source path', async () => {
     const t = await capyTest();
     capy({ items: [{

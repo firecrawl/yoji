@@ -86,7 +86,7 @@ export const useCapyWeb = () => useCapyWebFrom(useIntegrationsSource());
 /** What your Captains' crews have in flight, reread every 20 seconds while `open` and the app is visible. */
 export const useFlight = (open: boolean) => useFlightFrom(useIntegrationsSource(), open, 'agents');
 export const useCaptain = (id: string, onScreen?: boolean, landing?: PendingCaptainSend | null) => useCaptainFrom(useIntegrationsSource(), id, onScreen, landing);
-/** Capy's model catalog for the model picker, read once and kept for ten minutes; nothing is asked while `on` is false. */
+/** Capy's model catalog for the model picker, kept for ten minutes and read again as a picker opens after that; nothing is asked while `on` is false. */
 export function useCapyModels(on = true) {
   const source = useIntegrationsSource();
   return useCapyModelsFrom(on ? source : null);

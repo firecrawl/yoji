@@ -17,6 +17,7 @@ import { blockTime } from './time';
 import type { Task } from './types';
 import { zoneMinutes } from './timeZone';
 import { capyIssueUrl } from './capyLinks';
+import extras from '@extensions/home';
 
 const DAY_MS = 864e5;
 
@@ -126,6 +127,34 @@ export function dueToday(m: Model, clock: HomeClock): DueToday {
 export function dueMeta(m: Model, t: Task): string {
   const s = m.sessionOf(t), p = taskProgress(m, t);
   return [s ? blockTime(s.start) : '', p.total ? tr('home.due.progress', { done: p.done, total: p.total }) : ''].filter(Boolean).join(' · ');
+}
+
+/** One row of a further Due today group: its task, and the quiet note it shows where today's rows show their meta. */
+export interface DueGroupRow { task: Task; note: string }
+
+/**
+ * A group Due today lists after today's tasks, which a build adds through `@extensions/home`: its name and rows, and
+ * `clear` when a row may come off Home, which takes its task off its day (the label and tip of the row's button, and
+ * what the toast says after).
+ */
+export interface DueGroup {
+  key: string;
+  name: string;
+  rows: DueGroupRow[];
+  clear?: { tip: string; label: (title: string) => string; toast: (id: string) => string };
+}
+
+/** What a build's `@extensions/home` may add to Home. */
+export interface HomeExtras {
+  /** Further groups for Due today, given the tasks it already lists today and tomorrow. */
+  dueGroups?: (m: Model, clock: HomeClock, listed: ReadonlySet<string>) => DueGroup[];
+}
+
+/** The groups a build adds to Due today, none without `@extensions/home`, and none left empty. */
+export function dueGroups(m: Model, clock: HomeClock, due: Pick<DueToday, 'left' | 'tomorrow'>): DueGroup[] {
+  const add = (extras as HomeExtras).dueGroups;
+  if (!add) return [];
+  return add(m, clock, new Set([...due.left, ...due.tomorrow].map((t) => t._id))).filter((g) => g.rows.length);
 }
 
 /** One day of the burn-up: the scope, started (finished included) and completed counts at that day's end. */

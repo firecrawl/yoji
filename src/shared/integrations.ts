@@ -975,34 +975,50 @@ let modelsCache: { source: IntegrationsSource; at: number; state: ModelsState; a
 const modelsListeners = new Set<() => void>();
 const noModels: ModelsState = { list: null, error: null, loading: false };
 
-/** Asks Capy for its model catalog unless a fresh one (or a request) is already here; every picker shares the answer. */
-function loadCapyModels(source: IntegrationsSource, force = false): void {
+/** Whether a catalog read at `at` (0 never) is due to be read again at `now`. */
+export const capyModelsStale = (at: number, now: number): boolean => now - at >= CAPY_MODELS_KEPT_MS;
+
+/** The catalog as every picker on `source` sees it now. */
+export const capyModelsState = (source: IntegrationsSource): ModelsState => (modelsCache?.source === source ? modelsCache.state : noModels);
+
+/**
+ * Asks Capy for its model catalog unless a fresh one (or a request) is already here; every picker shares the answer.
+ * While it asks, the list already here stays shown, and a failed read keeps it, still due to be read again.
+ */
+export function loadCapyModels(source: IntegrationsSource, force = false): Promise<void> | undefined {
   const c = modelsCache?.source === source ? modelsCache : null;
-  if (c?.asking || (!force && c?.state.list && Date.now() - c.at < CAPY_MODELS_KEPT_MS)) return;
-  const set = (state: ModelsState, asking: Promise<void> | null) => {
-    modelsCache = { source, at: state.list ? Date.now() : (c?.at ?? 0), state, asking };
+  if (c?.asking) return c.asking;
+  if (!force && c?.state.list && !capyModelsStale(c.at, Date.now())) return undefined;
+  const set = (state: ModelsState, at: number, asking: Promise<void> | null) => {
+    modelsCache = { source, at, state, asking };
     modelsListeners.forEach((l) => l());
   };
+  const was = c?.at ?? 0;
   const asking = (source.capyModels?.() ?? Promise.reject(new Error('This build can’t read Capy’s models'))).then(
-    (list) => set({ list, error: null, loading: false }, null),
-    (e: unknown) => set({ list: c?.state.list ?? null, error: integrationError(e), loading: false }, null),
+    (list) => set({ list, error: null, loading: false }, Date.now(), null),
+    (e: unknown) => set({ list: c?.state.list ?? null, error: integrationError(e), loading: false }, was, null),
   );
-  set({ list: c?.state.list ?? null, error: null, loading: true }, asking);
+  set({ list: c?.state.list ?? null, error: null, loading: true }, was, asking);
+  return asking;
 }
 
-/** Capy's model catalog, read once and kept for CAPY_MODELS_KEPT_MS across every picker; `retry` asks again after an error. */
-export function useCapyModelsFrom(source: IntegrationsSource | null): ModelsState & { retry: () => void } {
+/**
+ * Capy's model catalog, read once and kept for CAPY_MODELS_KEPT_MS across every picker. `refresh` reads it again only
+ * when it's older than that (a picker calls it as it opens); `retry` asks again after an error.
+ */
+export function useCapyModelsFrom(source: IntegrationsSource | null): ModelsState & { retry: () => void; refresh: () => void } {
   const subscribe = useCallback((l: () => void) => {
     modelsListeners.add(l);
     return () => void modelsListeners.delete(l);
   }, []);
-  const read = useCallback(() => (source && modelsCache?.source === source ? modelsCache.state : noModels), [source]);
+  const read = useCallback(() => (source ? capyModelsState(source) : noModels), [source]);
   const state = useSyncExternalStore(subscribe, read, read);
   useEffect(() => {
-    if (source) loadCapyModels(source);
+    if (source) void loadCapyModels(source);
   }, [source]);
-  const retry = useCallback(() => source && loadCapyModels(source, true), [source]);
-  return { ...state, retry };
+  const retry = useCallback(() => void (source && loadCapyModels(source, true)), [source]);
+  const refresh = useCallback(() => void (source && loadCapyModels(source)), [source]);
+  return { ...state, retry, refresh };
 }
 
 export function useIntegrationsFrom(source: IntegrationsSource | null): IntegrationsList & { ready: boolean; error: string | null; source: IntegrationsSource | null } {

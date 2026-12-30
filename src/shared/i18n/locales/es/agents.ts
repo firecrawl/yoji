@@ -473,6 +473,7 @@ export default {
   'agents.card.viewPicture': 'Ver {alt}',
   'agents.card.viewCaptioned': 'Ver {caption}: {alt}',
   'agents.card.pictureCaption': '{caption}: {alt}',
+  'agents.card.pictureMissing': 'No se pudo cargar {alt}',
   'agents.card.options': 'Opciones',
   'agents.card.chosen': '{label}, elegido',
   'agents.card.other': 'Otra: {label}',

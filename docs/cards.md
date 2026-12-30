@@ -95,7 +95,17 @@ Asks you to approve something or to choose between options.
 
 `<ref>` is the `id`, or the `title` when there is no `id`.
 
-**Pictures.** `src` is an `https://` URL, or a Capy Drive file as `drive://<location>/<path>` (`~/.capy/drive/<location>/<path>` also works). A drive picture only loads when the agent attaches that drive file to the same message: yoji matches it to the message's drive references by location and path, else by path, else by a file name that only one attachment has, and then loads it through Capy's link to that attachment. Those attachments don't show again as files under the message. `alt` says what the picture shows; it defaults to the file name. A picture yoji can't load (a drive file that wasn't attached, an `http://` or `data:` URL, a dead link) shows its `alt` text instead, and the card works as usual; a bad picture never makes the marker unreadable. Clicking a thumbnail opens it full size, with the option's name as the caption: on the Mac the arrow keys move between the card's pictures and Esc closes; on the phone you swipe between them and swipe down to close.
+**Pictures.** A picture only loads from a link yoji can get, so `src` takes one of three forms:
+
+| `src` form | Example | Loads when |
+| --- | --- | --- |
+| `https://` URL | `https://example.com/cover.png` | Always, straight from the URL. |
+| Capy Drive file, `drive://<location>/<path>` (`~/.capy/drive/<location>/<path>` also works) | `drive://user-juniper/renders/launch/cover.png` | The agent attaches **that drive file** to the same message, by its drive path. yoji matches it to the attachment with the same drive location and path (from the message's drive references, else the drive path the file was attached from), else the only one with that path, else the only attachment with that file name. |
+| Path of a file attached to the same message | `/home/user/.capy/work/cover-v3.png` or `~/.capy/work/cover-v3.png` | The agent attaches the file from exactly that path in the same message. `~` and the home folder count as the same. Use this for a file that isn't in Drive. |
+
+yoji then loads the picture through Capy's link to that attachment. Those attachments don't show again as files under the message. A copy attached under another name doesn't match: if the marker names `drive://…/cover.png` and the message attaches `~/.capy/work/cover-v3.png`, the picture can't load, so attach the drive file itself, or point `src` at the path you attached. `alt` says what the picture shows; it defaults to the file name.
+
+A picture yoji can't load (a drive file or path with no matching attachment, a dead link) shows a broken-picture mark with its `alt` text, and the card works as usual. A `src` in any other form (`http://`, `data:`, `file://`, a relative path) is left out of the card. A bad picture never makes the marker unreadable. Clicking a thumbnail opens it full size, with the option's name as the caption: on the Mac the arrow keys move between the card's pictures and Esc closes; on the phone you swipe between them and swipe down to close.
 
 Without `options`, the card offers **Approve**, which sends `go on <ref>`, and **Deny**, which sends `no on <ref>`.
 

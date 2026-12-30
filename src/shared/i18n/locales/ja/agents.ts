@@ -473,6 +473,7 @@ export default {
   'agents.card.viewPicture': '{alt}を表示',
   'agents.card.viewCaptioned': '{caption}を表示：{alt}',
   'agents.card.pictureCaption': '{caption}：{alt}',
+  'agents.card.pictureMissing': '{alt}を読み込めませんでした',
   'agents.card.options': '選択肢',
   'agents.card.chosen': '{label}（選択済み）',
   'agents.card.other': 'その他：{label}',

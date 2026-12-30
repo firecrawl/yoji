@@ -1346,12 +1346,12 @@ const HISTORY_BYTES = 600_000;
 
 const ownMessage = (m: Item) => m.source === 'user' && !m.sender?.id;
 
-/** A Captain message's files as its card pictures match them: each one's id and name, and the drive file it is a copy of when the Captain delivered it by reference. */
+/** A Captain message's files as its card pictures match them: each one's id and name, the drive file it is a copy of when the Captain delivered it by reference, and the path it was attached from. */
 const messageFiles = (m: Item): MessageFile[] => {
   const refs = m.references ?? [];
   const attached = (m.attachments ?? []).flatMap((a): MessageFile[] => {
     const fileId = a.file?.fileId, ref = refs.find((r) => r.fileId && r.fileId === fileId);
-    return fileId ? [{ fileId, ...(a.file?.name ? { name: a.file.name } : {}), ...(ref?.location ? { location: ref.location } : {}), ...(ref?.path ? { path: ref.path } : {}) }] : [];
+    return fileId ? [{ fileId, ...(a.file?.name ? { name: a.file.name } : {}), ...(ref?.location ? { location: ref.location } : {}), ...(ref?.path ? { path: ref.path } : {}), ...(a.file?.sourcePath ? { sourcePath: a.file.sourcePath } : {}) }] : [];
   });
   const only = refs.flatMap((r): MessageFile[] => (r.fileId && !attached.some((f) => f.fileId === r.fileId) ? [{ fileId: r.fileId, ...(r.location ? { location: r.location } : {}), ...(r.path ? { path: r.path, name: r.path.split('/').pop() } : {}) }] : []));
   return [...attached, ...only];

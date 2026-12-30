@@ -24,6 +24,8 @@ button.home-head:hover .home-go{opacity:1}
 .home-unit{font-size:13px;color:var(--text-2)}
 .home-sub{margin-top:3px;white-space:nowrap}
 .home-none{padding:2px 0}
+.home-dg{display:flex;flex-direction:column}
+.home-dg-h{padding:8px 8px 2px;color:var(--text-3)}
 .home-rows{margin:0 -8px;display:flex;flex-direction:column}
 .home-rows .flight-row{margin-top:0;height:30px}
 .home-rows .flight-row.two{height:44px}

@@ -132,7 +132,9 @@ img.cap-card-crop{position:absolute;max-width:none;max-height:none;object-fit:fi
 .cap-card-thumb img{display:block;width:100%;height:100%;object-fit:cover}
 .cap-card-thumb img.cap-card-crop{width:auto;height:auto}
 .cap-card-thumb:not(:disabled):hover img{filter:brightness(1.06)}
-.cap-card-alt{position:absolute;inset:0;display:grid;place-items:center;padding:8px;font-size:11.5px;line-height:15px;color:var(--text-3);text-align:center;overflow:hidden;overflow-wrap:anywhere}
+.cap-card-alt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px;font-size:11.5px;line-height:15px;color:var(--text-3);text-align:center;overflow:hidden;overflow-wrap:anywhere}
+.cap-card-alt>svg{flex:none}
+.cap-card-alt>span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .cap-card-pic>figcaption{font-size:12px;line-height:16px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (prefers-reduced-motion:reduce){.cap-card-thumb[aria-busy]{animation:none}.cap-card .cap-card-btn{transition:none}.cap-card .cap-card-btn:not(:disabled):active{filter:brightness(.85)}.cap-card-spin{animation-duration:2.4s}}
 

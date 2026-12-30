@@ -501,12 +501,22 @@ function usePictures(pics: readonly Pic[], media: CardMedia | undefined) {
 }
 type Pictures = ReturnType<typeof usePictures>;
 
-/** One picture's image, cropped to its region when it has one, or its alt text when it can't load. */
-function PicImage({ pic, i, pictures }: { pic: Pic; i: number; pictures: Pictures }): ReactElement | null {
+const brokenIcon = (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M13.5 9.5v3a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3" /><path d="m2.5 11 3-3 2.5 2.5" /><path d="m10 2.5 3.5 3.5M13.5 2.5 10 6" />
+  </svg>
+);
+
+/** One picture's image, cropped to its region when it has one, or, when it can't load, a broken-picture mark with its alt text (the mark alone where it's `small`). */
+function PicImage({ pic, i, pictures, small }: { pic: Pic; i: number; pictures: Pictures; small?: boolean }): ReactElement | null {
   const url = pictures.urls[i];
   if (url) return <img src={url} alt="" draggable={false} className={pic.region ? 'cap-card-crop' : undefined} style={cropStyle(pic.region)} onLoad={(e) => pictures.loaded(i, e.currentTarget)} onError={() => pictures.failed(i)} />;
-  return url === null ? <span className="cap-card-alt">{pic.alt}</span> : null;
+  return url === null ? <span className="cap-card-alt">{brokenIcon}{small ? null : <span>{pic.alt}</span>}</span> : null;
 }
+
+/** What a picture's button is called: View and its name, or that it couldn't load. */
+const picLabel = (t: Translate, pic: Pic, url: string | null | undefined): string =>
+  url === null ? t('agents.card.pictureMissing', { alt: pic.caption ? `${pic.caption}: ${pic.alt}` : pic.alt }) : pic.caption ? t('agents.card.viewCaptioned', { caption: pic.caption, alt: pic.alt }) : t('agents.card.viewPicture', { alt: pic.alt });
 
 /** A rounded-square thumbnail, as wide as its picture's shape allows (the CSS reads --shape), with the option's name under it. */
 function Thumb({ pic, i, pictures }: { pic: Pic; i: number; pictures: Pictures }): ReactElement {
@@ -514,7 +524,7 @@ function Thumb({ pic, i, pictures }: { pic: Pic; i: number; pictures: Pictures }
   const url = pictures.urls[i];
   return (
     <figure className="cap-card-pic" style={url && pictures.shape[i] ? ({ '--shape': pictures.shape[i] } as CSSProperties) : undefined}>
-      <button type="button" className="cap-card-thumb" title={pic.alt} aria-label={pic.caption ? t('agents.card.viewCaptioned', { caption: pic.caption, alt: pic.alt }) : t('agents.card.viewPicture', { alt: pic.alt })} disabled={!url} aria-busy={url === undefined || undefined} onClick={() => pictures.open(i)}>
+      <button type="button" className="cap-card-thumb" title={url === null ? picLabel(t, pic, url) : pic.alt} aria-label={picLabel(t, pic, url)} disabled={!url} aria-busy={url === undefined || undefined} onClick={() => pictures.open(i)}>
         <PicImage pic={pic} i={i} pictures={pictures} />
       </button>
       {pic.caption ? <figcaption>{pic.caption}</figcaption> : null}
@@ -557,7 +567,7 @@ function Choices({ choices, recommended, busy, disabled, onPick, pictures, pics 
         return (
           <div key={c.label} role="listitem">
             <button type="button" className={'cap-card-choice' + (rec ? ' rec' : '') + (pic ? ' pic' : '')} disabled={disabled} aria-busy={mine || undefined} aria-label={[c.text, rec ? t('agents.form.recommended') : '', c.does ?? ''].filter(Boolean).join('. ')} title={c.does} onClick={() => onPick(c)}>
-              {pic ? <span className="cap-card-choice-pic" aria-hidden="true"><PicImage pic={pic} i={c.pic!} pictures={pictures!} /></span> : null}
+              {pic ? <span className="cap-card-choice-pic" aria-hidden="true"><PicImage pic={pic} i={c.pic!} pictures={pictures!} small /></span> : null}
               <span className="cap-card-choice-top">
                 {mine ? <span className="cap-card-spin" aria-hidden="true" /> : null}
                 <span className="cap-card-choice-label">{c.text}</span>
@@ -674,7 +684,7 @@ function AskBody({ ask, card, reply, media, draft, text, step = false, onPick, k
   const stepPics = step && media && pics.length ? (
     <>
       {own ? (
-        <button type="button" className="cap-card-hero" title={pics[0]!.alt} aria-label={t('agents.card.viewPicture', { alt: pics[0]!.alt })} disabled={!pictures.urls[0]} aria-busy={pictures.urls[0] === undefined || undefined} style={pics[0]!.region && pictures.shape[0] ? { aspectRatio: String(pictures.shape[0]) } : undefined} onClick={() => pictures.open(0)}>
+        <button type="button" className="cap-card-hero" title={pictures.urls[0] === null ? picLabel(t, pics[0]!, null) : pics[0]!.alt} aria-label={picLabel(t, pics[0]!, pictures.urls[0])} disabled={!pictures.urls[0]} aria-busy={pictures.urls[0] === undefined || undefined} style={pics[0]!.region && pictures.shape[0] ? { aspectRatio: String(pictures.shape[0]) } : undefined} onClick={() => pictures.open(0)}>
           <PicImage pic={pics[0]!} i={0} pictures={pictures} />
         </button>
       ) : null}

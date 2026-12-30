@@ -19,7 +19,7 @@ import { Avatar } from './Inbox';
 import { openTab } from './Tabs';
 import { setUI, toast, useUI, type HomeOpen } from './store';
 import { getIntegrationsSource, useHomeDone, useHomeStarted, useHomeWaiting, useHomeZone } from '../../shared/integrations';
-import { addKey, burnupPaths, capRows, captureOperation, cycleOf, dayStart, doneOf, dueMeta, dueToday, feedTarget, homeClock, homeTasks, inboxFeed, isStarted, taskDate, waitingCard, waitingOf, weekdayOf, weekOf, type Cycle, type DoneItem, type HomeClock, type WaitingItem } from '../../shared/home';
+import { addKey, burnupPaths, capRows, captureOperation, cycleOf, dayStart, doneOf, dueGroups, dueMeta, dueToday, feedTarget, homeClock, homeTasks, inboxFeed, isStarted, taskDate, waitingCard, waitingOf, weekdayOf, weekOf, type Cycle, type DoneItem, type DueGroup, type HomeClock, type WaitingItem } from '../../shared/home';
 import { flightElapsed } from '../../shared/inFlight';
 import { previewText } from '../../shared/markdown';
 import { formatDate, fromKey, hourOpt, monthDay, weekdayMonthDay } from '../../shared/time';
@@ -58,6 +58,7 @@ function useHome() {
   const startedIds = useMemo(() => homeTasks(m).filter(isStarted).map((x) => x._id), [m]);
   const startedAt = useHomeStarted(source, startedIds);
   const due = useMemo(() => dueToday(m, clock), [m, clock]);
+  const groups = useMemo(() => dueGroups(m, clock, due), [m, clock, due]);
   const cycle = useMemo(() => cycleOf(m, clock, startedAt), [m, clock, startedAt]);
   const from = dayStart(addKey(weekOf(clock.today)[0]!, -7), zone);
   const agentsDone = useHomeDone(source, from);
@@ -69,7 +70,7 @@ function useHome() {
   const { items, source: inboxSource } = useInbox();
   const inbox = useMemo(() => inboxFeed(items, TILE_ROWS, now), [items, now]);
   const week = useMemo(() => weekOf(clock.today), [clock.today]);
-  return { m, clock, due, cycle, shipped, shippedDays: shipped.days, week, waiting, asksRead: asks !== null, inbox, inboxSource, now };
+  return { m, clock, due, groups, cycle, shipped, shippedDays: shipped.days, week, waiting, asksRead: asks !== null, inbox, inboxSource, now };
 }
 
 type HomeData = ReturnType<typeof useHome>;
@@ -192,6 +193,31 @@ function TaskRow({ task, meta, done }: { task: Task; meta?: string; done?: boole
   );
 }
 
+/** A row of a group a build adds to Due today: its note where today's rows show their meta, and, when the group allows, a quiet × that takes the task off its day. */
+function GroupRow({ group, row }: { group: DueGroup; row: DueGroup['rows'][number] }): ReactElement {
+  const { clear } = group, { task } = row;
+  return (
+    <div className="home-xrow">
+      <TaskRow task={task} meta={row.note} />
+      {clear ? (
+        <button type="button" className="home-x" aria-label={clear.label(task.title)} title={clear.tip} onClick={() => void act({ kind: 'unschedule', id: task._id }, clear.toast(`${PREFIX}-${task.num}`))}>
+          {xMark}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** A group a build adds to Due today, under a quiet heading: `max` rows of it at most. */
+function DueGroupRows({ group, max }: { group: DueGroup; max?: number }): ReactElement {
+  return (
+    <section className="home-dg" aria-label={group.name}>
+      <div className="flight-w home-dg-h">{group.name}</div>
+      {group.rows.slice(0, max).map((r) => <GroupRow key={r.task._id} group={group} row={r} />)}
+    </section>
+  );
+}
+
 function More({ label, onClick }: { label: string; onClick: () => void }): ReactElement {
   return (
     <button type="button" className="home-more" onClick={onClick}>
@@ -204,7 +230,8 @@ function More({ label, onClick }: { label: string; onClick: () => void }): React
 const openList = (open: HomeOpen) => setUI({ homeOpen: open });
 
 function DueTile({ data }: { data: HomeData }): ReactElement {
-  const t = useT(), { m, due, clock } = data, more = Math.max(0, due.left.length - TILE_ROWS);
+  const t = useT(), { m, due, groups, clock } = data;
+  const more = Math.max(0, due.left.length - TILE_ROWS) + groups.reduce((n, g) => n + Math.max(0, g.rows.length - TILE_ROWS), 0);
   return (
     <Tile
       cls="due"
@@ -224,6 +251,7 @@ function DueTile({ data }: { data: HomeData }): ReactElement {
       </div>
       <div className="home-rows">
         {due.left.length ? due.left.slice(0, TILE_ROWS).map((x) => <TaskRow key={x._id} task={x} meta={dueMeta(m, x)} />) : <div className="flight-w home-none">{t('home.due.none')}</div>}
+        {groups.map((g) => <DueGroupRows key={g.key} group={g} max={TILE_ROWS} />)}
         <AddRow today={clock.today} />
       </div>
     </Tile>
@@ -496,7 +524,7 @@ const dayMeta = (m: Model, x: Task, clock: HomeClock): string => {
 const doneDay = (x: Task, clock: HomeClock): string => (x.completedAt ? formatDate(x.completedAt, { weekday: 'short', timeZone: clock.zone }) : '');
 
 function HomeList({ open, data }: { open: HomeOpen; data: HomeData }): ReactElement {
-  const t = useT(), { m, clock, due, cycle, waiting, shipped, now, week, shippedDays } = data, cards = useHomeCards();
+  const t = useT(), { m, clock, due, groups, cycle, waiting, shipped, now, week, shippedDays } = data, cards = useHomeCards();
   const title = open === 'today' || open === 'tomorrow' ? t('home.due.title') : open === 'waiting' ? t('home.wait.title') : open === 'shipped' ? t('home.ship.title') : t('home.cycle.title');
   const meta = open === 'cycle' ? `${weekRange(cycle.days)} · ${t('home.cycle.left', { count: cycle.left })}` : open === 'today' || open === 'tomorrow' ? weekdayMonthDay(fromKey(clock.today)) : '';
   const doneToday = useMemo(() => {
@@ -518,9 +546,10 @@ function HomeList({ open, data }: { open: HomeOpen; data: HomeData }): ReactElem
         {open === 'today' ? (
           <>
             <Group icon={<StatusIcon s="todo" />} name={t('home.due.today')} count={due.left.length}>{due.left.map((x) => <TaskRow key={x._id} task={x} meta={dueMeta(m, x)} />)}</Group>
+            {groups.map((g) => <Group key={g.key} icon={<StatusIcon s="todo" />} name={g.name} count={g.rows.length}>{g.rows.map((r) => <GroupRow key={r.task._id} group={g} row={r} />)}</Group>)}
             <Group icon={<StatusIcon s="done" />} name={t('home.cycle.completed')} count={doneToday.length}>{doneToday.map((x) => <TaskRow key={x._id} task={x} done />)}</Group>
             <Group icon={<StatusIcon s="todo" />} name={t('home.due.tomorrowTitle')} count={due.tomorrow.length}>{due.tomorrow.map((x) => <TaskRow key={x._id} task={x} meta={dueMeta(m, x)} />)}</Group>
-            {!due.left.length && !doneToday.length && !due.tomorrow.length ? <div className="flight-empty">{t('home.due.none')}</div> : null}
+            {!due.left.length && !groups.length && !doneToday.length && !due.tomorrow.length ? <div className="flight-empty">{t('home.due.none')}</div> : null}
           </>
         ) : open === 'tomorrow' ? (
           due.tomorrow.length ? <Group icon={<StatusIcon s="todo" />} name={t('home.due.tomorrowTitle')} count={due.tomorrow.length}>{due.tomorrow.map((x) => <TaskRow key={x._id} task={x} meta={dueMeta(m, x)} />)}</Group> : <div className="flight-empty">{t('home.due.nothingTomorrow')}</div>
